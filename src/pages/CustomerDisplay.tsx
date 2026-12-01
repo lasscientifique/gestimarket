@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ShoppingBasket, Store, Heart, Settings2 } from "lucide-react";
+import { ShoppingBasket, Heart, Settings2 } from "lucide-react";
 import { api } from "../api";
 import { useApp } from "../context/AppContext";
 import { Thumb } from "../components/ui";
@@ -66,7 +66,7 @@ export default function CustomerDisplayPage() {
     <div className="cd">
       <header className="cd-head">
         <div className="cd-brand">
-          <div className="cd-logo">{logo ? <img src={logo} alt="" /> : <Store size={30} />}</div>
+          <div className={`cd-logo${logo ? "" : " app"}`}>{logo ? <img src={logo} alt="" /> : <img src="/icons/icon-192.png" alt="" />}</div>
           <div>
             <div className="cd-shop">{settings.shop_name || ts("GestiMarket")}</div>
             {settings.shop_phone && <div className="cd-sub">{settings.shop_phone}</div>}
