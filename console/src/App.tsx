@@ -149,7 +149,7 @@ export default function App() {
     case "login":
       return <Login onDone={refresh} />;
     case "mfa":
-      return <Mfa enroll={stage.enroll} onDone={refresh} onSignOut={signOut} />;
+      return <Mfa key={stage.enroll ? "enroll" : "code"} enroll={stage.enroll} onDone={refresh} onSignOut={signOut} />;
     case "not-admin":
       return <NotAdmin email={stage.email} disabled={stage.disabled} onRetry={refresh} onSignOut={signOut} />;
     case "device":

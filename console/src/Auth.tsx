@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import QRCode from "qrcode";
-import { Copy, KeyRound, LogOut, MonitorSmartphone, RefreshCw, ShieldCheck, ShieldAlert } from "lucide-react";
-import { errText, reportAuthFailure, sb } from "./lib/sb";
+import { Copy, KeyRound, LogOut, Mail, MonitorSmartphone, RefreshCw, ShieldCheck, ShieldAlert } from "lucide-react";
+import { errText, reportAuthFailure, rpc, sb } from "./lib/sb";
 import { noteSent, resendState } from "./lib/resend";
 import { ErrorBox, Field } from "./ui";
 import { Logo } from "./Logo";
@@ -233,6 +233,57 @@ export function Mfa({ enroll, onDone, onSignOut }: { enroll: boolean; onDone: ()
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // 1.3 : téléphone perdu → code reçu par e-mail, puis nouveau code à 2 étapes (seulement sur un appareil autorisé).
+  const [recover, setRecover] = useState(false);
+  const [sentTo, setSentTo] = useState("");
+  const [rcode, setRcode] = useState("");
+  const [rbusy, setRbusy] = useState(false);
+  const [rerror, setRerror] = useState("");
+  const [wait, setWait] = useState(0);
+
+  useEffect(() => {
+    if (wait <= 0) return;
+    const t = window.setTimeout(() => setWait((w) => w - 1), 1000);
+    return () => window.clearTimeout(t);
+  }, [wait]);
+
+  const sendRecovery = async () => {
+    setRbusy(true);
+    setRerror("");
+    try {
+      // Vérifie d'abord ici (appareil autorisé, mot de passe) ; puis Supabase envoie le code à l'adresse du compte.
+      const r = await rpc<{ ok: boolean; email: string }>("gm_console_recovery_check");
+      const { error } = await sb.auth.reauthenticate();
+      if (error) throw error;
+      setSentTo(r.email);
+      setWait(60);
+    } catch (e) {
+      setRerror(errText(e));
+    } finally {
+      setRbusy(false);
+    }
+  };
+
+  const finishRecovery = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!window.confirm("Retirer vos codes à 2 étapes actuels ?\n\nVous créerez tout de suite un nouveau code (QR à scanner avec votre téléphone ou une application d'authentification).")) return;
+    setRbusy(true);
+    setRerror("");
+    try {
+      const r = await rpc<{ ok: boolean; message?: string }>("gm_console_recovery_finish", { p_code: rcode });
+      if (!r.ok) {
+        setRerror(r.message ?? "Code faux.");
+        setRcode("");
+        return;
+      }
+      await sb.auth.refreshSession();
+      onDone();
+    } catch (err) {
+      setRerror(errText(err));
+    } finally {
+      setRbusy(false);
+    }
+  };
 
   useEffect(() => {
     let stop = false;
@@ -326,6 +377,38 @@ export function Mfa({ enroll, onDone, onSignOut }: { enroll: boolean; onDone: ()
           {busy ? "Vérification…" : "Valider"}
         </button>
       </form>
+      {!enroll && factors.length > 0 && (
+        <div className="stack">
+          {!recover ? (
+            <button type="button" className="link-btn" onClick={() => setRecover(true)}>
+              <Mail size={15} /> Je n'ai plus mon téléphone
+            </button>
+          ) : (
+            <form className="stack" onSubmit={finishRecovery}>
+              <p className="muted small">
+                Recevez un code à l'adresse e-mail de votre compte. Il retire vos codes à 2 étapes actuels, puis la console vous fait
+                créer un nouveau code. Seulement sur un appareil déjà autorisé ; la Direction est prévenue (journal et alerte).
+              </p>
+              <button type="button" className="btn btn-block" disabled={rbusy || wait > 0} onClick={() => void sendRecovery()}>
+                <Mail size={16} /> {wait > 0 ? `Code envoyé : renvoyer dans ${wait} s` : sentTo ? "Renvoyer le code" : "Recevoir un code par e-mail"}
+              </button>
+              {sentTo && (
+                <>
+                  <p className="muted small">Code envoyé à {sentTo}. Il est valable 15 minutes.</p>
+                  <Field label="Code reçu par e-mail *">
+                    <input className="code-input" inputMode="numeric" autoComplete="one-time-code" value={rcode}
+                      onChange={(e) => setRcode(e.target.value.replace(/\D/g, "").slice(0, 10))} />
+                  </Field>
+                  <button className="btn btn-primary btn-block" disabled={rbusy || rcode.length < 6}>
+                    {rbusy ? "Vérification…" : "Retirer l'ancien code et en créer un nouveau"}
+                  </button>
+                </>
+              )}
+              {rerror && <ErrorBox error={rerror} />}
+            </form>
+          )}
+        </div>
+      )}
     </Shell>
   );
 }
