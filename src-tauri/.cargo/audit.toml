@@ -1,0 +1,8 @@
+# cargo audit (CI, étape « Failles des modules Rust ») : exceptions justifiées, à revoir à chaque mise à jour des modules.
+[advisories]
+ignore = [
+  # curve25519-dalek 4.1.3 (via ed25519-dalek, vérification des licences) : le bogue ne touche que le moteur AVX-512,
+  # compilé seulement avec un compilateur Rust « nightly ». GestiMarket est compilé avec Rust stable : non concerné.
+  # La correction (5.1) demande une version majeure d'ed25519-dalek qui n'existe pas encore en version stable.
+  "RUSTSEC-2026-0620",
+]
