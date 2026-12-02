@@ -48,7 +48,7 @@ jobs:
       - name: Lancement en mode serveur sous Xvfb
         run: |
           mkdir -p ~/.local/share/com.gestimarket.app
-          echo '{"mode":"server","poste_name":"Caisse 1","port":7878,"server_url":""}' > ~/.local/share/com.gestimarket.app/network.json
+          echo '{"mode":"server","poste_name":"PC du bureau","port":7878,"server_url":""}' > ~/.local/share/com.gestimarket.app/network.json
           Xvfb :99 -screen 0 1366x850x24 > /dev/null 2>&1 &
           Xvfb :100 -screen 0 1920x1080x24 > /dev/null 2>&1 &
           Xvfb :101 -screen 0 1920x1080x24 > /dev/null 2>&1 &

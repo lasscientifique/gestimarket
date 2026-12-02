@@ -5,14 +5,15 @@
 // Pas de sous-titres ni de voix : le commentaire et la musique sont posés au montage.
 //
 // Sorties dans pub/out :
-//   - caisse.mp4 : la caisse puis la gestion (tableau de bord, plan 2D/3D, localiser, stock, clients, rapports) ;
+//   - caisse.mp4 : la caisse (vente, ticket, remise validée par le PIN d'un responsable), la connexion par code PIN,
+//     puis la gestion (tableau de bord, plan 2D/3D, localiser, stock, journal, sécurité, sauvegarde, appareils connectés) ;
 //   - ecran-client.mp4 : l'écran client de la même caisse, filmé en même temps (même départ) ;
 //   - reperes.json : début de chaque séquence (secondes depuis le départ commun) ;
 //   - ticket.png : le ticket de la vente ; telephone-*.png, tablette-*.png : captures nettes.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import { chromium } from "playwright";
-import { seedShop } from "./boutique-exemple.mjs";
+import { PIN, seedShop } from "./boutique-exemple.mjs";
 
 const SRV = "http://127.0.0.1:7878";
 const OUT = "pub/out";
@@ -91,19 +92,44 @@ function filmer(display, fichier) {
 const shop = await seedShop((cmd, args, token) => rpc(cmd, args, token));
 console.log("boutique d'exemple prête");
 
-// ───────────── 2. Écran client (2ᵉ écran de la caisse) ─────────────
+// La caisse et son écran client se présentent comme un PC Windows dans la liste des appareils connectés.
+const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const ANDROID = "Mozilla/5.0 (Linux; Android 14; SM-A546B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
+const ANDROID_TABLETTE = "Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+// ───────────── 2. Autres appareils de la boutique, connectés au serveur pendant tout le tournage ─────────────
+// (hors champ : ils apparaissent dans « Poste & réseau » → « Appareils connectés au serveur »)
+const navAppareils = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
+for (const [nom, token, chemin, vue, ua] of [
+  ["Téléphone d'Awa", shop.admin, "/#/dashboard", { width: 390, height: 844 }, ANDROID],
+  ["Tablette rayon", shop.caissiere, "/#/finder", { width: 820, height: 1180 }, ANDROID_TABLETTE],
+]) {
+  const c = await navAppareils.newContext({ viewport: vue, isMobile: true, hasTouch: true, userAgent: ua, locale: "fr-FR" });
+  await c.addInitScript(([t, n]) => {
+    if (!sessionStorage.getItem("gm-token")) sessionStorage.setItem("gm-token", t);
+    localStorage.setItem("gm-poste-name", n);
+    localStorage.setItem("gm-update-dismissed", "99.0.0");
+  }, [token, nom]);
+  await (await c.newPage()).goto(`${SRV}${chemin}`);
+}
+
+// ───────────── 3. Écran client (2ᵉ écran de la caisse) ─────────────
 const navClient = await navigateur(DISPLAY_CLIENT);
-const ctxClient = await navClient.newContext({ viewport: null, locale: "fr-FR" });
+const ctxClient = await navClient.newContext({ viewport: null, locale: "fr-FR", userAgent: WINDOWS });
 const pageClient = await ctxClient.newPage();
 pageClient.on("pageerror", (e) => console.log("erreur écran client :", e.message));
 await pleinEcran(ctxClient, pageClient);
 await pageClient.goto(`${SRV}/#/display?poste=${encodeURIComponent(POSTE)}`);
 
-// ───────────── 3. Caisse ─────────────
+// ───────────── 4. Caisse ─────────────
 const nav = await navigateur(DISPLAY);
-const ctx = await nav.newContext({ viewport: null, locale: "fr-FR" });
+const ctx = await nav.newContext({ viewport: null, locale: "fr-FR", userAgent: WINDOWS });
 await ctx.addInitScript(([t, poste]) => {
-  if (!sessionStorage.getItem("gm-token")) sessionStorage.setItem("gm-token", t);
+  // Une seule fois : après la déconnexion filmée, la page de connexion doit rester affichée.
+  if (!sessionStorage.getItem("pub-init")) {
+    sessionStorage.setItem("pub-init", "1");
+    sessionStorage.setItem("gm-token", t);
+  }
   localStorage.setItem("gm-lang", "fr");
   localStorage.setItem("gm-update-dismissed", "99.0.0");
   // L'écran client suit la caisse « Caisse 1 » (dans un navigateur, la caisse a sinon un nom propre à l'appareil).
@@ -255,15 +281,71 @@ try {
     await sleep(1500);
   });
 
-  // Administratrice : gestion de la boutique (changement de session hors champ, coupé au montage).
-  repere("coupure");
-  await page.evaluate((t) => sessionStorage.setItem("gm-token", t), shop.admin);
-  await page.goto(`${SRV}/#/dashboard`);
-  await page.reload();
-  await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {});
+  // Code PIN tapé sur le pavé de la fenêtre ouverte (connexion ou validation par un responsable).
+  async function pavePin(zone, code) {
+    for (const d of code) {
+      await cliquer(page.locator(`${zone} .numpad-key`).filter({ hasText: new RegExp(`^${d}$`) }), 90);
+      await sleep(160);
+    }
+  }
+
+  // Sécurité : la caissière fait une remise de 10 % (au-delà des 5 % permis) ; Awa la valide avec son code PIN.
+  await sequence("remise", async () => {
+    for (const code of ["6130234000012", "6130234000029"]) {
+      await recherche.click();
+      await recherche.pressSequentially(code, { delay: 18 });
+      await recherche.press("Enter");
+      await sleep(1000);
+    }
+    await cliquer(page.locator("button.link-btn").filter({ hasText: "Remise" }));
+    await sleep(1000);
+    await cliquer(page.getByRole("button", { name: "10 %", exact: true }));
+    await sleep(900);
+    await cliquer(page.getByRole("button", { name: "Appliquer", exact: true }));
+    await page.locator(".pin-dialog").waitFor({ timeout: 10_000 });
+    repere("remise-pin");
+    await sleep(1600);
+    const awa = page.locator(".pin-dialog .user-tile").filter({ hasText: "Awa" });
+    if (await awa.count()) {
+      await cliquer(awa);
+      await sleep(1000);
+    }
+    await pavePin(".pin-dialog", PIN);
+    await sleep(400);
+    await cliquer(page.locator(".pin-dialog button").filter({ hasText: "Valider" }));
+    await page.locator(".pin-dialog").waitFor({ state: "detached", timeout: 10_000 }).catch(() => {});
+    repere("remise-ok");
+    await aller(1180, 560, 30);
+    await sleep(2500);
+  });
+
+  // Sécurité : la caissière se déconnecte, Awa (administratrice) se connecte avec son code PIN.
+  await sequence("connexion", async () => {
+    await cliquer(page.getByTitle("Se déconnecter (changer de caissier)"));
+    await sleep(900);
+    await cliquer(page.getByRole("button", { name: "Se déconnecter", exact: true }));
+    await page.locator(".user-tile").first().waitFor({ timeout: 15_000 });
+    await sleep(2200);
+    repere("connexion-pin");
+    await cliquer(page.locator(".user-tile").filter({ hasText: "Awa" }));
+    await sleep(1000);
+    await pavePin(".auth-card", PIN);
+    await sleep(500);
+    await cliquer(page.getByRole("button", { name: "Se connecter" }));
+    await sleep(2500);
+  });
+  // Si la déconnexion ou la connexion filmée n'a pas abouti, session de l'administratrice posée hors champ.
+  const jeton = await page.evaluate(() => sessionStorage.getItem("gm-token")).catch(() => null);
+  if (!jeton || jeton === shop.caissiere || (await page.locator(".auth-card").count())) {
+    console.log("connexion filmée : échec, session posée directement");
+    repere("coupure");
+    await page.evaluate((t) => sessionStorage.setItem("gm-token", t), shop.admin);
+    await page.goto(`${SRV}/#/dashboard`);
+    await page.reload();
+  }
 
   await sequence("tableau-de-bord", async () => {
-    await sleep(3500);
+    await allerA("#/dashboard", 3500);
     await aller(800, 500);
     for (let k = 0; k < 6; k++) {
       await page.mouse.wheel(0, 90);
@@ -351,6 +433,38 @@ try {
     await sleep(2800);
   });
 
+  await sequence("journal", async () => {
+    await allerA("#/audit", 3000);
+    await aller(900, 330, 30);
+    await sleep(800);
+    await aller(900, 560, 30);
+    await sleep(2000);
+  });
+
+  await sequence("securite", async () => {
+    await allerA("#/settings?tab=security", 2500);
+    await enHaut(page.locator(".card").filter({ hasText: "Actions toujours confirmées par PIN" }));
+    await sleep(1500);
+    await aller(700, 400, 30);
+    await sleep(2500);
+  });
+
+  await sequence("sauvegarde", async () => {
+    const onglet = page.getByRole("tab", { name: "Sauvegarde" });
+    if (await onglet.count()) await cliquer(onglet);
+    else await allerA("#/settings?tab=backup", 0);
+    await sleep(4000);
+  });
+
+  await sequence("poste", async () => {
+    await allerA("#/poste", 3500);
+    repere("poste-appareils");
+    await enHaut(page.locator(".card").filter({ hasText: "Appareils connectés au serveur" }));
+    await sleep(1500);
+    await aller(640, 330, 30);
+    await sleep(3500);
+  });
+
   await sequence("clients", async () => {
     await allerA("#/customers", 3200);
     await aller(700, 260, 30);
@@ -370,14 +484,16 @@ await Promise.all([caisse, client].map((f) => new Promise((r) => f.on("close", r
 fs.writeFileSync(`${OUT}/reperes.json`, JSON.stringify(reperes, null, 2));
 await nav.close();
 await navClient.close();
+await navAppareils.close();
 
-// ───────────── 4. Téléphone et tablette (captures nettes) ─────────────
+// ───────────── 5. Téléphone et tablette (captures nettes) ─────────────
 const headless = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 const android = "Mozilla/5.0 (Linux; Android 14; SM-A546B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
 for (const [nom, token, chemin, vue] of [
   ["telephone-caisse", shop.caissiere, "/#/pos", { width: 390, height: 844 }],
   ["telephone-tableau", shop.admin, "/#/dashboard", { width: 390, height: 844 }],
   ["telephone-stock", shop.admin, "/#/stock", { width: 390, height: 844 }],
+  ["telephone-poste", shop.admin, "/#/poste", { width: 390, height: 844 }],
   ["tablette-caisse", shop.caissiere, "/#/pos", { width: 820, height: 1180 }],
 ]) {
   const c = await headless.newContext({ viewport: vue, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: android, locale: "fr-FR" });
@@ -406,7 +522,12 @@ const COMMENTAIRE = [
   "Dessinez le plan de votre boutique, en deux D et en trois D,",
   "et retrouvez n'importe quel produit en une seconde.",
   "Le stock baisse à chaque vente : GestiMarket vous prévient avant la rupture.",
-  "Suivez vos ventes et vos bénéfices, même à distance, sur votre téléphone.",
+  "Votre boutique est protégée. Chaque employé entre avec son propre code PIN.",
+  "Une remise trop forte ? Un responsable la valide avec son code, et tout est noté dans le journal.",
+  "Vos données restent chez vous, et une sauvegarde est faite chaque jour.",
+  "Un ordinateur sert de serveur. Pas d'ordinateur ? Un téléphone peut le remplacer.",
+  "Caisses, tablettes, téléphones et écran client se connectent par le Wi-Fi de la boutique, même sans Internet.",
+  "Avec Internet, suivez vos ventes et vos bénéfices de partout, sur votre téléphone.",
   "GestiMarket, par Eden Dev. Essai gratuit de quatorze jours. Écrivez-nous sur WhatsApp, au quatre-vingt-dix-sept, douze, soixante-deux, zéro deux.",
 ];
 fs.writeFileSync(`${OUT}/commentaire.json`, JSON.stringify(COMMENTAIRE, null, 2));
