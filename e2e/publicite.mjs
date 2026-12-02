@@ -118,7 +118,7 @@ const recherche = page.locator(".pos-search input");
 await recherche.waitFor({ timeout: 45_000 });
 await sleep(2500);
 
-async function aller(x, y, etapes = 24) {
+async function aller(x, y, etapes = 10) {
   await page.mouse.move(x, y, { steps: etapes });
 }
 async function cliquer(loc, pause = 250) {
@@ -272,39 +272,72 @@ try {
     await sleep(2500);
   });
 
+  // Fait défiler doucement pour mettre l'élément en haut de l'écran (le plan est sous la ligne de flottaison).
+  const enHaut = (loc) => loc.first().evaluate((e) => e.scrollIntoView({ block: "start", behavior: "smooth" })).catch(() => {});
+  // Glisser dans la vue 3D pour la faire tourner.
+  async function tourner3d() {
+    const c = await page.locator("canvas").first().boundingBox().catch(() => null);
+    if (!c) return;
+    const y = c.y + Math.min(c.height, 1080 - c.y) * 0.5;
+    await aller(c.x + c.width * 0.72, y);
+    await page.mouse.down();
+    await aller(c.x + c.width * 0.32, y + 30, 45);
+    await page.mouse.up();
+  }
+
   await sequence("plan-dessus", async () => {
     await allerA("#/locations", 3000);
+    // le plan exemple est sur le niveau « Magasin » (le « Rez-de-chaussée » créé d'office est vide)
+    const magasin = page.locator("button.chip").filter({ hasText: /^\s*Magasin\s*$/ });
+    if (await magasin.count()) await cliquer(magasin);
+    await sleep(1200);
+    await enHaut(page.locator(".plan-views"));
+    await sleep(1200);
     const dessus = page.locator(".plan-views button").first();
     if (await dessus.count()) await cliquer(dessus);
-    await sleep(3200);
+    await sleep(3500);
+  });
+
+  await sequence("plan-ventes", async () => {
+    const ventes = page.getByRole("button", { name: "Ventes", exact: true });
+    if (await ventes.count()) {
+      await cliquer(ventes);
+      await sleep(3200);
+      await cliquer(page.getByRole("button", { name: "Plan", exact: true }));
+      await sleep(800);
+    }
   });
 
   await sequence("plan-3d", async () => {
     await cliquer(page.locator(".plan-views button").nth(1));
-    await sleep(4000);
-    await aller(1300, 600);
-    await page.mouse.down();
-    await aller(850, 620, 70);
-    await page.mouse.up();
-    await sleep(1800);
+    await sleep(4500);
+    await tourner3d();
+    await sleep(2500);
   });
 
   await sequence("plan-visite", async () => {
     await cliquer(page.locator(".plan-views button").nth(2));
-    await sleep(5000);
+    await sleep(6000);
   });
 
   await sequence("localiser", async () => {
     await allerA("#/finder", 2200);
     await taper(page.locator(".finder-search input"), "Riz", 120);
-    await sleep(1600);
+    await sleep(1800);
     const vues = page.locator(".finder-views button");
     if (await vues.count()) {
+      await enHaut(vues);
+      await sleep(1200);
       await cliquer(vues.first());
-      await sleep(2600);
+      await sleep(2800);
       repere("localiser-3d");
       await cliquer(vues.nth(1));
-      await sleep(4200);
+      await sleep(4500);
+      await tourner3d();
+      await sleep(1500);
+      repere("localiser-visite");
+      await cliquer(vues.nth(2));
+      await sleep(5000);
     }
   });
 
