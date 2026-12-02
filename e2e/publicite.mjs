@@ -525,7 +525,7 @@ const COMMENTAIRE = [
   "Votre boutique est protégée. Chaque employé entre avec son propre code PIN.",
   "Une remise trop forte ? Un responsable la valide avec son code, et tout est noté dans le journal.",
   "Vos données restent chez vous, et une sauvegarde est faite chaque jour.",
-  "Un ordinateur sert de serveur. Pas d'ordinateur ? Un téléphone peut le remplacer.",
+  "Le serveur de la boutique peut être un ordinateur, une tablette ou un téléphone.",
   "Caisses, tablettes, téléphones et écran client se connectent par le Wi-Fi de la boutique, même sans Internet.",
   "Avec Internet, suivez vos ventes et vos bénéfices de partout, sur votre téléphone.",
   "GestiMarket, par Eden Dev. Essai gratuit de quatorze jours. Écrivez-nous sur WhatsApp, au quatre-vingt-dix-sept, douze, soixante-deux, zéro deux.",
