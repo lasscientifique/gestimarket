@@ -785,6 +785,21 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
         }
         // Aide hors ligne du poste serveur : noms des vidéos et du manuel téléchargés.
         "help_offline_files" => out(crate::aide::files(&crate::aide::dir_of(&state.db_path))),
+        // Application Android (0.37) : prête sur le Wi-Fi de ce poste serveur ? Son adresse sur le réseau de la
+        // boutique, et celle d'Internet (GitHub) pour un téléphone qui n'est pas sur ce Wi-Fi.
+        "apk_wifi_status" => run(Any, &|_, _| {
+            let dir = crate::appmobile::dir_of(&state.db_path);
+            let mut v = crate::appmobile::status(&dir);
+            let lan = if crate::appmobile::ready(&dir) { crate::network::apk_lan_url() } else { None };
+            v["lan_url"] = json!(lan);
+            out(v)
+        }),
+        // « Préparer pour le Wi-Fi » : téléchargement (environ 60 Mo) et vérification de la signature d'Eden Dev.
+        "apk_wifi_prepare" => run(Manager, &|_, _| {
+            let dir = crate::appmobile::dir_of(&state.db_path);
+            crate::appmobile::start_download(dir.clone()).map_err(AppError::Validation)?;
+            out(crate::appmobile::status(&dir))
+        }),
         // TV (écran client) : noms des caisses à choisir, sans connexion (rien d'autre que les noms).
         "display_postes" => {
             let mut names: Vec<String> = state

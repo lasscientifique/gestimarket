@@ -1388,3 +1388,22 @@ export interface SessionInfo {
   idle_secs: number;
   since: string;
 }
+
+/** Application Android servie par le Wi-Fi de la boutique (0.37). */
+export interface ApkWifiStatus {
+  /** Version de GestiMarket du poste serveur (celle de l'application servie). */
+  version: string;
+  /** Prête sur le Wi-Fi de la boutique. */
+  ready: boolean;
+  /** Déjà préparée une fois : chaque nouvelle version est téléchargée toute seule. */
+  prepared: boolean;
+  size: number;
+  running: boolean;
+  bytes: number;
+  total: number;
+  error: string | null;
+  /** http://<adresse du poste serveur>:<port>/app/android, si prête et serveur en marche. */
+  lan_url: string | null;
+  /** Même version sur Internet (GitHub). */
+  internet_url: string;
+}

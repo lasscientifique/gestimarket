@@ -1,5 +1,6 @@
 import { local, rpc, setToken } from "./lib/transport";
 import type {
+  ApkWifiStatus,
   SuguSuggestion,
   SuguTaxonomy,
   SuguStatus,
@@ -375,6 +376,10 @@ export const api = {
   appInfo: () => call<{ version: string; db_path: string; last_auto_backup: string | null }>("app_info"),
   /** Version installée et dernière version publiée (vérifiée par le poste, au plus toutes les 6 h). */
   updateStatus: (force = false) => call<{ current: string; latest: string | null; newer: boolean; url: string }>("update_status", { force }),
+  /** Application Android du Wi-Fi de la boutique (0.37) : prête sur le poste serveur ? adresses Wi-Fi et Internet. */
+  apkWifiStatus: () => call<ApkWifiStatus>("apk_wifi_status"),
+  /** « Préparer pour le Wi-Fi » : le poste serveur télécharge l'application et vérifie la signature d'Eden Dev. */
+  apkWifiPrepare: () => call<ApkWifiStatus>("apk_wifi_prepare"),
   /** Panne imprévue de l'interface, envoyée à Eden Dev si la boutique le permet (aucune donnée commerciale). */
   reportError: (r: { kind: string; message: string; stack: string; page: string; device: string }) => call<void>("report_error", r),
   backupDatabase: (path: string) => call<void>("backup_database", { path }),

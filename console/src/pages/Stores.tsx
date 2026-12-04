@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, Ban, Banknote, CalendarPlus, Gift, MessageCircle, Monitor, Pencil, RefreshCw, RotateCcw, Search, Shuffle, Unplug } from "lucide-react";
+import { ArrowLeft, Ban, Banknote, CalendarPlus, Gift, Link2, MessageCircle, Monitor, Pencil, RefreshCw, RotateCcw, Search, Shuffle, Unplug } from "lucide-react";
 import type { Me, Nav } from "../App";
 import { openUrl, rpc, waLink } from "../lib/sb";
 import { ago, dateOnly, dateTime, daysLeft, EVENT, METHOD, money, PAY_STATUS, SALE_STATUS, SOURCE } from "../lib/fmt";
@@ -272,6 +272,15 @@ function StoreDetail({ me, id, back, nav }: { me: Me; id: string; back: () => vo
         <button className="btn" onClick={() => nav("cards", `sell:${s.code}`)}>
           <CalendarPlus size={16} /> Vendre une carte
         </button>
+        {canHelp && (
+          <button
+            className="btn"
+            onClick={() => nav("links", `new:${JSON.stringify({ id: s.id, code: s.code, name: s.name, phone: s.phone ?? "", email: s.email ?? "" })}`)}
+            title="Lien personnel pour installer GestiMarket (Windows, Android), envoyé par WhatsApp ou e-mail"
+          >
+            <Link2 size={16} /> Lien de téléchargement
+          </button>
+        )}
         {isDir &&
           (s.status === "active" ? (
             <button className="btn btn-danger-outline" onClick={() => setAct({ title: "Suspendre la boutique", action: "suspend", confirm: "Suspendre", danger: true, intro: "GestiMarket passe en lecture seule sur tous ses PC à leur prochaine vérification." })}>

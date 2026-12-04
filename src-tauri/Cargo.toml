@@ -1,6 +1,6 @@
 [package]
 name = "gestimarket"
-version = "0.36.0"
+version = "0.37.0"
 description = "GestiMarket — logiciel de gestion de supermarché et de boutiques"
 authors = ["GestiMarket"]
 edition = "2021"
@@ -46,6 +46,8 @@ ring = "0.17"
 if-addrs = "0.13"
 # Vignettes des photos (listes et caisse légères sur téléphone et par Internet).
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+# Application Android servie par le Wi-Fi de la boutique : signature d'Eden Dev vérifiée (minisign, comme les mises à jour).
+minisign-verify = "0.2"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.52"

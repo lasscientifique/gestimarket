@@ -6,6 +6,7 @@ import { Save, DatabaseBackup, FolderOpen, Smartphone, Store, Receipt, Coins, Sh
 import { api } from "../api";
 import { useApp } from "../context/AppContext";
 import { HelpTip } from "../components/Help";
+import { PresentationCard } from "../components/Presentation";
 import { Field, ImageField, PageHeader } from "../components/ui";
 import { OrangeMoneyQr } from "../components/OrangeMoneyQr";
 import { isRemote } from "../lib/transport";
@@ -442,6 +443,7 @@ export default function SettingsPage() {
 
       {tab === "help" && (
         <>
+          <PresentationCard />
           <div className="card">
             <h3 className="card-title"><BookOpen size={18} />  {tl("Manuel d'utilisation")}</h3>
             <p className="muted">

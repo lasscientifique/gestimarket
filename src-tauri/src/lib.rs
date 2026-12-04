@@ -1,5 +1,6 @@
 mod account;
 mod aide;
+mod appmobile;
 mod boutique;
 mod cloud;
 mod commands;
@@ -138,6 +139,13 @@ pub fn run() {
             // Licence de cette boutique (vérifiée hors ligne) et horloge mémorisée.
             license::init(&conn, &root, &dir, slot);
             report::init(&conn);
+            // Application Android du Wi-Fi de la boutique : nouvelle version téléchargée toute seule si la
+            // boutique l'a déjà préparée (après une mise à jour de ce poste).
+            let apk_dir = appmobile::dir_of(&db_path);
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(120));
+                appmobile::auto_refresh(&apk_dir);
+            });
             app.manage(AppState::new(conn, db_path));
             app.manage(current);
 

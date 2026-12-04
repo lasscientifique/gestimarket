@@ -257,6 +257,20 @@ jobs:
           echo "$cleartext" | grep -q '0xffffffff' || { echo "::error title=APK Android::http du réseau local non autorisé"; exit 1; }
           "$BT/aapt" dump badging "out/$NAME" | grep -E "^(package|sdkVersion|targetSdkVersion|native-code)"
           ls -la out
+      # 0.37 : l'APK est aussi signé avec la clé d'Eden Dev des mises à jour (minisign, fichier .sig). Le poste
+      # serveur d'une boutique vérifie cette signature avant de servir l'application sur son Wi-Fi.
+      - name: Signature Eden Dev de l'APK (Wi-Fi des boutiques)
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          APK=$(ls out/*.apk | head -1)
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::warning title=Signature Eden Dev::secret TAURI_SIGNING_PRIVATE_KEY absent : APK sans .sig (pas servi par le Wi-Fi des boutiques)."
+            exit 0
+          fi
+          npx tauri signer sign "$APK" > /dev/null
+          python3 scripts/verify-minisign.py "$APK" "$APK.sig"
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -374,4 +388,11 @@ jobs:
             gh release view "${{ github.ref_name }}" --repo "${{ github.repository }}" > /dev/null 2>&1 && break
             sleep 30
           done
-          gh release upload "${{ github.ref_name }}" dist/android-apk/*.apk --repo "${{ github.repository }}" --clobber
+          # Nom fixe dans chaque version (0.37) : GestiMarket (Wi-Fi de la boutique, mise à jour du téléphone), la
+          # console et le site d'Eden Dev visent « vX.Y.Z/GestiMarket_android.apk » et « latest/download/… ».
+          cd dist/android-apk
+          APK=$(ls GestiMarket_*_android*.apk | head -1)
+          cp "$APK" GestiMarket_android.apk
+          [ -f "$APK.sig" ] && cp "$APK.sig" GestiMarket_android.apk.sig
+          ls -la
+          gh release upload "${{ github.ref_name }}" ./*.apk ./*.sig --repo "${{ github.repository }}" --clobber

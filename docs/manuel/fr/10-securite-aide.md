@@ -30,7 +30,8 @@ La restauration sert aussi à **changer de téléphone** et à **passer du tél�
 - Le bouton **Aide** de chaque écran explique l'écran, pas à pas, avec ses **vidéos**.
 - Les petits boutons **?** expliquent chaque fonction ; « Voir en vidéo » montre la fonction en action.
 - **Manuel** : Paramètres → Aide, conditions et licence → « Lire le manuel », même sans Internet.
-- **Aide hors ligne** (Paramètres → Aide, conditions et licence) : téléchargez une fois les vidéos et ce manuel (environ 25 Mo). Ils marchent ensuite sans Internet, et le serveur les sert aux téléphones de la boutique.
+- **Présentation de GestiMarket** (Paramètres → Aide, conditions et licence, depuis la 0.37) : la vidéo de présentation, à montrer aux clients et aux autres commerçants. **Partager sur WhatsApp** envoie le lien du site gestimarket.shop ; **Vidéo pour les statuts WhatsApp** télécharge la version verticale, à publier en statut.
+- **Aide hors ligne** (Paramètres → Aide, conditions et licence) : téléchargez une fois les vidéos, la présentation et ce manuel (environ 40 Mo). Ils marchent ensuite sans Internet, et le serveur les sert aux téléphones de la boutique.
 
 ## Contact Eden Dev
 

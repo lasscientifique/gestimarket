@@ -36,13 +36,32 @@ pub async fn open_contact(app: AppHandle, kind: String, number: Option<String>) 
         "whatsapp" => "https://wa.me/22397126202".into(),
         "phone" => "tel:+22397126202".into(),
         "releases" => "https://github.com/lasscientifique/gestimarket/releases/latest".into(),
-        // Téléphone Android (Paramètres → Mise à jour) : l'APK de la version annoncée, ouvert dans le navigateur.
+        // Téléphone Android (Paramètres → Mise à jour) : l'APK de la version annoncée, ouvert dans le navigateur
+        // (nom fixe dans chaque version depuis la 0.37).
         "apk" => {
             let version = number.unwrap_or_default();
             if !apk_version_ok(&version) {
                 return invalid("Version inconnue : vérifiez d'abord les mises à jour.");
             }
-            format!("https://github.com/lasscientifique/gestimarket/releases/download/v{version}/GestiMarket_{version}_android_essai.apk")
+            crate::appmobile::internet_url(&version)
+        }
+        // Partager un message sur WhatsApp (lien de l'application Android, vidéo de présentation) : la boutique
+        // choisit elle-même le contact. Texte court, sans caractère de contrôle.
+        "whatsapp_share" => {
+            let text = number.unwrap_or_default();
+            if text.trim().is_empty() || text.chars().count() > 1000 || text.chars().any(|c| c.is_control() && c != '
+') {
+                return invalid("Message à partager invalide.");
+            }
+            format!("https://wa.me/?text={}", percent_encode(&text))
+        }
+        // Le même APK servi par le poste serveur, sur le Wi-Fi de la boutique (sans données mobiles).
+        "apk_lan" => {
+            let url = number.unwrap_or_default();
+            if !apk_lan_url_ok(&url) {
+                return invalid("Adresse du poste serveur inattendue.");
+            }
+            url
         }
         "whatsapp_gm" => {
             let digits: String = number.unwrap_or_default().chars().filter(char::is_ascii_digit).collect();
@@ -82,8 +101,22 @@ fn sugu_url_ok(url: &str) -> bool {
 
 /// Numéro de version « 0.28.0 » (chiffres et points seulement) : l'adresse de l'APK ne peut rien contenir d'autre.
 fn apk_version_ok(v: &str) -> bool {
-    let parts: Vec<&str> = v.split('.').collect();
-    parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.len() <= 4 && p.chars().all(|c| c.is_ascii_digit()))
+    crate::appmobile::version_ok(v)
+}
+
+/// Texte d'adresse (paramètre « text » de wa.me) : tout sauf lettres, chiffres et « -._~ » est encodé.
+fn percent_encode(text: &str) -> String {
+    text.bytes()
+        .map(|b| if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect()
+}
+
+/// APK du poste serveur : http://<adresse privée>:<port>/app/android, rien d'autre.
+fn apk_lan_url_ok(url: &str) -> bool {
+    let Some(host_port) = url.strip_prefix("http://").and_then(|r| r.strip_suffix("/app/android")) else { return false };
+    let Some((host, port)) = host_port.rsplit_once(':') else { return false };
+    let private = host.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| ip.is_private());
+    private && !port.is_empty() && port.len() <= 5 && port.chars().all(|c| c.is_ascii_digit())
 }
 
 /// Téléphone et tablette : WhatsApp, la messagerie ou le téléphone, ouverts par le système.
@@ -595,6 +628,10 @@ mod tests {
         assert!(super::apk_version_ok("0.28.0") && super::apk_version_ok("1.2.10"));
         assert!(!super::apk_version_ok("0.28") && !super::apk_version_ok("0.28.0/../x") && !super::apk_version_ok("0.28.0?a=1"));
         assert!(!super::apk_version_ok("") && !super::apk_version_ok("a.b.c"));
+        assert_eq!(super::percent_encode("Évé 1&2 https://x.y/a?b=c"), "%C3%89v%C3%A9%201%262%20https%3A%2F%2Fx.y%2Fa%3Fb%3Dc");
+        assert!(super::apk_lan_url_ok("http://192.168.1.10:7878/app/android") && super::apk_lan_url_ok("http://10.0.0.2:7878/app/android"));
+        assert!(!super::apk_lan_url_ok("http://41.73.10.20:7878/app/android") && !super::apk_lan_url_ok("https://192.168.1.10:7879/app/android"));
+        assert!(!super::apk_lan_url_ok("http://192.168.1.10:7878/app/android?x=1") && !super::apk_lan_url_ok("http://192.168.1.10/app/android"));
     }
 
     #[test]

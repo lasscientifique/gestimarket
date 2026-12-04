@@ -51,6 +51,12 @@ export function setOfflineHelp(files: string[], from: "local" | "server") {
   offlineFrom = from;
 }
 
+/** Vidéo de présentation de GestiMarket (publicité de lancement, en français) et sa version pour les statuts. */
+export const PRESENTATION = "GestiMarket_presentation.mp4";
+export const PRESENTATION_VERTICAL = "GestiMarket_presentation_9x16.mp4";
+/** Site d'Eden Dev pour GestiMarket : présentation, vidéo et téléchargements. */
+export const SITE = "https://gestimarket.shop";
+
 export const videoFile = (id: string, lang = getLang()) => `${id}-${lang}.mp4`;
 export const manualFile = (lang = getLang()) => `GestiMarket_manuel_${lang}.pdf`;
 
@@ -78,7 +84,12 @@ export function videosFor(screen: string): HelpVideo[] {
 
 /** Tous les fichiers de l'aide dans une langue (téléchargement hors ligne). */
 export function allHelpFiles(lang = getLang()): string[] {
-  return [...SCREEN_VIDEOS.map((s) => videoFile(`ecran-${s}`, lang)), ...ACTION_VIDEOS().map((v) => videoFile(v.id, lang)), manualFile(lang)];
+  return [
+    ...SCREEN_VIDEOS.map((s) => videoFile(`ecran-${s}`, lang)),
+    ...ACTION_VIDEOS().map((v) => videoFile(v.id, lang)),
+    manualFile(lang),
+    PRESENTATION,
+  ];
 }
 
 /** Au démarrage : l'aide est-elle téléchargée sur ce poste, ou sur le poste serveur ? */

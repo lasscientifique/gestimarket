@@ -7,6 +7,7 @@ import { getNetwork, isMobileApp, isRemote, isTauri } from "../lib/transport";
 import { tl } from "../lib/i18n";
 import { dateTime } from "../lib/format";
 import { Badge } from "./ui";
+import { AndroidAppCard } from "./AndroidAppCard";
 import type { PosteInfo } from "../types";
 
 /** Mise à jour en un clic : seulement dans la fenêtre GestiMarket d'un PC (pas un navigateur, ni un téléphone). */
@@ -36,7 +37,7 @@ const older = (a: string, b: string) => {
  * Poste serveur : les appareils connectés restés sur une version plus ancienne.
  */
 export function UpdateTab() {
-  const { toast, confirm, user } = useApp();
+  const { toast, confirm, user, isManager } = useApp();
   const [status, setStatus] = useState<Status | null>(null);
   const [found, setFound] = useState<Found | null>(null);
   const [checking, setChecking] = useState(false);
@@ -114,6 +115,15 @@ export function UpdateTab() {
   const openApk = async () => {
     if (!status?.latest) return;
     try {
+      // Téléphone relié au poste serveur : la nouvelle version passe par le Wi-Fi de la boutique si le poste
+      // serveur l'a déjà (aucune donnée mobile).
+      if (isRemote()) {
+        const wifi = await api.apkWifiStatus().catch(() => null);
+        if (wifi?.ready && wifi.lan_url && wifi.version === status.latest) {
+          await invoke("open_contact", { kind: "apk_lan", number: wifi.lan_url });
+          return;
+        }
+      }
       await invoke("open_contact", { kind: "apk", number: status.latest });
     } catch (e) {
       toast.error(e);
@@ -125,6 +135,7 @@ export function UpdateTab() {
   const behind = status?.current ? postes.filter((p) => p.online && p.version && p.kind !== "display" && older(p.version, status.current)) : [];
 
   return (
+    <>
     <div className="card update-tab">
       <h3 className="card-title"><Rocket size={18} />  {tl("Mise à jour")}</h3>
       <div className="kv"><span>{tl("Version installée")}</span><strong className="mono">{status?.current ?? __APP_VERSION__}</strong></div>
@@ -187,5 +198,7 @@ export function UpdateTab() {
         </div>
       )}
     </div>
+    {isManager && <AndroidAppCard />}
+    </>
   );
 }

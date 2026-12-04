@@ -19,6 +19,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Manager};
+use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
 use tower_http::compression::CompressionLayer;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 
@@ -241,6 +242,18 @@ type App = Arc<AppHandle>;
 /// Serveur en marche : port, signal d'arrêt (http) et poignée (https).
 static RUNNING: Mutex<Option<(u16, tokio::sync::watch::Sender<bool>, axum_server::Handle)>> = Mutex::new(None);
 
+/// Port du serveur de la boutique, s'il tourne sur cet appareil.
+pub fn running_port() -> Option<u16> {
+    RUNNING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|(port, _, _)| *port)
+}
+
+/// Adresse de l'application Android sur le Wi-Fi de la boutique (ce poste serveur, adresse privée).
+pub fn apk_lan_url() -> Option<String> {
+    let port = running_port()?;
+    let ip = local_ips().into_iter().find(|ip| ip.parse::<std::net::Ipv4Addr>().is_ok_and(|v4| private_v4(&v4)))?;
+    Some(format!("http://{ip}:{port}/app/android"))
+}
+
 /// Arrête le serveur (téléphone qui quitte le mode serveur sans redémarrer l'application).
 pub fn stop_server() {
     if let Some((port, stop, https)) = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).take() {
@@ -268,6 +281,7 @@ pub fn start_server(app: AppHandle, port: u16) {
             .route("/rpc-batch", post(rpc_batch_handler))
             .route("/media/{id}", get(media_handler))
             .route("/aide/{file}", get(aide_handler))
+            .route("/app/android", get(apk_handler))
             .route("/api/ping", get(ping_handler));
         // Tests d'interface : commandes propres à l'appareil (restauration, Espace propriétaire).
         // Absent des compilations publiées.
@@ -276,8 +290,13 @@ pub fn start_server(app: AppHandle, port: u16) {
         let router = router
             .fallback(get(asset_handler))
             .layer(cors())
-            // gzip / brotli selon le navigateur (les photos, déjà compressées, ne le sont pas).
-            .layer(CompressionLayer::new())
+            // gzip / brotli selon le navigateur. Photos, vidéos et application Android, déjà compressées, ne
+            // le sont pas : le téléphone voit la taille et l'avancement du téléchargement.
+            .layer(CompressionLayer::new().compress_when(
+                DefaultPredicate::new()
+                    .and(NotForContentType::const_new("video/"))
+                    .and(NotForContentType::const_new("application/vnd.android.package-archive")),
+            ))
             .with_state(app.clone());
         // HTTPS (port + 1) : indispensable pour utiliser la caméra des téléphones et tablettes (scanner).
         if let Some(tls) = tls_config(&app).await {
@@ -671,6 +690,38 @@ async fn aide_handler(State(app): State<App>, Path(file): Path<String>) -> Respo
     match found {
         Some((mime, data)) => ([(header::CONTENT_TYPE, mime.to_string()), (header::CACHE_CONTROL, "public, max-age=86400".to_string())], data).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+/// Application Android (0.37), servie aux téléphones sur le Wi-Fi de la boutique seulement : 60 Mo ne passent
+/// pas par l'adresse Internet de la boutique.
+async fn apk_handler(
+    State(app): State<App>,
+    axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: HeaderMap,
+) -> Response {
+    let (_, route) = client_route(&addr, &headers);
+    if route != "local" {
+        return (StatusCode::FORBIDDEN, "GestiMarket : l'application se télécharge sur le Wi-Fi de la boutique.").into_response();
+    }
+    let found = tokio::task::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        crate::appmobile::read(&crate::appmobile::dir_of(&state.db_path))
+    })
+    .await
+    .ok()
+    .flatten();
+    match found {
+        Some(data) => (
+            [
+                (header::CONTENT_TYPE, "application/vnd.android.package-archive".to_string()),
+                (header::CONTENT_DISPOSITION, crate::appmobile::content_disposition()),
+                (header::CACHE_CONTROL, "no-cache".to_string()),
+            ],
+            data,
+        )
+            .into_response(),
+        None => (StatusCode::NOT_FOUND, "GestiMarket : l'application Android n'est pas encore prête sur ce poste serveur.").into_response(),
     }
 }
 

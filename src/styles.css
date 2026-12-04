@@ -1611,3 +1611,16 @@ input, select, textarea { border-radius: 10px; }
 .update-progress { position: relative; margin-top: 12px; height: 28px; border-radius: 8px; background: var(--border); overflow: hidden; }
 .update-progress-bar { position: absolute; inset: 0 auto 0 0; background: var(--accent); opacity: .35; transition: width .3s; }
 .update-progress span { position: relative; display: block; line-height: 28px; padding: 0 10px; }
+
+/* Paramètres → Mise à jour : application Android (QR code du Wi-Fi de la boutique ou d'Internet). */
+.android-app-body { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; margin: 10px 0; }
+.android-app-qr { width: 180px; height: 180px; border-radius: 10px; background: #fff; padding: 6px; border: 1px solid var(--border); }
+.android-app-info { flex: 1; min-width: 220px; }
+.android-app-steps { margin: 8px 0 10px; padding-left: 20px; line-height: 1.5; }
+.android-app-steps li { margin-bottom: 4px; }
+/* Paramètres → Aide : vidéo de présentation de GestiMarket. */
+.presentation-video { width: 100%; max-height: 420px; border-radius: 10px; background: #000; margin: 6px 0 10px; }
+@media (max-width: 600px) {
+  .android-app-qr { width: 150px; height: 150px; margin: 0 auto; }
+  .android-app-body { justify-content: center; }
+}

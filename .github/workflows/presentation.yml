@@ -1,0 +1,30 @@
+# Vidéo de présentation de GestiMarket (publicité de lancement en 720p, et sa version 9:16 pour les statuts
+# WhatsApp), publiée dans la pré-release « aide » : Paramètres → Aide la lit en ligne, l'aide hors ligne la
+# télécharge pour le Wi-Fi de la boutique, le site d'Eden Dev la montre.
+name: Vidéo de présentation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "publicite/**"
+      - ".github/workflows/presentation.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publier:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Vidéos dans la pré-release « aide »
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ls -l publicite/GestiMarket_presentation.mp4 publicite/GestiMarket_presentation_9x16.mp4
+          gh release view aide > /dev/null 2>&1 \
+            || gh release create aide --prerelease --target "${{ github.sha }}" --title "Aide GestiMarket (vidéos et manuel)" \
+                 --notes "Vidéos d'aide et manuel d'utilisation, mis à jour automatiquement. Voix de synthèse Piper : SIWIS (français) et LibriTTS-R (anglais), licence CC BY 4.0."
+          gh release upload aide publicite/GestiMarket_presentation.mp4 publicite/GestiMarket_presentation_9x16.mp4 --clobber

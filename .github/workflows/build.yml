@@ -300,3 +300,16 @@ jobs:
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           args: ${{ matrix.args }} --config src-tauri/tauri.updater.conf.json
+      # Nom fixe (0.37) : liens « dernière version » de la console et du site d'Eden Dev
+      # (releases/latest/download/GestiMarket_windows_setup.exe), qui ne changent jamais.
+      - name: Installateur Windows à nom fixe
+        if: matrix.platform == 'windows-latest'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          EXE=$(ls src-tauri/target/release/bundle/nsis/*-setup.exe | head -1)
+          cp "$EXE" GestiMarket_windows_setup.exe
+          cp "$EXE.sig" GestiMarket_windows_setup.exe.sig
+          python scripts/verify-minisign.py GestiMarket_windows_setup.exe GestiMarket_windows_setup.exe.sig
+          gh release upload "$GITHUB_REF_NAME" GestiMarket_windows_setup.exe GestiMarket_windows_setup.exe.sig --clobber

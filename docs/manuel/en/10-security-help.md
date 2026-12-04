@@ -30,7 +30,8 @@ Restoring is also how you **change phones** and **move from the phone to a PC**.
 - Each screen's **Help** button explains the screen step by step, with its **videos**.
 - The small **?** buttons explain each feature; “Watch the video” shows it in action.
 - **Manual**: Settings → Help, terms and licence → “Read the manual”, even without Internet.
-- **Offline help** (Settings → Help, terms and licence): download the videos and this manual once (about 25 MB). They then work without Internet, and the server serves them to the shop's phones.
+- **GestiMarket presentation** (Settings → Help, terms and licence, since 0.37): the presentation video, to show customers and other shopkeepers. **Share on WhatsApp** sends the link of the gestimarket.shop site; **Video for WhatsApp statuses** downloads the vertical version, to post as a status.
+- **Offline help** (Settings → Help, terms and licence): download the videos, the presentation and this manual once (about 40 MB). They then work without Internet, and the server serves them to the shop's phones.
 
 ## Contact Eden Dev
 

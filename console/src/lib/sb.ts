@@ -88,6 +88,21 @@ export async function flushCards(phone?: string): Promise<{ ok: boolean; sent?: 
   return r.json().catch(() => ({ ok: false, error: `Réponse ${r.status}` }));
 }
 
+/**
+ * Lien de téléchargement envoyé par e-mail (fonction « gm-liens », au nom de l'administrateur connecté) : de
+ * no-reply@gestimarket.shop par Resend. error « NO_EMAIL_KEY » : envoi pas encore réglé (clé Resend absente).
+ */
+export async function emailLink(id: string): Promise<{ ok: boolean; error?: string }> {
+  const { data } = await sb.auth.getSession();
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/gm-liens`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${data.session?.access_token ?? ""}` },
+    body: JSON.stringify({ action: "email", id, device: deviceToken() }),
+  });
+  const v = await r.json().catch(() => ({}));
+  return { ok: !!v?.ok, error: v?.ok ? undefined : String(v?.error ?? `Réponse ${r.status}`) };
+}
+
 /** Carte bancaire (fonction « gm-pay ») : clés Cybersource en place, et mode essai ou réel. Jamais la valeur des clés. */
 export async function cardStatus(): Promise<{ configured: boolean; mode: "test" | "live" }> {
   const r = await fetch(`${SUPABASE_URL}/functions/v1/gm-pay`, {
