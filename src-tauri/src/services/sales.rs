@@ -653,6 +653,7 @@ fn discount_validator(level: u8) -> &'static str {
 /// Vente, avec le responsable qui a validé la remise par son code PIN (vérifié par `rpc`), s'il y en a un.
 /// Les remises (lignes et ticket) au-delà du seuil « discount_free_percent » sont refusées sans validation,
 /// quel que soit l'écran qui envoie la vente.
+#[cfg(test)]
 pub fn create_sale_with(conn: &mut Connection, user: &SessionUser, input: SaleInput, approver: Option<&SessionUser>) -> AppResult<Sale> {
     create_sale_approved(conn, user, input, approver, None)
 }
