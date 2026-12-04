@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, Search, Pencil, Archive, Tags, Download, Wand2, Trash2, Upload, Printer, MapPin, Package, Camera, ShoppingBag, Palette } from "lucide-react";
+import { Plus, Search, Pencil, Archive, Tags, Download, Wand2, Trash2, Upload, Printer, MapPin, Package, Camera, ShoppingBag, Palette, PackagePlus, EyeOff } from "lucide-react";
 import { api } from "../api";
 import { useApp } from "../context/AppContext";
 import { Badge, Empty, Field, ImageField, LocationBadge, Modal, PageHeader, Thumb, useShowMore } from "../components/ui";
@@ -12,7 +12,7 @@ import { HelpTip } from "../components/Help";
 import { CameraScanner } from "../components/CameraScanner";
 import { exportCsv } from "../lib/files";
 import { csvMoney, currencySymbol, dateOnly, daysUntil, minorToInput, money, parseNumber, percent, qty, taxRates, toCsv, toMinor, UNIT_GROUPS } from "../lib/format";
-import type { Category, Location, Packaging, Product, Supplier } from "../types";
+import type { Category, FreeItem, Location, Packaging, Product, Supplier } from "../types";
 import { tl } from "../lib/i18n";
 import { useLicense } from "../lib/license";
 import { SuguPicker } from "../components/SuguPicker";
@@ -35,6 +35,23 @@ export default function ProductsPage() {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [modal, setModal] = useState<null | "new" | "import" | "labels" | Product>(null);
   const shown = useShowMore(products, `${search}|${categoryId}|${filter}`);
+  // Articles vendus à la caisse sans fiche (article libre) : le gestionnaire crée leur fiche ou les ignore.
+  const [freeItems, setFreeItems] = useState<FreeItem[]>([]);
+  const [freeAll, setFreeAll] = useState(false);
+  const [freeCreate, setFreeCreate] = useState<FreeItem | null>(null);
+  const loadFree = useCallback(() => {
+    api.listFreeItems().then(setFreeItems).catch(() => setFreeItems([]));
+  }, []);
+  useEffect(loadFree, [loadFree]);
+  const freeDone = async (item: FreeItem, created: boolean) => {
+    try {
+      await api.freeItemsDone(item.key, created);
+      if (!created) toast.success(tl("« {0} » retiré de la liste.", [item.name]));
+    } catch (e) {
+      if (!created) toast.error(e);
+    }
+    loadFree();
+  };
 
   const load = useCallback(() => {
     api
@@ -196,6 +213,52 @@ export default function ProductsPage() {
         </div>
       )}
 
+      {freeItems.length > 0 && (
+        <div className="card">
+          <div className="card-header">
+            <h3><PackagePlus size={18} />  {tl("À enregistrer")} <Badge tone="warning">{freeItems.length}</Badge></h3>
+            <span className="muted small">{tl("Articles vendus à la caisse sans fiche produit (article libre). Créez leur fiche pour suivre leur stock et leur marge.")}</span>
+          </div>
+          <table className="table">
+            <thead>
+              <tr>
+                <th>{tl("Article")}</th>
+                <th className="num">{tl("Quantité vendue")}</th>
+                <th className="num">{tl("Montant")}</th>
+                <th className="num">{tl("Dernier prix")}</th>
+                <th>{tl("Dernière vente")}</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {(freeAll ? freeItems : freeItems.slice(0, 5)).map((i) => (
+                <tr key={i.key}>
+                  <td>
+                    <strong>{i.name}</strong>
+                    <div className="muted small mono">{i.code ?? tl("sans code-barres")} · {tl("{0} vente(s)", [i.times])}</div>
+                  </td>
+                  <td className="num">{qty(i.quantity)}</td>
+                  <td className="num">{money(i.amount)}</td>
+                  <td className="num">{money(i.last_price)}</td>
+                  <td>{dateOnly(i.last_sold_at)}</td>
+                  <td className="actions">
+                    <button className="btn btn-sm btn-primary" onClick={() => setFreeCreate(i)}><Plus size={14} />  {tl("Créer la fiche")}</button>
+                    <button className="btn btn-sm" title={tl("Ne plus proposer cet article (sa vente reste dans l'historique)")} onClick={() => freeDone(i, false)}>
+                      <EyeOff size={14} />  {tl("Ignorer")}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {freeItems.length > 5 && (
+            <button className="btn btn-sm" style={{ marginTop: 10 }} onClick={() => setFreeAll((v) => !v)}>
+              {freeAll ? tl("Voir moins") : tl("Voir les {0} articles", [freeItems.length])}
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="card no-pad">
         {products.length === 0 ? (
           <Empty title={tl("Aucun produit")}>{tl("Créez un produit ou importez votre catalogue depuis Excel.")}</Empty>
@@ -292,6 +355,23 @@ export default function ProductsPage() {
           }}
         />
       )}
+      {freeCreate && (
+        <ProductForm
+          product={null}
+          prefill={{ name: freeCreate.name, barcode: freeCreate.code, sale_price: freeCreate.last_price }}
+          categories={categories}
+          suppliers={suppliers}
+          locations={locations}
+          onClose={() => setFreeCreate(null)}
+          onSaved={() => {
+            const item = freeCreate;
+            setFreeCreate(null);
+            freeDone(item, true);
+            load();
+            loadRefs();
+          }}
+        />
+      )}
       {modal === "import" && <ImportModal onClose={() => setModal(null)} onDone={() => { load(); loadRefs(); }} />}
       {modal === "labels" && <LabelsModal products={selectedProducts} onClose={() => setModal(null)} />}
       {classify && (
@@ -351,6 +431,7 @@ function BulkLocation({ locations, onApply }: { locations: Location[]; onApply: 
 
 function ProductForm({
   product,
+  prefill,
   categories,
   suppliers,
   locations,
@@ -358,6 +439,8 @@ function ProductForm({
   onSaved,
 }: {
   product: Product | null;
+  /** Nouvelle fiche pré-remplie (article libre vendu à la caisse). */
+  prefill?: { name: string; barcode: string | null; sale_price: number };
   categories: Category[];
   suppliers: Supplier[];
   locations: Location[];
@@ -368,8 +451,8 @@ function ProductForm({
   const suguAllowed = !!useLicense()?.features.includes("sugu");
   const restaurant = settings.business_type === "restaurant";
   const [f, setF] = useState({
-    barcode: product?.barcode ?? "",
-    name: product?.name ?? "",
+    barcode: product?.barcode ?? prefill?.barcode ?? "",
+    name: product?.name ?? prefill?.name ?? "",
     description: product?.description ?? "",
     brand: product?.brand ?? "",
     sku: product?.sku ?? "",
@@ -380,7 +463,7 @@ function ProductForm({
     expiry_date: product?.expiry_date ?? "",
     unit: product?.unit ?? (restaurant ? "plat" : "pce"),
     purchase_price: product ? minorToInput(product.purchase_price) : "",
-    sale_price: product ? minorToInput(product.sale_price) : "",
+    sale_price: product ? minorToInput(product.sale_price) : prefill ? minorToInput(prefill.sale_price) : "",
     tax_rate: String(product?.tax_rate ?? settings.default_tax_rate ?? "0"),
     min_stock: String(product?.min_stock ?? "0"),
     track_stock: product?.track_stock ?? !restaurant,

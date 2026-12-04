@@ -76,6 +76,7 @@ import type {
   ZData,
   ZReport,
   VariantInput,
+  FreeItem,
 } from "./types";
 import { getDeviceToken, setDeviceToken } from "./lib/device";
 
@@ -194,6 +195,9 @@ export const api = {
   findProductByBarcode: (code: string) => call<Product | null>("find_product_by_barcode", { code }),
   saveProduct: (id: number | null, input: ProductInput, pin?: string) => call<Product>("save_product", { id, input, pin }),
   archiveProduct: (id: number, pin: string) => call<void>("archive_product", { id, pin }),
+  /** Articles vendus en caisse sans fiche produit, à enregistrer ; puis fiche créée ou article ignoré. */
+  listFreeItems: () => call<FreeItem[]>("list_free_items"),
+  freeItemsDone: (key: string, created: boolean) => call<number>("free_items_done", { key, created }),
   generateBarcode: () => call<string>("generate_barcode"),
   importProducts: (rows: ImportRow[], pin: string) => call<ImportResult>("import_products", { rows, pin }),
   uploadImage: (mime: string, data: string) => call<number>("upload_image", { mime, data }),

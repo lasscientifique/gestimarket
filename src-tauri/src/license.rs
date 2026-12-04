@@ -575,7 +575,7 @@ const ALWAYS: &[&str] = &[
 
 /// Consultation des données.
 const READ: &[&str] = &[
-    "list_users", "list_categories", "list_products", "get_product", "scan_code", "find_product_by_barcode",
+    "list_users", "list_categories", "list_products", "get_product", "scan_code", "find_product_by_barcode", "list_free_items",
     "list_locations", "list_stock_movements", "stock_summary", "list_suppliers", "list_customers", "customer_statement", "customer_loyalty_history", "customer_by_card",
     "list_sales", "get_sale", "list_electronic_payments", "list_purchases", "get_purchase", "current_cash_session",
     "list_cash_movements", "cashier_stats", "list_cash_sessions", "plan_get", "plan_fixture_contents", "product_places", "plan_floor_fill", "plan_floor_status", "plan_fixture_alerts", "plan_sales_map", "plan_preview_layout",

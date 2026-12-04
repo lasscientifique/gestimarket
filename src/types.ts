@@ -661,7 +661,8 @@ export interface SaleItem {
   variant_id: number | null;
 }
 
-export type PriceKind = "retail" | "wholesale" | "promo";
+/** « free » : article libre, vendu en caisse sans fiche produit (prix tapé, pas de stock). */
+export type PriceKind = "retail" | "wholesale" | "promo" | "free";
 
 /** Prix d'une ligne du panier calculé par le serveur (gros, promotion du jour). */
 export interface QuoteLine {
@@ -844,7 +845,17 @@ export interface Sale {
 }
 
 export interface SaleInput {
-  items: { product_id: number; quantity: number; discount?: number; packaging_id?: number | null; variant_id?: number | null }[];
+  items: {
+    product_id: number;
+    quantity: number;
+    discount?: number;
+    packaging_id?: number | null;
+    variant_id?: number | null;
+    /** Article libre (sans fiche produit) : prix unitaire, nom et code-barres scanné. */
+    free_price?: number | null;
+    free_name?: string | null;
+    free_code?: string | null;
+  }[];
   customer_id: number | null;
   discount: number;
   payments: PaymentInput[];
@@ -853,6 +864,21 @@ export interface SaleInput {
   client_ref?: string | null;
   /** PIN du responsable qui valide une remise au-delà du seuil. */
   discount_pin?: string | null;
+  /** PIN du responsable qui valide les articles libres (réglage « free_item_level »). */
+  free_pin?: string | null;
+}
+
+/** Article vendu en caisse sans fiche produit, à enregistrer (liste « À enregistrer » des produits). */
+export interface FreeItem {
+  /** « code:… » (code-barres scanné) ou « nom:… ». */
+  key: string;
+  name: string;
+  code: string | null;
+  quantity: number;
+  times: number;
+  amount: number;
+  last_price: number;
+  last_sold_at: string;
 }
 
 export interface PurchaseItem {
@@ -981,6 +1007,9 @@ export interface SalesReport {
   cancelled_total: number;
   purchases_total: number;
   customer_payments_total: number;
+  /** Articles libres (vendus sans fiche produit) : montant et nombre de lignes ; marge non comptée. */
+  free_total: number;
+  free_lines: number;
   by_day: DayPoint[];
   by_payment: Breakdown[];
   by_category: Breakdown[];
@@ -1103,6 +1132,10 @@ export interface LiveCartLine {
   unit_price: number;
   discount: number;
   total: number;
+  /** Article libre (sans fiche produit) : nom tapé, prix et code-barres scanné. */
+  free_name?: string | null;
+  free_price?: number | null;
+  free_code?: string | null;
 }
 
 export interface LiveCartContent {

@@ -1190,7 +1190,7 @@ input, select, textarea { border-radius: 10px; }
   .pos-search { flex-wrap: wrap; }
   .pos-search .search-box { flex: 1 1 100%; }
   .pos-tools { width: 100%; justify-content: space-between; }
-  .pos-tools .btn-square { flex: 1; justify-content: center; min-height: 46px; }
+  .pos-tools .btn-square { flex: 1; justify-content: center; min-height: 46px; min-width: 0; padding: 0 4px; }
   .btn-camera { background: var(--accent-strong); color: #fff; border-color: var(--accent-strong); }
   .product-grid { overflow: visible; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
   .cat-strip { margin: 0 -10px; padding: 0 10px 4px; }

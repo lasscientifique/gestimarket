@@ -21,6 +21,17 @@
 | F9 ou F12 | Encaisser |
 | Ctrl + K | Où est ce produit ? (partout) |
 
+## Article sans fiche (article libre)
+
+Un article n'est pas encore enregistré dans GestiMarket ? Vendez-le quand même :
+- bouton **Article libre** (icône paquet +) près de la recherche, ou **Vendre sans fiche** quand la recherche ne trouve rien ;
+- un **code-barres inconnu** scanné ouvre directement la fenêtre, avec le code gardé ;
+- tapez le **nom** (facultatif : « Article divers »), le **prix** et la **quantité**.
+
+Le ticket et l'écran client montrent le nom tapé. Il n'y a **pas de mouvement de stock**, la TVA est le taux par défaut de la boutique et la marge n'est pas comptée. Chaque article libre est inscrit au **journal d'activité**.
+
+Le gestionnaire retrouve ces articles dans **Produits → À enregistrer** pour créer leur fiche (nom, prix et code-barres déjà remplis) ou les ignorer. Dans Paramètres → Sécurité, l'article libre peut être permis à tout le monde, demander le **code PIN** d'un gestionnaire ou de l'administrateur, ou être désactivé.
+
 ## Paiements mobiles
 
 Orange Money, Moov Money, Sarali, Wave… se règlent dans Paramètres → Paiements. Le QR code marchand s'affiche sur l'écran client : le client scanne et paie, la caissière saisit la référence reçue par SMS.

@@ -7,6 +7,7 @@
 - **Colours and sizes** (product form): choose the colours from the palette, then the kind of size (size, shoe size, age, storage, volume or model) and the sizes. Each combination (for example Red, M) has **its own stock** and, if needed, **its own barcode** and **price**. The product stock becomes the total. Changing the stock or price of a combination already saved asks for a manager's PIN.
   - **At the till**, tapping the product asks for the colour and size (sold-out ones are greyed out); scanning a combination's barcode adds it directly.
   - **Deliveries**: one line per combination, type only the quantities received. **Inventory** (Stock → Adjust): choose the colour or size counted. **Returns** and **cancellations** put the stock back on the right combination.
+- **To register**: items sold at the till without a sheet (free items) appear at the top of the Products page. “Create the sheet” opens a sheet already filled in (name, last price, scanned barcode); “Ignore” removes them from the list. Their sales stay in the history.
 - **Import** a catalogue from Excel (CSV): Products → Import.
 - **Labels** for shelves and products with barcodes: select the products, then Labels.
 

@@ -684,9 +684,18 @@ function SecurityTab({ f, setF }: { f: Settings; setF: (s: Settings) => void }) 
               {LEVELS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
             </select>
           </Field>
+          <Field label={tl("Vendre un article sans fiche (article libre)")}>
+            <select value={f.free_item_level || "cashier"} onChange={(e) => setF({ ...f, free_item_level: e.target.value })}>
+              <option value="cashier">{tl("Tout le monde, sans PIN")}</option>
+              <option value="manager">{tl("Avec le PIN d'un gestionnaire ou administrateur")}</option>
+              <option value="admin">{tl("Avec le PIN d'un administrateur")}</option>
+              <option value="off">{tl("Désactivé")}</option>
+            </select>
+          </Field>
         </div>
         <p className="muted small">{tl("Si un responsable doit confirmer, il tape son propre PIN sur la caisse : l'action est tracée à son nom dans le journal d'activité.")}</p>
         <p className="muted small">{tl("Remises : le serveur vérifie lui-même le seuil et le code PIN, quel que soit l'appareil qui encaisse. Chaque remise est inscrite au journal, et le rapport des ventes les montre par caissier.")}</p>
+        <p className="muted small">{tl("Article libre : article vendu au prix tapé, sans fiche produit (code-barres inconnu, nouveauté). Pas de mouvement de stock ; chaque vente est inscrite au journal, et l'article apparaît dans Produits → À enregistrer.")}</p>
       </div>
       <div className="card">
         <h3 className="card-title"><ShieldCheck size={18} />  {tl("Actions toujours confirmées par PIN")}</h3>

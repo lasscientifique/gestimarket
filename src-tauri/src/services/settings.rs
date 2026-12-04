@@ -74,6 +74,9 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("pin_discount_level", "manager"),
     // Remise maximale sans validation (% du ticket) ; au-delà, PIN du niveau ci-dessus, contrôlé par le serveur.
     ("discount_free_percent", "5"),
+    // Article libre (article sans fiche produit vendu en caisse) : niveau requis. « cashier » : tout le monde ;
+    // « manager », « admin » : PIN d'un responsable de ce niveau si la personne en caisse ne l'a pas ; « off » : désactivé.
+    ("free_item_level", "cashier"),
     // Stock
     ("expiry_alert_days", "30"),
     // Retours : délai après la vente (jours) et durée de validité d'un avoir (jours)
@@ -185,7 +188,7 @@ pub fn update(
             }
             if current.get(key) != Some(value) {
                 let products: i64 =
-                    conn.query_row("SELECT COUNT(*) FROM products", [], |r| r.get(0))?;
+                    conn.query_row("SELECT COUNT(*) FROM products WHERE is_system = 0", [], |r| r.get(0))?;
                 if products > 0 {
                     return invalid(
                         "Impossible de modifier le nombre de décimales de la devise après la création de produits.",
@@ -195,6 +198,9 @@ pub fn update(
         }
         if key == "mobile_operators" {
             crate::services::sales::validate_operators(value)?;
+        }
+        if key == "free_item_level" && !matches!(value.trim(), "cashier" | "manager" | "admin" | "off") {
+            return invalid("Réglage des articles libres invalide (tout le monde, gestionnaire, administrateur ou désactivé).");
         }
         if key == "discount_free_percent" && !matches!(value.trim().parse::<i64>(), Ok(0..=100)) {
             return invalid("La remise maximale sans validation doit être comprise entre 0 et 100 %.");

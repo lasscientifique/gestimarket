@@ -80,7 +80,7 @@ fn sale_input(items: Vec<(i64, f64)>, method: &str, paid: i64, customer: Option<
     sales::SaleInput {
         items: items
             .into_iter()
-            .map(|(product_id, quantity)| sales::SaleItemInput { product_id, quantity, discount: None, packaging_id: None, variant_id: None })
+            .map(|(product_id, quantity)| sales::SaleItemInput { product_id, quantity, ..Default::default() })
             .collect(),
         customer_id: customer,
         discount: None,
@@ -97,6 +97,7 @@ fn sale_input(items: Vec<(i64, f64)>, method: &str, paid: i64, customer: Option<
         note: None,
         client_ref: None,
         discount_pin: None,
+        free_pin: None,
     }
 }
 
@@ -550,7 +551,7 @@ fn migration_from_version_1_keeps_existing_data() {
     .unwrap();
     db::migrate_for_test(&conn).unwrap();
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-    assert_eq!(count("PRAGMA user_version"), 15);
+    assert_eq!(count("PRAGMA user_version"), 16);
     assert_eq!(count("SELECT COUNT(*) FROM sales"), 3);
     assert_eq!(count("SELECT COUNT(*) FROM sale_items"), 2, "pas de suppression en cascade");
     assert_eq!(count("SELECT COUNT(*) FROM sale_payments"), 2);
@@ -1063,7 +1064,7 @@ fn migration_6_turns_blocs_into_plan_fixtures() {
     .unwrap();
     db::migrate_for_test(&conn).unwrap();
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-    assert_eq!(count("PRAGMA user_version"), 15);
+    assert_eq!(count("PRAGMA user_version"), 16);
     assert_eq!(count("SELECT COUNT(*) FROM pragma_foreign_key_check"), 0);
     assert_eq!(count("SELECT COUNT(*) FROM fixtures"), 2);
     // Bloc A : 2 étages × 2 cases (la case manquante de l'étage 2 est créée).
@@ -1342,7 +1343,7 @@ fn migration_to_pin_only_staff() {
     .unwrap();
     db::migrate_for_test(&conn).unwrap();
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-    assert_eq!(count("PRAGMA user_version"), 15);
+    assert_eq!(count("PRAGMA user_version"), 16);
     // Plus de mot de passe, sauf pour l'administrateur qui n'a pas encore de PIN.
     assert_eq!(count("SELECT COUNT(*) FROM users WHERE password_hash <> ''"), 1);
     assert_eq!(count("SELECT internet_access FROM users WHERE id = 1"), 1);
@@ -2267,4 +2268,97 @@ fn liens_de_videos() {
     assert!(ok(&["https://evil.com/youtube.com"]).is_err());
     assert!(ok(&["https://notyoutube.com/x"]).is_err());
     assert!(ok(&["https://youtu.be/a", "https://youtu.be/b", "https://youtu.be/c", "https://youtu.be/d"]).is_err(), "3 au plus");
+}
+
+#[test]
+fn free_items_are_sold_without_a_product_sheet() {
+    let (mut conn, admin) = setup();
+    let caisse = cashier(&conn, &admin);
+    let riz = product(&mut conn, &admin, "Riz 5kg", 3000, 3500, 10.0);
+    cash::open(&conn, &caisse, 0).unwrap();
+    let free = |name: Option<&str>, price: i64, quantity: f64, code: Option<&str>| sales::SaleItemInput {
+        quantity,
+        free_price: Some(price),
+        free_name: name.map(String::from),
+        free_code: code.map(String::from),
+        ..Default::default()
+    };
+
+    // Riz (avec fiche) + savon et article sans nom, sans fiche : prix tapés, pas de stock, marge non comptée.
+    let mut input = sale_input(vec![(riz, 1.0)], "cash", 10_000, None);
+    input.items.push(free(Some("Savon Mon Caprice"), 500, 2.0, Some("6111000123456")));
+    input.items.push(free(None, 250, 1.0, None));
+    let sale = sales::create_sale(&mut conn, &caisse, input).unwrap();
+    assert_eq!(sale.total, 3500 + 1000 + 250);
+    assert_eq!(sale.cost_total, 3000 + 1000 + 250, "marge des articles libres non comptée");
+    assert_eq!(stock_of(&conn, riz), 9.0);
+    let names: Vec<&str> = sale.items.iter().map(|i| i.product_name.as_str()).collect();
+    assert_eq!(names, ["Riz 5kg", "Savon Mon Caprice", "Article divers"]);
+    assert_eq!(sale.items[1].price_kind, "free");
+    let log: String = conn
+        .query_row("SELECT details FROM audit_log WHERE action = 'Article libre' ORDER BY id LIMIT 1", [], |r| r.get(0))
+        .unwrap();
+    assert!(log.contains("Savon Mon Caprice") && log.contains("6111000123456"), "{log}");
+
+    // La fiche système « Articles libres » n'est listée nulle part et ne se modifie pas.
+    let all = catalog::list_products(&conn, &catalog::ProductFilter { include_inactive: Some(true), ..Default::default() }).unwrap();
+    assert_eq!(all.len(), 1);
+    assert!(catalog::archive_product(&conn, &admin, sale.items[1].product_id).is_err());
+    assert_eq!(catalog::fill_missing_barcodes(&conn).unwrap(), 0);
+
+    // Le même savon revendu : un seul article à enregistrer, quantités cumulées, dernier nom et dernier prix.
+    let mut input = sale_input(vec![], "cash", 600, None);
+    input.items.push(free(Some("savon mon caprice"), 600, 1.0, Some("6111000123456")));
+    sales::create_sale(&mut conn, &caisse, input).unwrap();
+    let todo = catalog::list_free_items(&conn).unwrap();
+    assert_eq!(todo.len(), 2);
+    assert_eq!(todo[0].code.as_deref(), Some("6111000123456"));
+    assert_eq!((todo[0].quantity, todo[0].times, todo[0].last_price), (3.0, 2, 600));
+    assert_eq!(todo[0].name, "savon mon caprice");
+    assert_eq!(todo[1].name, "Article divers");
+
+    // Article ignoré par un responsable ; une fiche au même nom retire le savon de la liste.
+    assert_eq!(catalog::free_items_done(&mut conn, &admin, &todo[1].key, false).unwrap(), 1);
+    assert!(catalog::free_items_done(&mut conn, &admin, &todo[1].key, false).is_err(), "déjà traité");
+    assert_eq!(catalog::list_free_items(&conn).unwrap().len(), 1);
+    product(&mut conn, &admin, "Savon Mon Caprice", 350, 500, 12.0);
+    assert!(catalog::list_free_items(&conn).unwrap().is_empty());
+
+    // Réglage : PIN d'un gestionnaire exigé, ou articles libres désactivés.
+    settings::set(&conn, "free_item_level", "manager").unwrap();
+    let one = || {
+        let mut input = sale_input(vec![], "cash", 500, None);
+        input.items.push(free(Some("Bic bleu"), 500, 1.0, None));
+        input
+    };
+    let err = sales::create_sale(&mut conn, &caisse, one()).unwrap_err().to_string();
+    assert!(err.contains("gestionnaire"), "{err}");
+    let gerant_id = users::create(&conn, &admin, users::UserInput {
+        username: Some("gerant".into()), full_name: "Gérant Test".into(), role: "manager".into(), active: Some(true), pin: Some("5937".into()), internet_access: None,
+    }).unwrap();
+    let gerant = SessionUser { id: gerant_id, username: "gerant".into(), full_name: "Gérant Test".into(), role: "manager".into(), has_pin: true, lang: None };
+    assert!(sales::create_sale_approved(&mut conn, &caisse, one(), None, Some(&caisse)).is_err());
+    let s = sales::create_sale_approved(&mut conn, &caisse, one(), None, Some(&gerant)).unwrap();
+    let trace: String = conn
+        .query_row("SELECT details FROM audit_log WHERE action = 'Article libre' AND entity_id = ?1", [s.id], |r| r.get(0))
+        .unwrap();
+    assert!(trace.contains("validé par Gérant Test"), "{trace}");
+    settings::set(&conn, "free_item_level", "off").unwrap();
+    let err = sales::create_sale_approved(&mut conn, &caisse, one(), None, Some(&gerant)).unwrap_err().to_string();
+    assert!(err.contains("désactivée"), "{err}");
+    let mut bad = std::collections::BTreeMap::new();
+    bad.insert("free_item_level".to_string(), "tous".to_string());
+    assert!(settings::update(&mut conn, &admin, bad).is_err());
+
+    // Prix nul refusé.
+    settings::set(&conn, "free_item_level", "cashier").unwrap();
+    let mut input = sale_input(vec![], "cash", 500, None);
+    input.items.push(free(None, 0, 1.0, None));
+    assert!(sales::create_sale(&mut conn, &caisse, input).is_err());
+
+    // Rapport : montant des articles libres, à part, et leur catégorie.
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let report = reports::sales_report(&conn, &today, &today).unwrap();
+    assert_eq!((report.free_total, report.free_lines), (1000 + 250 + 600 + 500, 4));
+    assert!(report.by_category.iter().any(|b| b.label == "Articles libres" && b.amount == 2350 && b.margin == 0));
 }

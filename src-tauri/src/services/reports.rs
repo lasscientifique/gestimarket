@@ -111,6 +111,7 @@ fn top_products(conn: &Connection, from: &str, to: &str, limit: i64) -> AppResul
                 CAST(ROUND(SUM({ALLOCATED} - COALESCE(si.base_quantity, si.quantity) * si.unit_cost)) AS INTEGER)
          FROM sale_items si JOIN sales s ON s.id = si.sale_id
          WHERE s.status = 'completed' AND s.created_at >= ?1 AND s.created_at < date(?2, '+1 day')
+           AND si.price_kind <> 'free'
          GROUP BY si.product_id ORDER BY 5 DESC LIMIT ?3"
     ))?;
     let rows = stmt.query_map(params![from, to, limit], |r| {
@@ -241,6 +242,9 @@ pub struct SalesReport {
     pub cancelled_total: i64,
     pub purchases_total: i64,
     pub customer_payments_total: i64,
+    /// Articles libres (vendus sans fiche produit) : montant et nombre de lignes ; leur marge n'est pas comptée.
+    pub free_total: i64,
+    pub free_lines: i64,
     pub by_day: Vec<DayPoint>,
     pub by_payment: Vec<Breakdown>,
     pub by_category: Vec<Breakdown>,
@@ -318,11 +322,20 @@ pub fn sales_report(conn: &Connection, from: &str, to: &str) -> AppResult<SalesR
         |r| r.get(0),
     )?;
 
+    let (free_total, free_lines): (i64, i64) = conn.query_row(
+        &format!(
+            "SELECT COALESCE(SUM(si.total), 0), COUNT(*) FROM sale_items si JOIN sales s ON s.id = si.sale_id
+             WHERE s.status = 'completed' AND si.price_kind = 'free' AND {period}"
+        ),
+        params![from, to],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+
     let by_payment = payments_breakdown(conn, from, to)?;
     let by_category = breakdown(
         conn,
         &format!(
-            "SELECT COALESCE(c.name, 'Sans catégorie'), COUNT(DISTINCT s.id),
+            "SELECT COALESCE(c.name, CASE WHEN p.is_system = 1 THEN 'Articles libres' ELSE 'Sans catégorie' END), COUNT(DISTINCT s.id),
                     CAST(ROUND(SUM({ALLOCATED})) AS INTEGER),
                     CAST(ROUND(SUM({ALLOCATED} - COALESCE(si.base_quantity, si.quantity) * si.unit_cost)) AS INTEGER)
              FROM sale_items si
@@ -330,7 +343,7 @@ pub fn sales_report(conn: &Connection, from: &str, to: &str) -> AppResult<SalesR
              LEFT JOIN products p ON p.id = si.product_id
              LEFT JOIN categories c ON c.id = p.category_id
              WHERE s.status = 'completed' AND {period}
-             GROUP BY c.id ORDER BY 3 DESC"
+             GROUP BY c.id, p.is_system ORDER BY 3 DESC"
         ),
         from,
         to,
@@ -360,6 +373,8 @@ pub fn sales_report(conn: &Connection, from: &str, to: &str) -> AppResult<SalesR
         cancelled_total,
         purchases_total,
         customer_payments_total,
+        free_total,
+        free_lines,
         by_day: by_day(conn, from_d, to_d)?,
         by_payment,
         by_category,

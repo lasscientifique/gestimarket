@@ -404,6 +404,8 @@ pub struct ProductInput {
 
 pub fn list_products(conn: &Connection, f: &ProductFilter) -> AppResult<Vec<Product>> {
     let mut q = Query::new(PRODUCT_SELECT);
+    // La fiche système « Articles libres » n'est jamais listée.
+    q.and("p.is_system = 0", vec![]);
     if !f.include_inactive.unwrap_or(false) {
         q.and("p.active = 1", vec![]);
     }
@@ -616,7 +618,7 @@ pub(crate) fn ensure_barcode_free(
 /// Donne un code-barres interne à chaque produit qui n'en a pas (le code-barres est obligatoire).
 pub fn fill_missing_barcodes(conn: &Connection) -> AppResult<i64> {
     let ids: Vec<i64> = {
-        let mut stmt = conn.prepare("SELECT id FROM products WHERE barcode IS NULL OR TRIM(barcode) = ''")?;
+        let mut stmt = conn.prepare("SELECT id FROM products WHERE (barcode IS NULL OR TRIM(barcode) = '') AND is_system = 0")?;
         let rows = stmt.query_map([], |r| r.get(0))?.collect::<Result<Vec<_>, _>>()?;
         rows
     };
@@ -758,6 +760,9 @@ fn validate_product(input: &ProductInput) -> AppResult<()> {
 
 pub fn save_product(conn: &mut Connection, user: &SessionUser, id: Option<i64>, input: ProductInput) -> AppResult<Product> {
     validate_product(&input)?;
+    if let Some(id) = id {
+        ensure_not_system(conn, id)?;
+    }
     let expiry = valid_date(&input.expiry_date)?;
     let unit = db::clean(&input.unit).unwrap_or_else(|| "pce".into());
     let now = db::now();
@@ -889,10 +894,133 @@ pub fn set_photos(conn: &mut Connection, user: &SessionUser, id: i64, photos: &[
 }
 
 pub fn archive_product(conn: &Connection, user: &SessionUser, id: i64) -> AppResult<()> {
+    ensure_not_system(conn, id)?;
     let name: String = conn.query_row("SELECT name FROM products WHERE id = ?1", [id], |r| r.get(0))?;
     conn.execute("UPDATE products SET active = 0, updated_at = ?1 WHERE id = ?2", params![db::now(), id])?;
     audit::log(conn, user, "Archivage de produit", "product", Some(id), name)?;
     Ok(())
+}
+
+// ───────────────────────────── Articles libres ─────────────────────────────
+// Article vendu en caisse sans fiche produit : nom et prix tapés par la caissière, pas de stock.
+
+/// Fiche système cachée « Articles libres » à laquelle se rattachent les lignes des articles libres
+/// (pas de stock, jamais listée, ne se modifie pas). Créée à la première vente d'un article libre.
+pub fn free_product_id(conn: &Connection) -> AppResult<i64> {
+    let found: Option<i64> =
+        conn.query_row("SELECT id FROM products WHERE is_system = 1 ORDER BY id LIMIT 1", [], |r| r.get(0)).optional()?;
+    if let Some(id) = found {
+        return Ok(id);
+    }
+    conn.execute(
+        "INSERT INTO products (name, unit, track_stock, active, is_system) VALUES ('Articles libres', 'pce', 0, 0, 1)",
+        [],
+    )?;
+    Ok(conn.last_insert_rowid())
+}
+
+fn ensure_not_system(conn: &Connection, id: i64) -> AppResult<()> {
+    let system: Option<bool> = conn.query_row("SELECT is_system FROM products WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+    if system == Some(true) {
+        return invalid("Cette fiche regroupe les articles libres vendus en caisse : elle ne se modifie pas.");
+    }
+    Ok(())
+}
+
+/// Article vendu en caisse sans fiche produit, à enregistrer dans le catalogue
+/// (regroupé par code-barres scanné, sinon par nom).
+#[derive(Debug, Serialize)]
+pub struct FreeItem {
+    /// « code:<code-barres> » ou « nom:<nom en minuscules> ».
+    pub key: String,
+    /// Nom tapé à la dernière vente.
+    pub name: String,
+    pub code: Option<String>,
+    /// Quantité vendue en tout, nombre de ventes et montant.
+    pub quantity: f64,
+    pub times: i64,
+    pub amount: i64,
+    /// Prix et date de la dernière vente.
+    pub last_price: i64,
+    pub last_sold_at: String,
+}
+
+fn free_key(code: Option<&str>, name: &str) -> String {
+    match code {
+        Some(c) => format!("code:{c}"),
+        None => format!("nom:{}", name.trim().to_lowercase()),
+    }
+}
+
+/// Liste « À enregistrer » : articles libres vendus qui n'ont pas encore de fiche (les plus récents d'abord).
+/// Un article en sort quand un responsable crée sa fiche ou l'ignore, ou quand un produit porte son code-barres ou son nom.
+pub fn list_free_items(conn: &Connection) -> AppResult<Vec<FreeItem>> {
+    let mut stmt = conn.prepare(
+        "SELECT si.product_name, si.free_code, si.quantity, si.total, si.unit_price, s.created_at
+         FROM sale_items si JOIN sales s ON s.id = si.sale_id
+         WHERE si.price_kind = 'free' AND si.free_done = 0 AND s.status = 'completed'
+           AND NOT EXISTS (SELECT 1 FROM products p WHERE p.is_system = 0
+                           AND ((si.free_code IS NOT NULL AND p.barcode = si.free_code) OR p.name = si.product_name COLLATE NOCASE))
+         ORDER BY s.created_at DESC, si.id DESC
+         LIMIT 5000",
+    )?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, f64>(2)?,
+                r.get::<_, i64>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, String>(5)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut list: Vec<FreeItem> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
+    for (name, code, quantity, total, price, at) in rows {
+        let key = free_key(code.as_deref(), &name);
+        if let Some(&i) = index.get(&key) {
+            let item = &mut list[i];
+            item.quantity = db::round_qty(item.quantity + quantity);
+            item.times += 1;
+            item.amount += total;
+            continue;
+        }
+        index.insert(key.clone(), list.len());
+        list.push(FreeItem { key, name, code, quantity, times: 1, amount: total, last_price: price, last_sold_at: at });
+    }
+    Ok(list)
+}
+
+/// Article de la liste « À enregistrer » traité : fiche créée (`created`) ou article ignoré.
+/// Renvoie le nombre de lignes de vente concernées.
+pub fn free_items_done(conn: &mut Connection, user: &SessionUser, key: &str, created: bool) -> AppResult<i64> {
+    let tx = conn.transaction()?;
+    let rows: Vec<(i64, String, Option<String>)> = {
+        let mut stmt = tx.prepare("SELECT id, product_name, free_code FROM sale_items WHERE price_kind = 'free' AND free_done = 0")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<Vec<_>, _>>()?;
+        rows
+    };
+    let mut name = String::new();
+    let mut count: i64 = 0;
+    for (id, line_name, code) in rows {
+        if free_key(code.as_deref(), &line_name) != key {
+            continue;
+        }
+        tx.execute("UPDATE sale_items SET free_done = 1 WHERE id = ?1", [id])?;
+        count += 1;
+        if name.is_empty() {
+            name = line_name;
+        }
+    }
+    if count == 0 {
+        return invalid("Cet article n'est plus dans la liste « À enregistrer ».");
+    }
+    let action = if created { "Article libre enregistré" } else { "Article libre ignoré" };
+    audit::log(&tx, user, action, "product", None, format!("{name} ({count} ligne(s) de vente)"))?;
+    tx.commit()?;
+    Ok(count)
 }
 
 /// Calcule la clé de contrôle EAN-13 pour 12 chiffres.
@@ -983,8 +1111,8 @@ pub fn import_products(conn: &mut Connection, user: &SessionUser, rows: Vec<Impo
         };
         let barcode = db::clean(&row.barcode);
         let existing: Option<i64> = match &barcode {
-            Some(code) => tx.query_row("SELECT id FROM products WHERE barcode = ?1", [code], |r| r.get(0)).optional()?,
-            None => tx.query_row("SELECT id FROM products WHERE name = ?1 COLLATE NOCASE", [name], |r| r.get(0)).optional()?,
+            Some(code) => tx.query_row("SELECT id FROM products WHERE barcode = ?1 AND is_system = 0", [code], |r| r.get(0)).optional()?,
+            None => tx.query_row("SELECT id FROM products WHERE name = ?1 COLLATE NOCASE AND is_system = 0", [name], |r| r.get(0)).optional()?,
         };
         // « Épicerie > Riz » dans la colonne catégorie, ou colonnes séparées catégorie / sous-catégorie.
         // Chemin « Alimentation > Riz > Riz local » (tous niveaux), éventuellement complété par la colonne sous-catégorie.

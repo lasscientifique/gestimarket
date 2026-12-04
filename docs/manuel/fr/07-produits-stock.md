@@ -7,6 +7,7 @@
 - **Couleurs et tailles** (fiche produit) : choisissez les couleurs dans la palette, puis le type de taille (taille, pointure, âge, capacité, contenance ou modèle) et les tailles. Chaque combinaison (par exemple Rouge, M) a **son stock**, et au besoin **son code-barres** et **son prix**. Le stock du produit devient le total. Changer le stock ou le prix d'une combinaison déjà enregistrée demande le code PIN d'un responsable.
   - **En caisse**, toucher le produit demande la couleur et la taille (celles épuisées sont grisées) ; scanner le code-barres d'une combinaison l'ajoute directement.
   - **Réception** : une ligne par combinaison, tapez seulement les quantités reçues. **Inventaire** (Stock → Ajuster) : choisissez la couleur ou la taille comptée. Les **retours** et les **annulations** remettent le stock à la bonne combinaison.
+- **À enregistrer** : les articles vendus en caisse sans fiche (article libre) apparaissent en haut de la page Produits. « Créer la fiche » ouvre une fiche déjà remplie (nom, dernier prix, code-barres scanné) ; « Ignorer » les retire de la liste. Leurs ventes restent dans l'historique.
 - **Importer** un catalogue depuis Excel (CSV) : Produits → Importer.
 - **Étiquettes** de rayon et de produits avec code-barres : sélectionnez les produits, puis Étiquettes.
 

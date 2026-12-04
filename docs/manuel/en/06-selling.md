@@ -21,6 +21,17 @@
 | F9 or F12 | Take payment |
 | Ctrl + K | Where is this product? (everywhere) |
 
+## Item without a sheet (free item)
+
+An item is not registered in GestiMarket yet? Sell it anyway:
+- the **Free item** button (package + icon) next to the search, or **Sell without a sheet** when the search finds nothing;
+- scanning an **unknown barcode** opens the window directly, keeping the code;
+- type the **name** (optional: “Miscellaneous item”), the **price** and the **quantity**.
+
+The receipt and the customer display show the typed name. There is **no stock movement**, VAT is the shop's default rate and the margin is not counted. Each free item is written to the **activity log**.
+
+The manager finds these items in **Products → To register** to create their sheet (name, price and barcode already filled in) or ignore them. In Settings → Security, free items can be allowed for everyone, require a manager's or the administrator's **PIN**, or be disabled.
+
 ## Mobile payments
 
 Orange Money, Moov Money, Sarali, Wave… are set up in Settings → Payments. The merchant QR code is shown on the customer display: the customer scans and pays, the cashier enters the reference received by SMS.

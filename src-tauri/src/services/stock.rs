@@ -200,7 +200,7 @@ pub fn summary(conn: &Connection) -> AppResult<StockSummary> {
                 COALESCE(CAST(ROUND(SUM(CASE WHEN track_stock = 1 AND stock > 0 THEN stock * sale_price ELSE 0 END)) AS INTEGER), 0),
                 COALESCE(SUM(CASE WHEN track_stock = 1 AND stock > 0 AND stock <= min_stock THEN 1 ELSE 0 END), 0),
                 COALESCE(SUM(CASE WHEN track_stock = 1 AND stock <= 0 THEN 1 ELSE 0 END), 0)
-         FROM products WHERE active = 1",
+         FROM products WHERE active = 1 AND is_system = 0",
         [],
         |r| {
             Ok(StockSummary {

@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::db::{self, Query};
 use crate::error::{invalid, AppResult};
-use crate::services::{audit, cash, settings, stock, variants};
+use crate::services::{audit, cash, catalog, settings, stock, variants};
 use crate::state::SessionUser;
 
 /// Moyens de paiement réels (le crédit est le reste non payé, il n'est pas un « paiement »).
@@ -90,8 +90,10 @@ pub fn check_payment(conn: &Connection, method: &str, reference: Option<&str>) -
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct SaleItemInput {
+    /// Produit vendu (ignoré pour un article libre).
+    #[serde(default)]
     pub product_id: i64,
     pub quantity: f64,
     /// Remise sur la ligne (montant total, pas unitaire).
@@ -101,7 +103,19 @@ pub struct SaleItemInput {
     /// Couleur ou taille vendue (stock et prix propres).
     #[serde(default)]
     pub variant_id: Option<i64>,
+    /// Article libre (sans fiche produit) : prix unitaire tapé en caisse. Présent = article libre.
+    #[serde(default)]
+    pub free_price: Option<i64>,
+    /// Article libre : nom tapé en caisse (vide : « Article divers »).
+    #[serde(default)]
+    pub free_name: Option<String>,
+    /// Article libre : code-barres scanné, inconnu du catalogue (repris dans « À enregistrer »).
+    #[serde(default)]
+    pub free_code: Option<String>,
 }
+
+/// Prix maximal d'un article libre (unités mineures de la devise) : protège des fautes de frappe énormes.
+const FREE_PRICE_MAX: i64 = 1_000_000_000_000;
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct PaymentInput {
@@ -129,6 +143,9 @@ pub struct SaleInput {
     /// Code PIN qui valide une remise au-delà du seuil (« PIN » ou « id:PIN »), vérifié par `rpc`.
     #[serde(default)]
     pub discount_pin: Option<String>,
+    /// Code PIN qui valide les articles libres quand le réglage « free_item_level » l'exige, vérifié par `rpc`.
+    #[serde(default)]
+    pub free_pin: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -599,6 +616,8 @@ struct Line {
     regular_price: Option<i64>,
     promotion_id: Option<i64>,
     variant_id: Option<i64>,
+    /// Article libre : code-barres scanné (inconnu du catalogue).
+    free_code: Option<String>,
 }
 
 /// Enregistre une vente : contrôle des stocks, calcul des totaux, paiements (éventuellement multiples),
@@ -606,6 +625,14 @@ struct Line {
 #[cfg(test)]
 pub fn create_sale(conn: &mut Connection, user: &SessionUser, input: SaleInput) -> AppResult<Sale> {
     create_sale_with(conn, user, input, None)
+}
+
+/// Qui peut valider un article libre (message d'erreur).
+fn free_validator(level: u8) -> &'static str {
+    match level {
+        3 => "l'administrateur",
+        _ => "un gestionnaire ou l'administrateur",
+    }
 }
 
 /// Taux de remise lisible : « 12,5 », « 20 ».
@@ -627,6 +654,18 @@ fn discount_validator(level: u8) -> &'static str {
 /// Les remises (lignes et ticket) au-delà du seuil « discount_free_percent » sont refusées sans validation,
 /// quel que soit l'écran qui envoie la vente.
 pub fn create_sale_with(conn: &mut Connection, user: &SessionUser, input: SaleInput, approver: Option<&SessionUser>) -> AppResult<Sale> {
+    create_sale_approved(conn, user, input, approver, None)
+}
+
+/// Vente, avec en plus le responsable qui a validé les articles libres par son code PIN (vérifié par `rpc`),
+/// quand le réglage « free_item_level » l'exige.
+pub fn create_sale_approved(
+    conn: &mut Connection,
+    user: &SessionUser,
+    input: SaleInput,
+    approver: Option<&SessionUser>,
+    free_approver: Option<&SessionUser>,
+) -> AppResult<Sale> {
     if input.items.is_empty() {
         return invalid("Le panier est vide.");
     }
@@ -652,6 +691,8 @@ pub fn create_sale_with(conn: &mut Connection, user: &SessionUser, input: SaleIn
     let require_session = settings::get_bool(conn, "require_cash_session")?;
     let loyalty_step = settings::get_i64(conn, "loyalty_step")?;
     let program = crate::services::loyalty::Program::load(conn)?;
+    let free_level = settings::get(conn, "free_item_level")?;
+    let default_tax = settings::get(conn, "default_tax_rate")?.trim().replace(',', ".").parse::<f64>().unwrap_or(0.0).clamp(0.0, 100.0);
 
     cash::ensure_cashier(user)?;
     let tx = conn.transaction()?;
@@ -664,10 +705,60 @@ pub fn create_sale_with(conn: &mut Connection, user: &SessionUser, input: SaleIn
     let wholesale_customer = is_wholesale_customer(&tx, input.customer_id)?;
     let today = chrono::Local::now().format("%Y-%m-%d").to_string();
     let mut lines: Vec<Line> = Vec::with_capacity(input.items.len());
+    let mut free_product: Option<i64> = None;
     for item in &input.items {
         let qty = db::round_qty(item.quantity);
         if qty <= 0.0 || !qty.is_finite() {
             return invalid("Les quantités doivent être supérieures à zéro.");
+        }
+        // Article libre : vendu sans fiche produit, au prix tapé en caisse, sans mouvement de stock.
+        // Son prix d'achat est inconnu : sa marge n'est pas comptée (coût = montant vendu).
+        if let Some(price) = item.free_price {
+            if !(1..=FREE_PRICE_MAX).contains(&price) {
+                return invalid("Le prix de l'article libre doit être supérieur à zéro.");
+            }
+            let name = db::clean(&item.free_name).unwrap_or_else(|| "Article divers".to_string());
+            if name.chars().count() > 80 {
+                return invalid("Nom de l'article libre trop long (80 caractères maximum).");
+            }
+            let code = db::clean(&item.free_code);
+            if code.as_ref().is_some_and(|c| c.chars().count() > 200) {
+                return invalid("Code-barres trop long (200 caractères maximum).");
+            }
+            let product_id = match free_product {
+                Some(id) => id,
+                None => {
+                    let id = catalog::free_product_id(&tx)?;
+                    free_product = Some(id);
+                    id
+                }
+            };
+            let gross = (qty * price as f64).round() as i64;
+            let discount = item.discount.unwrap_or(0).clamp(0, gross);
+            let total = gross - discount;
+            let tax = if default_tax > 0.0 { (total as f64 * default_tax / (100.0 + default_tax)).round() as i64 } else { 0 };
+            lines.push(Line {
+                product_id,
+                name,
+                unit: "pce".to_string(),
+                quantity: qty,
+                unit_price: price,
+                unit_cost: price,
+                discount,
+                tax_rate: default_tax,
+                total,
+                tax,
+                cost: total,
+                track_stock: false,
+                base_quantity: qty,
+                packaging_id: None,
+                price_kind: "free",
+                regular_price: None,
+                promotion_id: None,
+                variant_id: None,
+                free_code: code,
+            });
+            continue;
         }
         let (name, unit, cost, tax_rate, stock_qty, track, active): (String, String, i64, f64, f64, bool, bool) = tx.query_row(
             "SELECT name, unit, purchase_price, tax_rate, stock, track_stock, active FROM products WHERE id = ?1",
@@ -726,7 +817,20 @@ pub fn create_sale_with(conn: &mut Connection, user: &SessionUser, input: SaleIn
             regular_price: (priced.kind != "retail").then_some(priced.regular_price),
             promotion_id: priced.promotion_id,
             variant_id: item.variant_id,
+            free_code: None,
         });
+    }
+
+    // Articles libres : permis à tout le monde, à un responsable (ou avec son code PIN), ou désactivés.
+    if lines.iter().any(|l| l.price_kind == "free") {
+        if free_level.trim() == "off" {
+            return invalid("La vente d'articles libres est désactivée (Paramètres → Sécurité).");
+        }
+        let needed = crate::state::role_level(free_level.trim());
+        let allowed = |u: &SessionUser| crate::state::role_level(&u.role) >= needed;
+        if !allowed(user) && !free_approver.is_some_and(allowed) {
+            return invalid(format!("Article libre : il doit être validé par {} (code PIN).", free_validator(needed)));
+        }
     }
 
     // 2. Totaux
@@ -910,6 +1014,14 @@ pub fn create_sale_with(conn: &mut Connection, user: &SessionUser, input: SaleIn
         ],
     )?;
     let sale_id = tx.last_insert_rowid();
+    for l in lines.iter().filter(|l| l.price_kind == "free") {
+        let code = l.free_code.as_deref().map(|c| format!(", code {c}")).unwrap_or_default();
+        let by = match free_approver {
+            Some(a) if a.id != user.id => format!(" — validé par {}", a.full_name),
+            _ => String::new(),
+        };
+        audit::log(&tx, user, "Article libre", "sale", Some(sale_id), format!("{number} : « {} » × {} à {}{code}{by}", l.name, l.quantity, l.unit_price))?;
+    }
     if all_discount > 0 {
         audit::log(
             &tx,
@@ -955,10 +1067,10 @@ pub fn create_sale_with(conn: &mut Connection, user: &SessionUser, input: SaleIn
     for l in &lines {
         tx.execute(
             "INSERT INTO sale_items (sale_id, product_id, product_name, unit, quantity, unit_price, unit_cost, discount, tax_rate, total,
-                                     base_quantity, packaging_id, price_kind, regular_price, promotion_id, variant_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                                     base_quantity, packaging_id, price_kind, regular_price, promotion_id, variant_id, free_code)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
             params![sale_id, l.product_id, l.name, l.unit, l.quantity, l.unit_price, l.unit_cost, l.discount, l.tax_rate, l.total,
-                    l.base_quantity, l.packaging_id, l.price_kind, l.regular_price, l.promotion_id, l.variant_id],
+                    l.base_quantity, l.packaging_id, l.price_kind, l.regular_price, l.promotion_id, l.variant_id, l.free_code],
         )?;
         if l.track_stock {
             stock::apply_change_v(&tx, l.product_id, l.variant_id, -l.base_quantity, "sale", Some(l.unit_cost), Some(&number), None, user.id)?;

@@ -35,6 +35,7 @@ export const PAGE_HELP: Record<string, PageHelp> = {
       tl("Le pavé numérique de l'encaissement permet de tout faire au doigt sur un écran tactile."),
       tl("Le bouton « Écran client » affiche le panier et le total sur un 2ᵉ écran tourné vers le client."),
       tl("Touchez une ligne du ticket pour modifier la quantité (décimales pour les produits au kg) ou faire une remise."),
+      tl("Article pas encore enregistré ou code-barres inconnu : bouton « Article libre » (icône paquet +) ; tapez son nom et son prix. Le gestionnaire crée sa fiche plus tard dans Produits → À enregistrer."),
     ],
   },
   finder: {
@@ -105,7 +106,10 @@ export const PAGE_HELP: Record<string, PageHelp> = {
       tl("Conditionnements : ajoutez « Carton de 12 » ou « Sac de 50 kg » avec leur propre code-barres et prix ; la caisse décompte le stock automatiquement."),
       tl("Cochez des produits pour imprimer leurs étiquettes ou les ranger en une fois dans un emplacement."),
     ],
-    tips: [tl("Le stock ne se modifie pas ici : utilisez « Achats / réceptions » ou « Stock & inventaire » pour garder la traçabilité.")],
+    tips: [
+      tl("Le stock ne se modifie pas ici : utilisez « Achats / réceptions » ou « Stock & inventaire » pour garder la traçabilité."),
+      tl("« À enregistrer » (en haut) : articles vendus en caisse sans fiche. « Créer la fiche » la pré-remplit avec le nom, le dernier prix et le code-barres scanné."),
+    ],
   },
   locations: {
     title: tl("Plan de la boutique"),

@@ -32,6 +32,7 @@ import {
   HandHelping,
   Ticket,
   Gift,
+  PackagePlus,
 } from "lucide-react";
 import { api } from "../api";
 import { useApp } from "../context/AppContext";
@@ -67,7 +68,68 @@ interface CartLine {
   discount: number;
   /** Prix calculé par le serveur : gros (quantité, client grossiste) ou promotion du jour. */
   quoted?: QuoteLine | null;
+  /** Article libre (sans fiche produit) : nom tapé (vide : « Article divers ») et code-barres scanné.
+   *  Son prix est `product.sale_price` d'une fiche fictive (identifiant négatif, jamais envoyé). */
+  free?: { name: string; code: string | null };
 }
+
+/** Fiche fictive d'un article libre, pour l'afficher au panier comme un produit (pas de stock). */
+let freeSeq = 0;
+function freeProduct(name: string, price: number, taxRate: number): Product {
+  freeSeq += 1;
+  return {
+    id: -(Date.now() % 1_000_000_000) * 100 - (freeSeq % 100),
+    barcode: null,
+    name,
+    description: null,
+    category_id: null,
+    category_name: null,
+    category_color: null,
+    parent_category_id: null,
+    parent_category_name: null,
+    supplier_id: null,
+    supplier_name: null,
+    unit: "pce",
+    purchase_price: 0,
+    sale_price: price,
+    tax_rate: taxRate,
+    stock: 0,
+    min_stock: 0,
+    track_stock: false,
+    active: true,
+    image_id: null,
+    location_id: null,
+    bloc: null,
+    etage: null,
+    rangee: null,
+    location_label: null,
+    fixture_id: null,
+    fixture_name: null,
+    other_places: 0,
+    expiry_date: null,
+    brand: null,
+    sku: null,
+    category_path: null,
+    packagings: [],
+    wholesale_price: 0,
+    wholesale_min_qty: 0,
+    sugu_publish: false,
+    sugu_price: null,
+    sugu_code: null,
+    sugu_condition: "new",
+    sugu_audience: null,
+    sugu_keywords: null,
+    photos: [],
+    variants: [],
+    variant_axis: null,
+    video_links: [],
+    created_at: "",
+    updated_at: "",
+  };
+}
+
+/** Saisie qui ressemble à un code-barres (chiffres, sans espace) plutôt qu'à un nom de produit. */
+const looksLikeCode = (s: string) => /^[0-9A-Za-z._-]{4,}$/.test(s) && /\d/.test(s);
 
 /** Exemple de code d'avoir (champ de saisie en caisse). */
 const CREDIT_NOTE_EXAMPLE = "AV20261103-0001-K7QM";
@@ -87,7 +149,15 @@ interface HeldTicket {
   id: number;
   at: string;
   label: string;
-  lines: { product_id: number; packaging_id?: number | null; variant_id?: number | null; quantity: number; discount: number }[];
+  lines: {
+    product_id: number;
+    packaging_id?: number | null;
+    variant_id?: number | null;
+    quantity: number;
+    discount: number;
+    /** Article libre : nom tapé, prix et code-barres. */
+    free?: { name: string; price: number; code: string | null };
+  }[];
   customer: Customer | null;
   discount: number;
   total: number;
@@ -142,6 +212,11 @@ export default function PosPage() {
     return true;
   };
   const allowNegative = settings.allow_negative_stock === "1";
+  // Articles libres (sans fiche produit) : permis à tout le monde, avec le PIN d'un responsable, ou désactivés.
+  const freeLevel = (settings.free_item_level || "cashier") as "cashier" | "manager" | "admin" | "off";
+  const freeAllowed = freeLevel !== "off";
+  const freeNeedsPin = freeLevel !== "off" && (ROLE_LEVEL[user?.role ?? "cashier"] ?? 1) < Math.max(2, ROLE_LEVEL[freeLevel] ?? 1) && freeLevel !== "cashier";
+  const defaultTax = Math.min(100, Math.max(0, Number((settings.default_tax_rate ?? "0").replace(",", ".")) || 0));
   const heldKey = `gm-held-${user?.id ?? 0}`;
 
   const [session, setSession] = useState<CashSession | null | undefined>(undefined);
@@ -159,6 +234,10 @@ export default function PosPage() {
   const searchRef = useRef<HTMLInputElement>(null);
   /** PIN du responsable qui a validé la remise du ticket en cours (envoyé avec la vente), et jusqu'à quel montant. */
   const [discountPin, setDiscountPin] = useState<{ pin: string; upTo: number } | null>(null);
+  /** PIN du responsable qui a validé les articles libres du ticket en cours (si le réglage l'exige). */
+  const [freePin, setFreePin] = useState<string | null>(null);
+  /** Fenêtre « Article libre » : nom ou code-barres déjà connus (code inconnu scanné, recherche sans résultat). */
+  const [freeOpen, setFreeOpen] = useState<{ name: string; code: string | null; quantity: number } | null>(null);
   const [ticketRef, setTicketRef] = useState(newTicketRef);
   // Nouveau contenu = nouveau numéro ; le même ticket renvoyé tel quel garde le sien.
   useEffect(() => setTicketRef(newTicketRef()), [cart, discount, customer]);
@@ -242,6 +321,7 @@ export default function PosPage() {
         unit_price: linePrice(l),
         discount: l.discount,
         total: lineTotal(l),
+        ...(l.free ? { free_name: l.free.name, free_price: l.product.sale_price, free_code: l.free.code } : {}),
       })),
       customer,
       discount: Math.min(discount, subtotal),
@@ -252,15 +332,21 @@ export default function PosPage() {
   );
   const quoteKey = JSON.stringify([customer?.id ?? null, cart.map((l) => [l.product.id, l.packaging?.id ?? null, l.variant?.id ?? null, l.quantity])]);
   useEffect(() => {
-    if (!cart.length) return;
-    const items = cart.map((l) => ({ product_id: l.product.id, packaging_id: l.packaging?.id ?? null, variant_id: l.variant?.id ?? null, quantity: l.quantity }));
+    // Les articles libres ont leur prix tapé : pas de prix de gros ni de promotion.
+    const priced = cart.flatMap((l, i) => (l.free ? [] : [i]));
+    if (!priced.length) return;
+    const items = priced.map((i) => {
+      const l = cart[i];
+      return { product_id: l.product.id, packaging_id: l.packaging?.id ?? null, variant_id: l.variant?.id ?? null, quantity: l.quantity };
+    });
     const t = setTimeout(() => {
       api
         .saleQuote(items, customer?.id ?? null)
         .then((quotes) =>
           setCart((c) =>
             c.map((l, i) => {
-              const q = quotes[i];
+              const k = priced.indexOf(i);
+              const q = k >= 0 && !l.free ? quotes[k] : undefined;
               return q && q.product_id === l.product.id && (q.packaging_id ?? null) === (l.packaging?.id ?? null) && (q.variant_id ?? null) === (l.variant?.id ?? null)
                 ? { ...l, quoted: q }
                 : l;
@@ -315,6 +401,10 @@ export default function PosPage() {
       const taken = await api.liveCartTake(c.poste_id, pin);
       const lines: CartLine[] = [];
       for (const l of taken.cart.lines) {
+        if (l.free_price) {
+          lines.push({ product: freeProduct(l.name, l.free_price, defaultTax), packaging: null, variant: null, quantity: l.quantity, discount: l.discount, free: { name: l.free_name ?? "", code: l.free_code ?? null } });
+          continue;
+        }
         const product = await api.getProduct(l.product_id);
         const packaging = l.packaging_id ? product.packagings.find((k) => k.id === l.packaging_id) ?? null : null;
         const variant = l.variant_id ? product.variants.find((v) => v.id === l.variant_id) ?? null : null;
@@ -416,6 +506,22 @@ export default function PosPage() {
     });
   };
 
+  /** Article libre : vendu sans fiche produit, au prix tapé (le gestionnaire crée sa fiche plus tard). */
+  const addFree = async (name: string, price: number, quantity: number, code: string | null): Promise<boolean> => {
+    if (freeNeedsPin && !freePin) {
+      const pin = await askPin({
+        title: tl("Valider l'article libre"),
+        message: tl("« {0} » n'a pas de fiche produit : un responsable valide sa vente avec son code PIN.", [name || tl("Article divers")]),
+        level: freeLevel === "admin" ? "admin" : "manager",
+      });
+      if (!pin) return false;
+      setFreePin(pin);
+    }
+    const product = freeProduct(name || tl("Article divers"), price, defaultTax);
+    setCart((c) => [...c, { product, packaging: null, variant: null, quantity, discount: 0, free: { name, code } }]);
+    return true;
+  };
+
   /** Toucher une vignette : couleur ou taille d'abord, puis format (conditionnement) s'il y en a. */
   const onTile = (p: Product, quantity = 1) => {
     if (sellable(p).length > 0) setVariantChoice({ product: p, quantity });
@@ -462,6 +568,7 @@ export default function PosPage() {
     setCustomer(null);
     setDiscount(0);
     setDiscountPin(null);
+    setFreePin(null);
     setSearch("");
     searchRef.current?.focus();
   };
@@ -473,7 +580,14 @@ export default function PosPage() {
       id: Date.now(),
       at: new Date().toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }),
       label: customer?.name ?? tl("Ticket {0}", [held.length + 1]),
-      lines: cart.map((l) => ({ product_id: l.product.id, packaging_id: l.packaging?.id ?? null, variant_id: l.variant?.id ?? null, quantity: l.quantity, discount: l.discount })),
+      lines: cart.map((l) => ({
+        product_id: l.product.id,
+        packaging_id: l.packaging?.id ?? null,
+        variant_id: l.variant?.id ?? null,
+        quantity: l.quantity,
+        discount: l.discount,
+        ...(l.free ? { free: { name: l.free.name, price: l.product.sale_price, code: l.free.code } } : {}),
+      })),
       customer,
       discount,
       total,
@@ -487,6 +601,10 @@ export default function PosPage() {
     try {
       const lines: CartLine[] = [];
       for (const l of t.lines) {
+        if (l.free) {
+          lines.push({ product: freeProduct(l.free.name || tl("Article divers"), l.free.price, defaultTax), packaging: null, variant: null, quantity: l.quantity, discount: l.discount, free: { name: l.free.name, code: l.free.code } });
+          continue;
+        }
         const product = await api.getProduct(l.product_id);
         const packaging = l.packaging_id ? product.packagings.find((k) => k.id === l.packaging_id) ?? null : null;
         const variant = l.variant_id ? product.variants.find((v) => v.id === l.variant_id) ?? null : null;
@@ -539,7 +657,16 @@ export default function PosPage() {
         onTile(products[0]);
         return true;
       }
-      if (input !== search || products.length === 0) toast.error(tl("Aucun produit avec le code « {0} ».", [code]));
+      if (input !== search || products.length === 0) {
+        if (freeAllowed) {
+          // Pas de fiche : on propose de le vendre quand même (nom et prix tapés), sa fiche sera créée plus tard.
+          setCameraOpen(false);
+          setCodeOpen(false);
+          setFreeOpen(looksLikeCode(code) ? { name: "", code, quantity } : { name: code, code: null, quantity });
+          return true;
+        }
+        toast.error(tl("Aucun produit avec le code « {0} ».", [code]));
+      }
     } catch (e) {
       toast.error(e);
     }
@@ -576,6 +703,11 @@ export default function PosPage() {
             <button className="btn btn-square" onClick={() => setCodeOpen(true)} title={tl("Saisir un code-barres au clavier (code illisible)")}>
               <Keyboard size={19} />
             </button>
+            {freeAllowed && (
+              <button className="btn btn-square" onClick={() => setFreeOpen({ name: "", code: null, quantity: 1 })} title={tl("Article libre : vendre un article qui n'a pas encore de fiche (nom et prix tapés)")}>
+                <PackagePlus size={19} />
+              </button>
+            )}
             <button className="btn btn-square" onClick={() => setModal("held")} title={tl("Tickets en attente (F8)")}>
               <History size={19} />
               {held.length > 0 && <span className="count-pill">{held.length}</span>}
@@ -677,6 +809,18 @@ export default function PosPage() {
               <Search size={32} strokeWidth={1.5} />
               <strong>{tl("Aucun produit")}</strong>
               <span className="muted">{tl("Modifiez la recherche ou ajoutez des produits dans le catalogue.")}</span>
+              {freeAllowed && search.trim() && (
+                <button
+                  className="btn btn-primary"
+                  onClick={() => {
+                    const term = search.trim();
+                    setFreeOpen(looksLikeCode(term) ? { name: "", code: term, quantity: 1 } : { name: term, code: null, quantity: 1 });
+                    setSearch("");
+                  }}
+                >
+                  <PackagePlus size={16} />  {tl("Vendre sans fiche (article libre)")}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -752,6 +896,7 @@ export default function PosPage() {
                     </Badge>
                   )}
                   {l.packaging && <Badge tone="info"><Package size={11} /> {l.packaging.name}</Badge>}
+                  {l.free && <Badge tone="warning">{tl("Article libre")}</Badge>}
                   {l.quoted?.kind === "promo" && <Badge tone="success">{l.quoted.promotion_name ?? tl("Promo")}</Badge>}
                   {l.quoted?.kind === "wholesale" && <Badge tone="info">{tl("Gros")}</Badge>}
                   {l.quoted && l.quoted.kind !== "retail" && <s className="muted">{money(l.quoted.regular_price, false)}</s>}
@@ -885,6 +1030,20 @@ export default function PosPage() {
           }}
         />
       )}
+      {freeOpen && (
+        <FreeItemModal
+          initial={freeOpen}
+          onClose={() => {
+            setFreeOpen(null);
+            searchRef.current?.focus();
+          }}
+          onAdd={async (name, price, quantity) => {
+            if (!(await addFree(name, price, quantity, freeOpen.code))) return;
+            setFreeOpen(null);
+            searchRef.current?.focus();
+          }}
+        />
+      )}
       {codeOpen && (
         <CodeEntryModal
           onClose={() => {
@@ -977,14 +1136,30 @@ export default function PosPage() {
                 if (!pin) return false;
                 setDiscountPin({ pin, upTo: allDiscount });
               }
+              // Articles libres sans validation (ticket repris ou remis en attente) : PIN du responsable maintenant.
+              let fpin = freePin;
+              if (cart.some((l) => l.free) && freeNeedsPin && !fpin) {
+                fpin = await askPin({
+                  title: tl("Valider l'article libre"),
+                  message: tl("Ce ticket contient des articles sans fiche produit : un responsable valide avec son code PIN."),
+                  level: freeLevel === "admin" ? "admin" : "manager",
+                });
+                if (!fpin) return false;
+                setFreePin(fpin);
+              }
               const sale = await api.createSale({
-                items: cart.map((l) => ({ product_id: l.product.id, packaging_id: l.packaging?.id ?? null, variant_id: l.variant?.id ?? null, quantity: l.quantity, discount: l.discount })),
+                items: cart.map((l) =>
+                  l.free
+                    ? { product_id: 0, quantity: l.quantity, discount: l.discount, free_price: l.product.sale_price, free_name: l.free.name || null, free_code: l.free.code }
+                    : { product_id: l.product.id, packaging_id: l.packaging?.id ?? null, variant_id: l.variant?.id ?? null, quantity: l.quantity, discount: l.discount },
+                ),
                 customer_id: customer?.id ?? null,
                 discount: Math.min(discount, subtotal),
                 payments,
                 note,
                 client_ref: ticketRef,
                 discount_pin: pin,
+                free_pin: cart.some((l) => l.free) ? fpin : null,
               });
               setModal(null);
               setLastSale(sale);
@@ -1616,6 +1791,59 @@ function AmountModal({
           </button>
         ))}
       </div>
+    </Modal>
+  );
+}
+
+/** Article libre : article qui n'a pas encore de fiche, vendu au prix tapé (code inconnu, nouveauté…). */
+function FreeItemModal({
+  initial,
+  onClose,
+  onAdd,
+}: {
+  initial: { name: string; code: string | null; quantity: number };
+  onClose: () => void;
+  onAdd: (name: string, price: number, quantity: number) => void;
+}) {
+  const [name, setName] = useState(initial.name);
+  const [price, setPrice] = useState("");
+  const [q, setQ] = useState(String(initial.quantity || 1).replace(".", ","));
+  const amount = toMinor(price || "0");
+  const quantity = parseNumber(q);
+  const ok = amount > 0 && quantity > 0 && name.trim().length <= 80;
+  const submit = () => ok && onAdd(name.trim(), amount, +quantity.toFixed(3));
+  return (
+    <Modal
+      title={<><PackagePlus size={20} />  {tl("Article libre")}</>}
+      onClose={onClose}
+      width={460}
+      footer={
+        <>
+          <button className="btn" onClick={onClose}>{tl("Annuler")}</button>
+          <button className="btn btn-primary btn-lg" disabled={!ok} onClick={submit}><Plus size={16} />  {tl("Ajouter au ticket")}</button>
+        </>
+      }
+    >
+      {initial.code ? (
+        <div className="alert alert-info">
+          {tl("Le code-barres {0} n'est pas dans le catalogue. Vendez l'article quand même : tapez son prix.", [initial.code])}
+        </div>
+      ) : (
+        <p className="muted small">{tl("Pour un article qui n'a pas encore de fiche : tapez son nom et son prix.")}</p>
+      )}
+      <div className="form-grid one">
+        <Field label={tl("Nom de l'article (facultatif)")}>
+          <input value={name} maxLength={80} onChange={(e) => setName(e.target.value)} placeholder={tl("Article divers")} autoFocus={!initial.name} onKeyDown={(e) => e.key === "Enter" && submit()} />
+        </Field>
+        <Field label={tl("Prix unitaire ({0})", [currencySymbol()])}>
+          <input className="input-lg" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} autoFocus={!!initial.name} onKeyDown={(e) => e.key === "Enter" && submit()} />
+        </Field>
+        <Field label={tl("Quantité")}>
+          <input inputMode="decimal" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()} />
+        </Field>
+        <div className="kv kv-strong"><span>{tl("Total ligne")}</span><span>{money(Number.isFinite(quantity) ? Math.round(amount * quantity) : 0)}</span></div>
+      </div>
+      <p className="muted small">{tl("Pas de stock pour cet article. Le gestionnaire pourra créer sa fiche plus tard : Produits → À enregistrer.")}</p>
     </Modal>
   );
 }

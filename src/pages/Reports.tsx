@@ -60,6 +60,7 @@ export default function ReportsPage() {
       [tl("Marge brute"), csvMoney(r.margin), "", ""],
       [tl("TVA collectée"), csvMoney(r.tax_total), "", ""],
       [tl("Remises accordées"), csvMoney(r.discount_total), "", ""],
+      [tl("Articles non enregistrés (articles libres, marge non comptée)"), csvMoney(r.free_total), r.free_lines, ""],
       [tl("Ventes à crédit"), csvMoney(r.credit_total), "", ""],
       [tl("Achats fournisseurs"), csvMoney(r.purchases_total), "", ""],
       [],
@@ -103,6 +104,7 @@ export default function ReportsPage() {
           [tl("Marge brute"), `${money(r.margin)} (${percent(r.revenue ? (r.margin / r.revenue) * 100 : 0)})`],
           [tl("TVA collectée"), money(r.tax_total)],
           [tl("Remises"), money(r.discount_total)],
+          ...(r.free_total ? [[tl("Articles non enregistrés (marge non comptée)"), `${money(r.free_total)} · ${tl("{0} ligne(s)", [r.free_lines])}`]] : []),
           [tl("Ventes à crédit"), money(r.credit_total)],
           [tl("Règlements clients encaissés"), money(r.customer_payments_total)],
           [tl("Achats fournisseurs"), money(r.purchases_total)],
@@ -158,6 +160,14 @@ export default function ReportsPage() {
         <StatCard label={tl("Marge brute")} value={money(r.margin)} tone="success" hint={tl("Taux de marge : {0}", [percent(marginRate)])} />
         <StatCard label={tl("TVA collectée")} value={money(r.tax_total)} />
         <StatCard label={tl("Remises accordées")} value={money(r.discount_total)} />
+        {r.free_total > 0 && (
+          <StatCard
+            label={tl("Articles non enregistrés")}
+            value={money(r.free_total)}
+            tone="warning"
+            hint={tl("{0} ligne(s) d'articles libres · marge non comptée", [r.free_lines])}
+          />
+        )}
         <StatCard label={tl("Ventes à crédit")} value={money(r.credit_total)} tone={r.credit_total ? "warning" : "default"} hint={tl("Règlements reçus : {0}", [money(r.customer_payments_total)])} />
         <StatCard label={tl("Achats fournisseurs")} value={money(r.purchases_total)} />
         <StatCard label={tl("Ventes annulées")} value={r.cancelled_count} tone={r.cancelled_count ? "danger" : "default"} hint={money(r.cancelled_total)} />

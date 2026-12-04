@@ -93,6 +93,7 @@ export function SaleDetailModal({ sale, onClose, onChanged }: { sale: Sale; onCl
                 {i.product_name}
                 {i.price_kind === "promo" && <> <Badge tone="success">{tl("Promo")}</Badge></>}
                 {i.price_kind === "wholesale" && <> <Badge tone="info">{tl("Gros")}</Badge></>}
+                {i.price_kind === "free" && <> <Badge tone="warning">{tl("Article libre")}</Badge></>}
                 {i.returned_quantity > 0 && <div className="small muted">{tl("retourné : {0}", [qty(i.returned_quantity)])}</div>}
               </td>
               <td className="num">{qty(i.quantity)} {i.unit}</td>

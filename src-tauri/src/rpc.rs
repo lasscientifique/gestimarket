@@ -441,6 +441,11 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
             out(catalog::list_products(c, &arg::<Option<catalog::ProductFilter>>(&a, "filter")?.unwrap_or_default())?)
         }),
         "get_product" => run(Any, &|c, _| out(catalog::get_product(c, arg(&a, "id")?)?)),
+        // Articles vendus en caisse sans fiche produit : liste « À enregistrer » (page Produits).
+        "list_free_items" => run(Manager, &|c, _| out(catalog::list_free_items(c)?)),
+        "free_items_done" => run(Manager, &|c, u| {
+            out(catalog::free_items_done(c, u, &arg::<String>(&a, "key")?, arg(&a, "created")?)?)
+        }),
         "scan_code" => run(Any, &|c, _| out(catalog::scan(c, &arg::<String>(&a, "code")?)?)),
         "set_category_active" => run(Manager, &|c, u| {
             out(catalog::set_category_active(c, u, arg(&a, "id")?, arg(&a, "active")?)?)
@@ -637,7 +642,15 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
                 }
                 None => None,
             };
-            out(sales::create_sale_with(c, u, input, approver.as_ref())?)
+            // Articles libres (réglage « free_item_level ») : PIN d'un gestionnaire ou d'un administrateur.
+            let free_approver = match input.free_pin.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+                Some(pin) => {
+                    let level = level_of(&settings::get(c, "free_item_level")?).max(2);
+                    Some(approve_pin(state, c, u, pin, level, None)?)
+                }
+                None => None,
+            };
+            out(sales::create_sale_approved(c, u, input, approver.as_ref(), free_approver.as_ref())?)
         }),
         "list_sales" => run(Any, &|c, u| {
             let mut f = arg::<Option<sales::SaleFilter>>(&a, "filter")?.unwrap_or_default();
