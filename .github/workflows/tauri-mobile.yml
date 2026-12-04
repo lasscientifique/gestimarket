@@ -231,6 +231,8 @@ jobs:
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          # Empreinte (publique) du certificat de la clé Android officielle d'Eden Dev, créée le 2026-11-06.
+          ANDROID_CERT_SHA256: d4aefd91af16c370540b6db30267b96b2cedf007b0a9aebd7c6efa132a1170b0
         run: |
           V=$(node -p "require('./src-tauri/tauri.conf.json').version")
           BT="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
@@ -239,19 +241,43 @@ jobs:
           mkdir -p out
           "$BT/zipalign" -p -f 4 "$APK" aligned.apk
           if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/ks.p12"
+            OFFICIAL=1
+            # Un retour à la ligne copié avec le secret (Bloc-notes) ne doit pas le rendre faux.
+            ANDROID_KEYSTORE_PASSWORD=$(printf '%s' "$ANDROID_KEYSTORE_PASSWORD" | tr -d '\r\n')
+            export ANDROID_KEYSTORE_PASSWORD
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$RUNNER_TEMP/ks.p12" || {
+              echo "::error title=Clé Android::le secret ANDROID_KEYSTORE_BASE64 n'est pas un base64 valide (contenu incomplet ?)."; exit 1; }
             NAME="GestiMarket_${V}_android.apk"
           else
+            OFFICIAL=0
+            # Une version publiée ne contient jamais un APK d'essai (il refuserait les mises à jour suivantes).
+            if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+              echo "::error title=Clé Android::secrets ANDROID_KEYSTORE_* absents : pas de version publiée avec un APK d'essai."
+              exit 1
+            fi
             echo "::warning title=Clé Android::secrets ANDROID_KEYSTORE_* absents : APK signé avec une clé d'essai (à ne pas distribuer)."
             export ANDROID_KEYSTORE_PASSWORD="essai-gestimarket"
             keytool -genkeypair -keystore "$RUNNER_TEMP/ks.p12" -storetype PKCS12 -alias gestimarket -keyalg RSA -keysize 2048 -validity 10000 \
               -storepass "$ANDROID_KEYSTORE_PASSWORD" -keypass "$ANDROID_KEYSTORE_PASSWORD" -dname "CN=GestiMarket essai" > /dev/null
             NAME="GestiMarket_${V}_android_essai.apk"
           fi
-          "$BT/apksigner" sign --ks "$RUNNER_TEMP/ks.p12" --ks-type PKCS12 --ks-key-alias gestimarket \
-            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD --out "out/$NAME" aligned.apk
+          if ! "$BT/apksigner" sign --ks "$RUNNER_TEMP/ks.p12" --ks-type PKCS12 --ks-key-alias gestimarket \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD --out "out/$NAME" aligned.apk; then
+            rm -f "$RUNNER_TEMP/ks.p12"
+            echo "::error title=Clé Android::signature impossible avec les secrets : ANDROID_KEYSTORE_PASSWORD ne correspond pas au fichier de ANDROID_KEYSTORE_BASE64."
+            exit 1
+          fi
           rm -f "$RUNNER_TEMP/ks.p12"
-          "$BT/apksigner" verify --print-certs "out/$NAME" | grep -E 'Signer #1 certificate (DN|SHA-256)'
+          CERTS=$("$BT/apksigner" verify --print-certs "out/$NAME")
+          echo "$CERTS" | grep -E 'Signer #1 certificate (DN|SHA-256)'
+          if [ "$OFFICIAL" = 1 ]; then
+            SHA=$(echo "$CERTS" | sed -n 's/^Signer #1 certificate SHA-256 digest: *//p' | tr -d ' \r:' | tr 'A-F' 'a-f')
+            if [ "$SHA" != "$ANDROID_CERT_SHA256" ]; then
+              echo "::error title=Clé Android::APK signé avec une autre clé que la clé officielle d'Eden Dev (certificat SHA-256 ${SHA:-inconnu})."
+              exit 1
+            fi
+            echo "::notice title=Clé Android::APK signé avec la clé officielle d'Eden Dev (certificat SHA-256 $SHA)."
+          fi
           cleartext=$("$BT/aapt" dump xmltree "out/$NAME" AndroidManifest.xml | grep -i usesCleartextTraffic || true)
           echo "$cleartext"
           echo "$cleartext" | grep -q '0xffffffff' || { echo "::error title=APK Android::http du réseau local non autorisé"; exit 1; }
