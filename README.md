@@ -37,6 +37,7 @@ Logiciel de **caisse et de gestion de magasin** pour boutiques, supérettes, sup
 - **Prix de gros** (article et conditionnement) à partir d'une quantité, ou dès la première unité pour un **client grossiste** ; **promotions datées** (remise en % sur un article ou une catégorie, prix promo sur un article). En caisse, le prix le plus bas l'emporte tout seul ; le ticket montre l'ancien prix et « Vous économisez ».
 - **Retours et avoirs** : depuis la vente, tout ou partie des articles (7 jours, réglable), remis en rayon ou abîmés, validés par le PIN d'un gestionnaire ou de l'administrateur ; remboursement en espèces, par le moyen de la vente, sur la dette du client ou en **avoir** (bon numéroté avec code-barres, payable en caisse en une ou plusieurs fois, 90 jours). Une vente qui a eu un retour ne s'annule plus.
 - **Paiements** : espèces (monnaie rendue, pavé numérique), **Orange Money / Sarali** et **opérateurs configurables** (Wave, MTN MoMo, M-Pesa…) : numéro marchand ou QR code, ID de transaction obligatoire et unique ; autre mobile money, carte, crédit ; paiement partiel multi-moyens.
+- **Article libre** (0.36) : vendre tout de suite un article qui n'a pas encore de fiche (code-barres inconnu, nouveauté) : nom facultatif, prix et quantité tapés ; pas de mouvement de stock, TVA par défaut, marge non comptée, chaque vente inscrite au journal. Permis à tout le monde, avec le PIN d'un responsable ou désactivé (Paramètres → Sécurité, contrôlé par le serveur). Le gestionnaire crée ensuite la fiche pré-remplie depuis Produits → **À enregistrer**, ou ignore l'article.
 - Ticket imprimable, écran client.
 - **Suivi des collègues** : voir en direct le ticket des autres caisses et **reprendre un client** sans tout ressaisir.
 
@@ -355,6 +356,11 @@ SQLite, migrations versionnées (`PRAGMA user_version`, clés étrangères véri
 | 009 | Personnel par identifiant et PIN (mots de passe effacés), accès Internet par personne, comptes supprimés gardés pour l'historique, téléphones autorisés (`trusted_devices`), codes d'accès (`access_codes`), dessin du bâtiment en fond d'un niveau |
 | 010 | Retours (`returns`, `return_items`), avoirs (`credit_notes`), prix de gros (articles, conditionnements, client grossiste), promotions (`promotions`), prix appliqué sur chaque ligne de vente, rapports Z (`z_reports`, modification et suppression bloquées par déclencheurs) |
 | 011 | Remise validée par un responsable (`sales.discount_approved_by`), numéro unique de ticket contre les doublons (`sales.client_ref`, index unique), validation des remises passée au niveau gestionnaire |
+| 012 | Compte client (fonds déposés et dette, `customers.balance`) et fidélité : bonus, carte QR, mouvements (`loyalty_moves`) |
+| 013 | Sugu Eden : produits publiés (`products.sugu_publish`, `sugu_price`) et suivi de l'envoi (`sugu_sync`) |
+| 014 | Catalogue Sugu Eden : classement, état, public, mots-clés, photos multiples (`product_photos`) |
+| 015 | Couleurs et tailles (`product_variants`, `products.variant_axis`), liens de vidéos, mouvements de stock par déclinaison |
+| 016 | Article libre : fiche système cachée (`products.is_system`), code-barres scanné et suivi « À enregistrer » sur les lignes de vente (`sale_items.free_code`, `free_done`) |
 
 Conventions : montants en entiers (unités mineures de la devise), quantités en réels, prix de vente enregistrés TTC (même saisis HT), dates locales.
 
