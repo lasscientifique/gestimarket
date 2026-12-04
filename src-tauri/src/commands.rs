@@ -49,8 +49,7 @@ pub async fn open_contact(app: AppHandle, kind: String, number: Option<String>) 
         // choisit elle-même le contact. Texte court, sans caractère de contrôle.
         "whatsapp_share" => {
             let text = number.unwrap_or_default();
-            if text.trim().is_empty() || text.chars().count() > 1000 || text.chars().any(|c| c.is_control() && c != '
-') {
+            if text.trim().is_empty() || text.chars().count() > 1000 || text.chars().any(|c| c.is_control() && c != '\n') {
                 return invalid("Message à partager invalide.");
             }
             format!("https://wa.me/?text={}", percent_encode(&text))
