@@ -44,7 +44,7 @@ export function PhoneInput({ country, onChange, autoFocus }: { country?: string 
           <option key={c.dial} value={c.dial}>+{c.dial} {countryName(c.code, c.code)}</option>
         ))}
       </select>
-      <input inputMode="tel" autoComplete="tel-national" value={local} onChange={(e) => update(dial, e.target.value)} placeholder="76 59 36 76" required autoFocus={autoFocus} />
+      <input inputMode="tel" autoComplete="tel-national" value={local} onChange={(e) => update(dial, e.target.value)} placeholder="70 00 00 00" required autoFocus={autoFocus} />
     </div>
   );
 }
@@ -293,7 +293,7 @@ export function ChangePhoneModal({ login, country, onClose, onDone }: { login: s
   const start = (e: FormEvent) => {
     e.preventDefault();
     void run(async () => {
-      if (!validPhone(next)) throw new Error(tl("Numéro WhatsApp invalide : tapez-le avec l'indicatif du pays (ex. +223 76 59 36 76)."));
+      if (!validPhone(next)) throw new Error(tl("Numéro WhatsApp invalide : tapez-le avec l'indicatif du pays (ex. +223 70 00 00 00)."));
       after(await owner.phoneChangeStart(login, password, next));
     });
   };

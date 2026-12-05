@@ -136,9 +136,9 @@ fn valid_email(email: &str) -> Result<String, String> {
     Ok(email)
 }
 
-const PHONE_INVALID: &str = "Numéro WhatsApp invalide : tapez-le avec l'indicatif du pays (ex. +223 76 59 36 76).";
+const PHONE_INVALID: &str = "Numéro WhatsApp invalide : tapez-le avec l'indicatif du pays (ex. +223 70 00 00 00).";
 
-/// Numéro WhatsApp au format international (+22376593676) : espaces, points et tirets ignorés, « 00 » vaut « + ».
+/// Numéro WhatsApp au format international (+22370000000) : espaces, points et tirets ignorés, « 00 » vaut « + ».
 /// Sans indicatif, un numéro à 8 chiffres est pris pour un numéro du Mali.
 pub(crate) fn valid_phone(s: &str) -> Result<String, String> {
     let t: String = s.chars().filter(|c| !c.is_whitespace() && !matches!(c, '-' | '.' | '(' | ')')).collect();
@@ -1231,18 +1231,18 @@ mod tests {
     #[test]
     fn numeros_whatsapp() {
         for (typed, e164) in [
-            ("+223 76 59 36 76", "+22376593676"),
-            ("76 59 36 76", "+22376593676"),
-            ("76-59-36-76", "+22376593676"),
-            ("0022376593676", "+22376593676"),
-            ("22376593676", "+22376593676"),
+            ("+223 70 00 00 00", "+22370000000"),
+            ("70 00 00 00", "+22370000000"),
+            ("70-00-00-00", "+22370000000"),
+            ("0022370000000", "+22370000000"),
+            ("22370000000", "+22370000000"),
             ("+33 6 12 34 56 78", "+33612345678"),
             ("+221 77 123 45 67", "+221771234567"),
         ] {
             assert_eq!(valid_phone(typed).unwrap(), e164, "{typed}");
         }
         // Trop court, lettres, numéro local d'un autre pays sans indicatif, indicatif commençant par 0.
-        for bad in ["", "123", "+223 76 AB 36 76", "77 123 45 67", "+0 123 456 789", "+1234567890123456"] {
+        for bad in ["", "123", "+223 70 AB 00 00", "77 123 45 67", "+0 123 456 789", "+1234567890123456"] {
             assert!(valid_phone(bad).is_err(), "{bad}");
         }
     }
@@ -1253,9 +1253,9 @@ mod tests {
         assert_eq!(email, Login::Email("awa@exemple.ml".into()));
         assert_eq!(email.body(json!({ "password": "x" })), json!({ "email": "awa@exemple.ml", "password": "x" }));
         assert_eq!(email.code_kind("signup"), "signup");
-        let phone = Login::parse("76 59 36 76").unwrap();
-        assert_eq!(phone, Login::Phone("+22376593676".into()));
-        assert_eq!(phone.body(json!({ "type": "sms" })), json!({ "phone": "+22376593676", "type": "sms" }));
+        let phone = Login::parse("70 00 00 00").unwrap();
+        assert_eq!(phone, Login::Phone("+22370000000".into()));
+        assert_eq!(phone.body(json!({ "type": "sms" })), json!({ "phone": "+22370000000", "type": "sms" }));
         assert_eq!(phone.code_kind("recovery"), "sms");
         assert_eq!(confirm_status(&phone)["status"], "confirm_phone");
         assert_eq!(confirm_status(&email)["status"], "confirm_email");

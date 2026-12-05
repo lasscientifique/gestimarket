@@ -723,7 +723,7 @@ export const EN_MESSAGES: Record<string, string> = {
   "L'envoi des codes sur WhatsApp n'est pas encore prêt chez Eden Dev : utilisez votre e-mail.": "Sending codes on WhatsApp is not ready yet at Eden Dev: use your e-mail.",
   "La connexion par WhatsApp n'est pas encore ouverte : utilisez votre e-mail.": "Signing in with WhatsApp is not open yet: use your e-mail.",
   "Le code sur WhatsApp demande le numéro du compte : tapez-le à la place de l'e-mail.": "The WhatsApp code needs the account number: type it instead of the e-mail.",
-  "Numéro WhatsApp invalide : tapez-le avec l'indicatif du pays (ex. +223 76 59 36 76).": "Invalid WhatsApp number: type it with the country code (e.g. +223 76 59 36 76).",
+  "Numéro WhatsApp invalide : tapez-le avec l'indicatif du pays (ex. +223 70 00 00 00).": "Invalid WhatsApp number: type it with the country code (e.g. +223 70 00 00 00).",
   "Numéro WhatsApp pas encore confirmé : tapez le code reçu sur WhatsApp.": "WhatsApp number not confirmed yet: type the code received on WhatsApp.",
   "Signature du crochet invalide.": "Invalid hook signature.",
   "Tapez le code reçu (6 chiffres).": "Type the code you received (6 digits).",

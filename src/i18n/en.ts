@@ -2593,7 +2593,7 @@ export const EN: Record<string, string> = {
   "D'abord, écrivez « GestiMarket » sur WhatsApp au {0} : le code vous est répondu sur WhatsApp.": "First, write “GestiMarket” on WhatsApp to {0}: the code is sent back to you on WhatsApp.",
   "Écrire à GestiMarket": "Write to GestiMarket",
   // 0.26 « WhatsApp » : compte créé et ouvert avec un numéro WhatsApp.
-  "Numéro WhatsApp invalide : tapez-le avec l'indicatif du pays (ex. +223 76 59 36 76).": "Invalid WhatsApp number: type it with the country code (e.g. +223 76 59 36 76).",
+  "Numéro WhatsApp invalide : tapez-le avec l'indicatif du pays (ex. +223 70 00 00 00).": "Invalid WhatsApp number: type it with the country code (e.g. +223 70 00 00 00).",
   "Avec mon numéro WhatsApp": "With my WhatsApp number",
   "Avec mon e-mail": "With my e-mail",
   "Numéro WhatsApp (identifiant) *": "WhatsApp number (sign-in) *",

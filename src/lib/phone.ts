@@ -1,4 +1,4 @@
-// Numéros WhatsApp du compte Eden Dev : indicatif du pays, format international (+22376593676), affichage.
+// Numéros WhatsApp du compte Eden Dev : indicatif du pays, format international (+22370000000), affichage.
 // Même règle que le moteur (account.rs, valid_phone).
 
 /** Indicatifs téléphoniques (code du pays → indicatif), Afrique de l'Ouest d'abord. */
@@ -38,7 +38,7 @@ export const validPhone = (e164: string): boolean => /^\+[1-9]\d{7,14}$/.test(e1
 /** Identifiant de connexion : l'e-mail tel quel, sinon le numéro WhatsApp au format international. */
 export const loginId = (raw: string, dial = "223"): string => (raw.includes("@") ? raw.trim() : toE164(raw, dial));
 
-/** Affichage lisible et jamais coupé en fin de ligne : « +223 76 59 36 76 » (espaces insécables). */
+/** Affichage lisible et jamais coupé en fin de ligne : « +223 70 00 00 00 » (espaces insécables). */
 export function showPhone(e164: string): string {
   if (!e164.startsWith("+")) return e164;
   const digits = e164.slice(1);

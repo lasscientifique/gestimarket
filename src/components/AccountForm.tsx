@@ -144,7 +144,7 @@ export function AccountForm({ onLinked, startWith = "signup", termsVersion }: { 
     if (password !== confirmPwd) return setError(tl("Les mots de passe ne correspondent pas."));
     const m = missing(store);
     if (m) return setError(m);
-    if (useWhatsapp && !validPhone(whatsapp)) return setError(tl("Numéro WhatsApp invalide : tapez-le avec l'indicatif du pays (ex. +223 76 59 36 76)."));
+    if (useWhatsapp && !validPhone(whatsapp)) return setError(tl("Numéro WhatsApp invalide : tapez-le avec l'indicatif du pays (ex. +223 70 00 00 00)."));
     // Compte WhatsApp : le téléphone de la boutique, s'il est vide, est ce numéro.
     const input = useWhatsapp
       ? { ...store, phone: store.phone.trim() || whatsapp, email: "", whatsapp }
