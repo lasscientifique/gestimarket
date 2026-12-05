@@ -1,5 +1,6 @@
 # Tournage publicitaire (e2e/publicite.mjs) : plans propres du vrai logiciel, 1920x1080, sans sous-titres, avec
-# l'écran client filmé en même temps que la caisse. Déclenché par une étiquette « pub-* » ou à la main.
+# l'écran client filmé en même temps que la caisse, puis la vitrine Sugu Eden sur un téléphone (données simulées,
+# rien n'est publié). Déclenché par une étiquette « pub-* » ou à la main.
 # Publié dans une pré-release « tournage-pub-N » (jamais « latest »).
 name: Tournage publicité
 
@@ -45,6 +46,8 @@ jobs:
           curl -sSfL -o voices/fr_FR-siwis-medium.onnx.json "$base/fr_FR-siwis-medium.onnx.json"
       - name: Compilation (debug)
         run: npx tauri build --debug --no-bundle
+      - name: Vitrine Sugu Eden (dist-sugu)
+        run: npm run sugu:build
       - name: Lancement en mode serveur sous Xvfb
         run: |
           mkdir -p ~/.local/share/com.gestimarket.app
@@ -52,6 +55,7 @@ jobs:
           Xvfb :99 -screen 0 1366x850x24 > /dev/null 2>&1 &
           Xvfb :100 -screen 0 1920x1080x24 > /dev/null 2>&1 &
           Xvfb :101 -screen 0 1920x1080x24 > /dev/null 2>&1 &
+          Xvfb :102 -screen 0 780x1688x24 > /dev/null 2>&1 &
           sleep 2
           DISPLAY=:99 WEBKIT_DISABLE_COMPOSITING_MODE=1 GM_NO_ERROR_REPORTS=1 nohup src-tauri/target/debug/gestimarket > pub-app.log 2>&1 &
           for i in $(seq 1 90); do curl -sf http://127.0.0.1:7878/api/ping && break; sleep 2; done
@@ -60,6 +64,7 @@ jobs:
         env:
           PUB_DISPLAY: ":100"
           PUB_DISPLAY_CLIENT: ":101"
+          PUB_DISPLAY_PHONE: ":102"
           PIPER_VOICES: voices
         run: node e2e/publicite.mjs
       - name: Publier le tournage (pré-release)
@@ -69,4 +74,4 @@ jobs:
         run: |
           ls -l pub/out
           gh release create "tournage-pub-${{ github.run_number }}" pub/out/* --target "${{ github.sha }}" --prerelease --latest=false \
-            --title "Tournage publicité ${{ github.run_number }}" --notes "Plans du logiciel pour la vidéo des réseaux sociaux : caisse.mp4, ecran-client.mp4 (même départ), reperes.json, ticket et captures."
+            --title "Tournage publicité ${{ github.run_number }}" --notes "Plans du logiciel pour la vidéo des réseaux sociaux : caisse.mp4, ecran-client.mp4 (même départ), reperes.json, ticket et captures ; vitrine Sugu Eden sur téléphone : vitrine.mp4, vitrine-reperes.json, vitrine-message.txt."
