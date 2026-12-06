@@ -70,8 +70,7 @@ function filmer(display, fichier) {
 
 // ───────────── 1. Boutique d'exemple (plan « Magasin » garni, « Rez-de-chaussée » vide) ─────────────
 const shop = await seedShop((cmd, args, token) => rpc(cmd, args, token));
-// La gérante vend elle-même pendant la démo : sa session de caisse est ouverte.
-await rpc("open_cash_session", { amount: 25000 }, shop.admin).catch((e) => console.log("session de caisse :", e.message));
+// La vente est faite par la caissière (seuls les comptes caissier encaissent) : sa session de caisse est ouverte par seedShop.
 console.log("boutique d'exemple prête");
 
 const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -111,7 +110,8 @@ const nav = await chromium.launch({
 });
 const ctx = await nav.newContext({ viewport: null, locale: "fr-FR", userAgent: WINDOWS });
 await ctx.addInitScript((t) => {
-  sessionStorage.setItem("gm-token", t);
+  // Le compte peut changer pendant le tournage (la caissière pour la vente) : on ne remet pas celui de l'administratrice.
+  if (!sessionStorage.getItem("gm-token")) sessionStorage.setItem("gm-token", t);
   localStorage.setItem("gm-lang", "fr");
   localStorage.setItem("gm-update-dismissed", "99.0.0");
   // La 3D reste en « Réaliste » pendant le tournage (le rendu logiciel de Xvfb est lent).
@@ -120,6 +120,8 @@ await ctx.addInitScript((t) => {
 }, shop.admin);
 await ctx.addInitScript({ content: curseur });
 const page = await ctx.newPage();
+// La 3D « Réaliste » est rendue sans carte graphique (SwiftShader) : environ 2 images/s, la page répond lentement.
+page.setDefaultTimeout(60_000);
 page.on("pageerror", (e) => console.log("erreur page :", e.message));
 try {
   const cdp = await ctx.newCDPSession(page);
@@ -134,7 +136,7 @@ async function aller(x, y, etapes = 10) {
 }
 async function cliquer(loc, pause = 250) {
   const l = loc.first();
-  await l.waitFor({ state: "visible", timeout: 20_000 });
+  await l.waitFor({ state: "visible", timeout: 60_000 });
   await l.scrollIntoViewIfNeeded().catch(() => {});
   const b = await l.boundingBox();
   await aller(b.x + b.width / 2, b.y + b.height / 2);
@@ -190,7 +192,7 @@ try {
   // 1. La boutique en 3D.
   await sequence("ouverture-3d", async () => {
     await sleep(1500);
-    await tourner3d(1, 90);
+    await tourner3d(1, 30);
     await sleep(1500);
   });
 
@@ -202,17 +204,20 @@ try {
     await sleep(900);
     await cliquer(page.getByRole("button", { name: "Créer ma boutique" }));
     const modal = page.locator(".modal").filter({ hasText: "Créer ma boutique" });
-    await modal.getByLabel("Longueur L (m)").waitFor({ timeout: 20_000 });
+    // Champs du formulaire : Niveau, Longueur, Largeur, Hauteur (dans cet ordre).
+    const champs = modal.locator(".proposal-form input");
+    await champs.nth(1).waitFor({ timeout: 60_000 });
+    await modal.getByText("Chargement de la 3D").waitFor({ state: "detached", timeout: 60_000 }).catch(() => {});
     await sleep(1200);
-    await taper(modal.getByLabel("Longueur L (m)"), "12");
+    await taper(champs.nth(1), "12");
     await sleep(400);
-    await taper(modal.getByLabel("Largeur l (m)"), "9");
+    await taper(champs.nth(2), "9");
     await sleep(3500);
     repere("assistant-garder");
     await cliquer(modal.getByRole("button", { name: "Garder ce plan" }));
-    await page.locator(".modal").filter({ hasText: "Créer ma boutique" }).waitFor({ state: "detached", timeout: 30_000 });
+    await page.locator(".modal").filter({ hasText: "Créer ma boutique" }).waitFor({ state: "detached", timeout: 90_000 });
     await sleep(3500);
-    await tourner3d(-1, 70);
+    await tourner3d(-1, 25);
     await sleep(1200);
   });
 
@@ -246,7 +251,7 @@ try {
     await sleep(900);
     await cliquer(page.getByRole("button", { name: "Vue de face et rangement" }));
     const front = page.locator(".modal").filter({ hasText: "Vue de face et rangement" });
-    await front.locator(".front-cell").first().waitFor({ timeout: 20_000 });
+    await front.locator(".front-cell").first().waitFor({ timeout: 60_000 });
     await sleep(1500);
     const puce = front.locator(".front-unplaced .slot-chip").filter({ hasText: PRODUIT });
     if (await puce.count()) await cliquer(puce);
@@ -280,17 +285,21 @@ try {
       repere("rechercher-3d");
       await cliquer(v.nth(1));
       await sleep(4500);
-      await tourner3d(1, 60);
+      await tourner3d(1, 25);
       await sleep(1200);
       repere("rechercher-visite");
       await cliquer(v.nth(2));
-      await sleep(7000);
+      await sleep(10_000);
     }
   });
 
-  // 6. Vendre : deux paquets de sucre à la caisse, payés en espèces.
+  // 6. Vendre : la caissière encaisse deux paquets de sucre, payés en espèces (la caisse est réservée aux comptes caissier).
   await sequence("vendre", async () => {
-    await allerA("#/pos", 2500);
+    await page.evaluate((t) => sessionStorage.setItem("gm-token", t), shop.caissiere);
+    await page.goto(`${SRV}/#/pos`);
+    await page.reload();
+    await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {});
+    await sleep(2500);
     const recherche = page.locator(".pos-search input");
     await taper(recherche, "Sucre", 120);
     await sleep(900);
@@ -300,15 +309,15 @@ try {
     await cliquer(tuile);
     await sleep(1200);
     await page.keyboard.press("F9");
-    await page.locator(".method-grid .method").first().waitFor({ timeout: 10_000 });
+    await page.locator(".method-grid .method").first().waitFor({ timeout: 30_000 });
     await sleep(900);
     await cliquer(page.locator(".method-grid .method").first());
     await sleep(800);
     const montants = page.locator(".quick-amounts button");
     if (await montants.count()) await cliquer(montants.first());
     await sleep(1200);
-    await cliquer(page.locator(".modal-footer .btn-primary").filter({ hasText: "Valider la vente" }));
-    await page.locator(".sale-done").waitFor({ timeout: 20_000 });
+    await cliquer(page.getByRole("button", { name: "Valider la vente (Entrée)" }));
+    await page.locator(".sale-done").waitFor({ timeout: 60_000 });
     await sleep(2200);
   });
 
