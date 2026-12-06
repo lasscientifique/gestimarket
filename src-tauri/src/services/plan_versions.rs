@@ -101,7 +101,7 @@ fn to_sql(v: &Value) -> SqlValue {
 /// Lignes d'une requête : {cols: [...], rows: [[...], ...]}.
 fn dump(conn: &Connection, sql: &str) -> AppResult<Value> {
     let mut stmt = conn.prepare(sql)?;
-    let cols: Vec<String> = stmt.column_names().iter().map(|c| c.to_string()).collect();
+    let cols: Vec<String> = stmt.column_names().map(|c| c.to_string()).collect();
     let n = cols.len();
     let rows = stmt
         .query_map([], |r| {
@@ -462,7 +462,15 @@ pub fn restore(conn: &mut Connection, user: &SessionUser, id: i64) -> AppResult<
             params![p, l, at],
         )? as i64;
     }
-    let broken: i64 = tx.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| r.get(0))?;
+    // Contrôle limité aux tables du plan (une vieille incohérence ailleurs ne bloque pas le retour).
+    let broken: i64 = tx.query_row(
+        "SELECT (SELECT COUNT(*) FROM pragma_foreign_key_check('store_floors'))
+              + (SELECT COUNT(*) FROM pragma_foreign_key_check('fixtures'))
+              + (SELECT COUNT(*) FROM pragma_foreign_key_check('locations'))
+              + (SELECT COUNT(*) FROM pragma_foreign_key_check('product_locations'))",
+        [],
+        |r| r.get(0),
+    )?;
     if broken > 0 {
         return Err(crate::error::AppError::Internal(format!("retour à une version du plan : {broken} référence(s) invalide(s)")));
     }
