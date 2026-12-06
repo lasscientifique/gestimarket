@@ -551,7 +551,7 @@ fn migration_from_version_1_keeps_existing_data() {
     .unwrap();
     db::migrate_for_test(&conn).unwrap();
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-    assert_eq!(count("PRAGMA user_version"), 16);
+    assert_eq!(count("PRAGMA user_version"), 17);
     assert_eq!(count("SELECT COUNT(*) FROM sales"), 3);
     assert_eq!(count("SELECT COUNT(*) FROM sale_items"), 2, "pas de suppression en cascade");
     assert_eq!(count("SELECT COUNT(*) FROM sale_payments"), 2);
@@ -1125,7 +1125,7 @@ fn migration_6_turns_blocs_into_plan_fixtures() {
     .unwrap();
     db::migrate_for_test(&conn).unwrap();
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-    assert_eq!(count("PRAGMA user_version"), 16);
+    assert_eq!(count("PRAGMA user_version"), 17);
     assert_eq!(count("SELECT COUNT(*) FROM pragma_foreign_key_check"), 0);
     assert_eq!(count("SELECT COUNT(*) FROM fixtures"), 2);
     // Bloc A : 2 étages × 2 cases (la case manquante de l'étage 2 est créée).
@@ -1404,7 +1404,7 @@ fn migration_to_pin_only_staff() {
     .unwrap();
     db::migrate_for_test(&conn).unwrap();
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-    assert_eq!(count("PRAGMA user_version"), 16);
+    assert_eq!(count("PRAGMA user_version"), 17);
     // Plus de mot de passe, sauf pour l'administrateur qui n'a pas encore de PIN.
     assert_eq!(count("SELECT COUNT(*) FROM users WHERE password_hash <> ''"), 1);
     assert_eq!(count("SELECT internet_access FROM users WHERE id = 1"), 1);
@@ -1473,9 +1473,16 @@ fn several_activities_and_layout_preview() {
     assert_eq!(f.backdrop_id, media.as_i64());
     assert_eq!(f.backdrop.unwrap()["w"], 12.0);
     rpc("plan_set_backdrop", json!({"input": {"floor_id": fid, "media_id": null}})).unwrap();
-    let left: i64 = state.conn().query_row("SELECT COUNT(*) FROM media", [], |r| r.get(0)).unwrap();
-    assert_eq!(left, 0);
-    let _ = admin;
+    // La copie automatique « Avant : dessin du bâtiment changé » garde l'image (on peut y revenir) ;
+    // l'image est effacée avec la dernière version qui l'utilise.
+    let media_left = || -> i64 { state.conn().query_row("SELECT COUNT(*) FROM media", [], |r| r.get(0)).unwrap() };
+    assert_eq!(media_left(), 1);
+    let versions = plan_versions::list(&state.conn()).unwrap();
+    assert!(versions.iter().any(|v| v.auto && v.name == "Avant : dessin du bâtiment changé"));
+    for v in versions {
+        plan_versions::delete(&state.conn(), &admin, v.id).unwrap();
+    }
+    assert_eq!(media_left(), 0);
 }
 
 // ───────────────────────────── 0.15 : prix de gros, promotions, retours, avoirs, rapports Z ─────────────────────────────
