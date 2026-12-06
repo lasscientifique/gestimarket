@@ -38,6 +38,8 @@ import type {
   LiveCartContent,
   Location,
   Place,
+  PlanRestored,
+  PlanVersion,
   PosteInfo,
   Product,
   ProductInput,
@@ -248,6 +250,10 @@ export const api = {
     call<Place[]>("plan_put", { input }),
   planTake: (product_id: number, location_id: number) => call<Place[]>("plan_take", { product_id, location_id }),
   planSetPrimary: (product_id: number, location_id: number) => call<Place[]>("plan_set_primary", { product_id, location_id }),
+  planVersions: () => call<PlanVersion[]>("plan_versions"),
+  planSaveVersion: (name: string) => call<PlanVersion>("plan_save_version", { name }),
+  planRestoreVersion: (id: number, pin: string) => call<PlanRestored>("plan_restore_version", { id, pin }),
+  planDeleteVersion: (id: number) => call<void>("plan_delete_version", { id }),
 
   // Stock
   adjustStock: (input: { product_id: number; mode: "set" | "add" | "remove"; quantity: number; kind: string; note: string | null; variant_id?: number | null }, pin: string) =>

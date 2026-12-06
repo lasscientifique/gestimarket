@@ -8,6 +8,8 @@ import { tl } from "../../lib/i18n";
 import { isPhoneLike } from "../../lib/visibility";
 
 const PREFS = "gm-plan3d";
+/** La 3D est déjà passée toute seule en « Simple » sur cet appareil : on ne le refait pas. */
+const AUTO_SIMPLE = "gm-plan3d-auto-simple";
 
 function loadPrefs(): EngineOptions {
   try {
@@ -89,6 +91,16 @@ export default function Store3D(p: Store3DProps) {
             if (f) props.current.onGeometry?.([{ ...geometryOf(f), x, y }], [geometryOf(f)]);
           },
           onBlocked: (problem) => toast.error(problemMessage(problem)),
+          onSlow: () => {
+            try {
+              if (localStorage.getItem(AUTO_SIMPLE)) return;
+              localStorage.setItem(AUTO_SIMPLE, "1");
+            } catch {
+              // Mémoire du navigateur indisponible : on passe quand même en « Simple ».
+            }
+            setOpts((o) => ({ ...o, quality: "simple" }));
+            toast.info(tl("La 3D passe en « Simple » : elle était lente sur cet appareil. Le bouton « Simple » en haut remet « Réaliste »."));
+          },
         },
         opts,
       );

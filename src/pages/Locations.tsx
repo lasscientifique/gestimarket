@@ -6,6 +6,7 @@ import {
   Download,
   FileImage,
   Footprints,
+  History,
   Map as MapIcon,
   Repeat,
   WandSparkles,
@@ -28,6 +29,7 @@ import { Field, Modal, PageHeader, StatCard } from "../components/ui";
 import { activitiesOf, BusinessTypeGrid, useBusinessProfiles } from "../components/BusinessType";
 import { PlanProposal, defaultProposal, proposalInput, type ProposalValue } from "../components/plan/PlanProposal";
 import { BackdropModal } from "../components/plan/BackdropModal";
+import { PlanVersions } from "../components/plan/PlanVersions";
 import { DRAG_TYPE, StoreMap, geometryOf, problemMessage, type Geometry } from "../components/plan/StoreMap";
 import {
   DisplayBar,
@@ -117,7 +119,7 @@ export default function LocationsPage() {
   const [front, setFront] = useState<number | null>(null);
   const [undo, setUndo] = useState<UndoStep[]>([]);
   const [redo, setRedo] = useState<UndoStep[]>([]);
-  const [modal, setModal] = useState<null | "floor-new" | Floor | "type-new" | FixtureType | "generate" | "wizard" | "export" | "backdrop">(null);
+  const [modal, setModal] = useState<null | "floor-new" | Floor | "type-new" | FixtureType | "generate" | "wizard" | "export" | "backdrop" | "versions">(null);
   // Capture de la vue 3D ouverte (export en photo ou PDF).
   const snapshotRef = useRef<(() => string | null) | null>(null);
   const [view, setViewState] = useState<PlanView>(() => savedView(VIEW_KEY, "3d"));
@@ -480,6 +482,9 @@ export default function LocationsPage() {
             <button className="chip" title={tl("Photo ou PDF du plan du bâtiment, en fond du plan")} onClick={() => setModal("backdrop")}>
               <FileImage size={14} />  {floor.backdrop_id ? tl("Dessin du bâtiment ✓") : tl("Dessin du bâtiment")}
             </button>
+            <button className="chip" title={tl("Enregistrer le plan ou revenir à une version d'avant")} onClick={() => setModal("versions")}>
+              <History size={14} />  {tl("Versions")}
+            </button>
             <span className="plan-undo">
               <button className="icon-btn" title={tl("Annuler (Ctrl+Z)")} disabled={!undo.length} onClick={doUndo}><Undo2 size={16} /></button>
               <button className="icon-btn" title={tl("Rétablir (Ctrl+Y)")} disabled={!redo.length} onClick={doRedo}><Redo2 size={16} /></button>
@@ -647,6 +652,18 @@ export default function LocationsPage() {
           shopName={settings.shop_name ?? ""}
           snapshot={view !== "plan" ? snapshotRef.current : null}
           onClose={() => setModal(null)}
+        />
+      )}
+      {modal === "versions" && (
+        <PlanVersions
+          onClose={() => setModal(null)}
+          onRestored={() => {
+            // Le plan a changé d'un coup : l'historique « Annuler / Rétablir » ne correspond plus.
+            setUndo([]);
+            setRedo([]);
+            select(null);
+            load();
+          }}
         />
       )}
       {modal === "backdrop" && (

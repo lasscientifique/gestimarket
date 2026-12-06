@@ -40,6 +40,10 @@ With the **PRO** and **BUSINESS** plans, the shop shows the products it chooses 
 
 Shop plan: place the fixtures (gondolas, fridges, displays…) at their real size, on one or several floors, then store the products on their **shelves** and **slots**. The plan is shown from above or in **3D**, with the stock state or the sales of each fixture.
 
+**Plan versions**: in edit mode, the **Versions** button saves the plan as it is, under a name (for example "Before the holidays"). **Go back** puts the levels, fixtures and placed products back as they were in that version (manager PIN). The current plan is first kept in the versions, so you can undo this. Stock does not change. An **auto** copy is also made automatically before a big change: stocked fixture or level deleted, plan redrawn by the assistant, building drawing changed.
+
+**Slow 3D**: if the 3D stutters in "Realistic", it switches to "Simple" on its own (once per device); the button at the top of the 3D switches it back to "Realistic".
+
 ## Locating a product
 
 **Ctrl + K** or Locate a product: type the name or scan the barcode.

@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::error::{invalid, AppError, AppResult};
 use crate::services::{
-    audit, auth, backup, cash, catalog, devices, locations, loyalty, media, partners, plan, promotions, purchases, reports, returns, sales,
+    audit, auth, backup, cash, catalog, devices, locations, loyalty, media, partners, plan, plan_versions, promotions, purchases, reports, returns, sales,
     settings, stock, templates, terms, users, variants, zreport,
 };
 use crate::state::{Access, AppState, Origin};
@@ -586,6 +586,14 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
         "plan_put" => run(Manager, &|c, u| out(plan::put(c, u, arg(&a, "input")?)?)),
         "plan_take" => run(Manager, &|c, u| out(plan::take(c, u, arg(&a, "product_id")?, arg(&a, "location_id")?)?)),
         "plan_set_primary" => run(Manager, &|c, u| out(plan::set_primary(c, u, arg(&a, "product_id")?, arg(&a, "location_id")?)?)),
+        // Versions du plan : enregistrer, lister, revenir (code PIN d'un responsable), supprimer.
+        "plan_versions" => run(Manager, &|c, _| out(plan_versions::list(c)?)),
+        "plan_save_version" => run(Manager, &|c, u| out(plan_versions::save(c, u, &arg::<String>(&a, "name")?)?)),
+        "plan_restore_version" => run(Manager, &|c, u| {
+            confirm_pin(state, c, u, &a, 2, "Retour à une version du plan")?;
+            out(plan_versions::restore(c, u, arg(&a, "id")?)?)
+        }),
+        "plan_delete_version" => run(Manager, &|c, u| out(plan_versions::delete(c, u, arg(&a, "id")?)?)),
 
         // ───── Stock ─────
         "adjust_stock" => run(Manager, &|c, u| {

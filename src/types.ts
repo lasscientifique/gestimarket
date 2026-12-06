@@ -387,6 +387,29 @@ export interface FixtureContents {
   slots: Slot[];
 }
 
+/** Copie enregistrée du plan (niveaux, meubles, cases, produits rangés). */
+export interface PlanVersion {
+  id: number;
+  name: string;
+  /** Copie faite toute seule avant un gros changement (sinon : enregistrée par quelqu'un). */
+  auto: boolean;
+  username: string | null;
+  floors: number;
+  fixtures: number;
+  /** Nombre de rangements (produit dans une case). */
+  placed: number;
+  created_at: string;
+}
+
+/** Résultat d'un retour à une version du plan. */
+export interface PlanRestored {
+  floors: number;
+  fixtures: number;
+  placed: number;
+  /** Produits actifs qui n'ont plus d'emplacement après le retour. */
+  unplaced: number;
+}
+
 /** Emplacement d'un produit sur le plan (le principal d'abord). */
 export interface Place {
   location_id: number;

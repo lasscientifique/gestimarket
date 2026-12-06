@@ -622,6 +622,30 @@ try {
   const goAfter = (await rpc("plan_get", {}, admin)).fixtures.find((f) => f.id === go.id);
   check("plusieurs meubles : gondole alignée en haut sur le frigo", Math.abs(goAfter.y - fr.y) < 0.01, `${goAfter.y} / ${fr.y}`);
   await shot(pc, "25-plan-plusieurs-meubles.png");
+
+  // Versions du plan (0.38) : enregistrer, puis revenir à la version (PIN de gestionnaire) depuis l'écran.
+  await pc.getByRole("button", { name: "Versions", exact: true }).click();
+  const versionsDlg = pc.locator(".modal").filter({ hasText: "Versions du plan" });
+  await versionsDlg.getByLabel("Nom de la version").fill("Avant les fêtes");
+  await versionsDlg.getByRole("button", { name: "Enregistrer cette version" }).click();
+  await seen(pc, "Versions du plan : version enregistrée", "Version « Avant les fêtes » enregistrée.");
+  await shot(pc, "27-plan-versions.png");
+  const fixturesBefore = (await rpc("plan_get", {}, admin)).fixtures.length;
+  await versionsDlg.locator("tr").filter({ hasText: "Avant les fêtes" }).getByRole("button", { name: "Revenir" }).click();
+  await pc.getByRole("alertdialog").getByRole("button", { name: "Revenir" }).click();
+  await pc.locator(".pin-dialog").waitFor({ timeout: 10_000 });
+  await pc.keyboard.type(PIN, { delay: 80 });
+  await pc.waitForTimeout(300);
+  await pc.keyboard.press("Enter");
+  await seen(pc, "Versions du plan : retour à la version", "Plan revenu à « Avant les fêtes ».");
+  const versions = await rpc("plan_versions", {}, admin);
+  check(
+    "versions du plan : retour fait, plan d'avant gardé en copie auto, meubles identiques",
+    versions.some((v) => v.auto && v.name === "Avant le retour à « Avant les fêtes »") &&
+      (await rpc("plan_get", {}, admin)).fixtures.length === fixturesBefore,
+    versions.map((v) => v.name).join(" | "),
+  );
+  await pc.keyboard.press("Escape");
   await pc.getByRole("button", { name: "Terminer la modification" }).click();
 
   // Étiquettes de rayon du frigo sur l'imprimante à tickets du poste serveur (pont Tauri simulé).

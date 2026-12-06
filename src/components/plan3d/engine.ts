@@ -25,6 +25,8 @@ export interface EngineCallbacks {
   onOpen: (id: number) => void;
   onMove: (id: number, x: number, y: number) => void;
   onBlocked: (problem: PlacementProblem) => void;
+  /** Qualité « Réaliste » trop lente sur cet appareil (mesurée pendant que la vue bouge). */
+  onSlow?: () => void;
 }
 
 /** Visite guidée (Localiser un produit) : où en est la marche jusqu'au produit. */
@@ -88,6 +90,8 @@ export class StoreEngine {
   private opts: EngineOptions;
   private anims: Anim[] = [];
   private frame = 0;
+  /** Mesure de fluidité : temps entre deux images quand la vue bouge (qualité « Réaliste » seulement). */
+  private perf = { last: 0, samples: [] as number[], done: false };
   private dampUntil = 0;
   private openId: number | null = null;
   private pendingReset = false;
@@ -842,6 +846,7 @@ export class StoreEngine {
 
   private tick = (now: number) => {
     this.frame = 0;
+    this.measure(now);
     let more = false;
     if (this.anims.length) {
       this.anims = this.anims.filter((a) => {
@@ -888,8 +893,27 @@ export class StoreEngine {
       e.label.visible = wp.distanceTo(this.camera.position) > 3.2;
     }
     this.renderer.render(this.scene, this.camera);
+    // Seules les images qui se suivent (vue en mouvement) disent si la 3D est fluide.
+    this.perf.last = more ? now : 0;
     if (more) this.render();
   };
+
+  /**
+   * Fluidité mesurée une fois, sur les premières images en mouvement : moins de 20 images
+   * par seconde en « Réaliste » (ombres, image fine), la page propose de passer en « Simple ».
+   */
+  private measure(now: number) {
+    const p = this.perf;
+    if (p.done || !p.last || this.opts.quality !== "realistic" || !this.cb.onSlow) return;
+    const dt = now - p.last;
+    // Onglet caché ou appareil en veille : écart sans rapport avec la fluidité.
+    if (dt > 1000) return;
+    p.samples.push(dt);
+    if (p.samples.length < 45) return;
+    p.done = true;
+    const sorted = [...p.samples].sort((a, b) => a - b);
+    if (sorted[Math.floor(sorted.length / 2)] > 50) this.cb.onSlow();
+  }
 
   /** Image PNG de la vue actuelle (export du plan) ; vide si le navigateur la refuse (photos d'une autre origine). */
   snapshot(): string | null {

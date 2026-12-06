@@ -967,6 +967,67 @@ fn postes_limit_login_throttle_and_internet_restrictions() {
 }
 
 #[test]
+fn plan_versions_save_restore_undo_and_auto_copies() {
+    let (mut conn, admin) = setup();
+    let types = plan::get(&conn).unwrap().types;
+    let fridge = types.iter().find(|t| t.code == "refrigerateur").unwrap().id;
+    let gondole = types.iter().find(|t| t.code == "gondole").unwrap().id;
+    let fr = plan::create_fixture(&conn, Some(&admin), plan::FixtureInput { type_id: Some(fridge), x: Some(2.0), y: Some(3.0), ..Default::default() }).unwrap();
+    let fr_slot = plan::contents(&conn, fr.id).unwrap().slots[2].id;
+    let coca = product(&mut conn, &admin, "Coca 33cl", 300, 500, 24.0);
+    plan::put(&mut conn, &admin, plan::PutInput { product_id: coca, location_id: fr_slot, from_location_id: None, primary: None }).unwrap();
+
+    // Version nommée : nom obligatoire.
+    assert!(plan_versions::save(&conn, &admin, "  ").is_err());
+    let v1 = plan_versions::save(&conn, &admin, "Avant les travaux").unwrap();
+    assert_eq!((v1.fixtures, v1.placed, v1.auto, v1.floors), (1, 1, false, 1));
+
+    // Travaux : frigo déplacé, gondole ajoutée (Coca aussi en gondole), frigo garni supprimé → copie automatique.
+    plan::move_fixtures(&mut conn, vec![plan::Geometry { id: fr.id, x: 8.0, y: 1.0, w: 0.7, h: 0.7, rotation: 90 }]).unwrap();
+    let go = plan::create_fixture(&conn, Some(&admin), plan::FixtureInput { type_id: Some(gondole), x: Some(5.0), y: Some(6.0), ..Default::default() }).unwrap();
+    let go_slot = plan::contents(&conn, go.id).unwrap().slots[0].id;
+    plan::put(&mut conn, &admin, plan::PutInput { product_id: coca, location_id: go_slot, from_location_id: None, primary: None }).unwrap();
+    let stock = catalog::get_product(&conn, coca).unwrap().stock;
+    plan::delete_fixture(&mut conn, &admin, fr.id).unwrap();
+    let versions = plan_versions::list(&conn).unwrap();
+    assert_eq!(versions.len(), 2);
+    assert!(versions[0].auto && versions[0].name.contains("FR1"), "copie automatique avant la suppression du meuble garni");
+    // Produit créé après la version, rangé dans la gondole.
+    let fanta = product(&mut conn, &admin, "Fanta 33cl", 300, 500, 10.0);
+    plan::put(&mut conn, &admin, plan::PutInput { product_id: fanta, location_id: go_slot, from_location_id: None, primary: None }).unwrap();
+
+    // Retour à « Avant les travaux » : le frigo revient à sa place avec son numéro, la gondole disparaît,
+    // Coca retrouve sa case du frigo, Fanta (créé depuis) n'a plus de place. Stock inchangé.
+    let r = plan_versions::restore(&mut conn, &admin, v1.id).unwrap();
+    assert_eq!((r.floors, r.fixtures, r.placed, r.unplaced), (1, 1, 1, 1), "le Fanta a perdu sa place (gondole absente)");
+    let back = plan::get_fixture(&conn, fr.id).unwrap();
+    assert_eq!((back.x, back.y, back.rotation, back.code.as_str()), (fr.x, fr.y, fr.rotation, "FR1"));
+    assert!(plan::get(&conn).unwrap().fixtures.iter().all(|f| f.id != go.id));
+    let places = plan::product_places(&conn, coca).unwrap();
+    assert_eq!((places.len(), places[0].fixture_id, places[0].location_id, places[0].primary), (1, fr.id, fr_slot, true));
+    assert!(plan::product_places(&conn, fanta).unwrap().is_empty());
+    assert_eq!(catalog::get_product(&conn, coca).unwrap().stock, stock, "le stock ne bouge jamais");
+
+    // Le retour a gardé l'état d'avant : on l'annule en revenant à cette copie.
+    let undo = plan_versions::list(&conn).unwrap().into_iter().find(|v| v.name.starts_with("Avant le retour")).unwrap();
+    assert!(undo.auto);
+    plan_versions::restore(&mut conn, &admin, undo.id).unwrap();
+    assert!(plan::get(&conn).unwrap().fixtures.iter().all(|f| f.id != fr.id), "le frigo était supprimé");
+    assert_eq!(plan::product_places(&conn, coca).unwrap()[0].fixture_id, go.id);
+    assert_eq!(plan::product_places(&conn, fanta).unwrap()[0].fixture_id, go.id);
+
+    // Supprimer une version ; copies automatiques limitées, une seule par rafale.
+    plan_versions::delete(&conn, &admin, v1.id).unwrap();
+    assert!(plan_versions::list(&conn).unwrap().iter().all(|v| v.id != v1.id));
+    assert!(plan_versions::auto_save(&conn, None, "Rafale", true).unwrap().is_none(), "copie automatique toute récente");
+    for i in 0..20 {
+        plan_versions::auto_save(&conn, None, &format!("Copie {i}"), false).unwrap();
+    }
+    let autos = plan_versions::list(&conn).unwrap().iter().filter(|v| v.auto).count() as i64;
+    assert_eq!(autos, plan_versions::KEEP_AUTO);
+}
+
+#[test]
 fn store_plan_put_take_move_and_resize() {
     let (mut conn, admin) = setup();
     let types = plan::get(&conn).unwrap().types;

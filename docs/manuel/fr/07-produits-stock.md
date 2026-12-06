@@ -40,6 +40,10 @@ Avec les formules **PRO** et **BUSINESS**, la boutique montre les produits de so
 
 Plan de la boutique : posez les meubles (gondoles, frigos, présentoirs…) à leurs dimensions, sur un ou plusieurs étages, puis rangez les produits dans leurs **étages** et **cases**. Le plan s'affiche vu de dessus ou en **3D**, avec l'état du stock ou les ventes de chaque meuble.
 
+**Versions du plan** : en mode modification, le bouton **Versions** enregistre le plan tel qu'il est, sous un nom (par exemple « Avant les fêtes »). **Revenir** remet les niveaux, les meubles et les produits rangés comme dans cette version (code PIN de gestionnaire). Le plan actuel est d'abord gardé dans les versions : vous pouvez donc annuler ce retour. Le stock ne change pas. Une copie **auto** est aussi faite toute seule avant un gros changement : meuble garni ou niveau supprimé, plan redessiné par l'assistant, dessin du bâtiment changé.
+
+**3D lente** : si la 3D saccade en « Réaliste », elle passe toute seule en « Simple » (une seule fois sur l'appareil) ; le bouton en haut de la 3D la remet en « Réaliste ».
+
 ## Localiser un produit
 
 **Ctrl + K** ou Localiser un produit : tapez le nom ou scannez le code-barres.

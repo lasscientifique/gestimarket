@@ -9,6 +9,7 @@ pub mod loyalty;
 pub mod media;
 pub mod partners;
 pub mod plan;
+pub mod plan_versions;
 pub mod promotions;
 pub mod purchases;
 pub mod returns;

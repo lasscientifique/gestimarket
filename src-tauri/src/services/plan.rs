@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::db;
 use crate::error::{invalid, AppResult};
-use crate::services::{audit, settings, templates};
+use crate::services::{audit, plan_versions, settings, templates};
 use crate::state::SessionUser;
 
 pub const MAX_LEVELS: i64 = 30;
@@ -353,6 +353,11 @@ pub fn delete_floor(conn: &Connection, user: &SessionUser, id: i64) -> AppResult
         return invalid(format!("Ce niveau contient des produits rangés ({placed} case(s)) : déplacez-les d'abord."));
     }
     let backdrop: Option<i64> = conn.query_row("SELECT backdrop_id FROM store_floors WHERE id = ?1", [id], |r| r.get(0)).optional()?.flatten();
+    // Copie automatique du plan : le niveau peut revenir (Versions du plan).
+    let name: Option<String> = conn.query_row("SELECT name FROM store_floors WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+    if let Some(name) = &name {
+        plan_versions::auto_save(conn, Some(user), &format!("Avant : niveau « {name} » supprimé"), false)?;
+    }
     let n = conn.execute("DELETE FROM store_floors WHERE id = ?1", [id])?;
     if n == 0 {
         return invalid("Niveau introuvable.");
@@ -784,6 +789,10 @@ pub fn create_fixture_free(conn: &Connection, user: Option<&SessionUser>, mut in
 pub fn delete_fixture(conn: &mut Connection, user: &SessionUser, id: i64) -> AppResult<i64> {
     let f = get_fixture(conn, id)?;
     let tx = conn.transaction()?;
+    // Meuble garni : copie automatique du plan avant (une seule pour plusieurs meubles supprimés de suite).
+    if f.product_count > 0 {
+        plan_versions::auto_save(&tx, Some(user), &format!("Avant : meuble {} supprimé", f.code), true)?;
+    }
     let mut stmt = tx.prepare("SELECT p.id FROM products p JOIN locations l ON l.id = p.location_id WHERE l.fixture_id = ?1")?;
     let products = stmt.query_map([id], |r| r.get::<_, i64>(0))?.collect::<Result<Vec<_>, _>>()?;
     drop(stmt);
@@ -1714,6 +1723,10 @@ pub fn generate_layout(conn: &mut Connection, user: &SessionUser, input: LayoutI
     let (ceiling, placed) = propose(conn, &input)?;
     let (fw, fd) = (input.width + 2.0 * ROOM_MARGIN, input.depth + 2.0 * ROOM_MARGIN);
     let tx = conn.transaction()?;
+    // Niveau redessiné : copie automatique du plan avant.
+    if input.floor_id.is_some() {
+        plan_versions::auto_save(&tx, Some(user), "Avant : plan dessiné par l'assistant", false)?;
+    }
     let floor_id = match input.floor_id {
         Some(id) => {
             floor_size(&tx, id)?;
@@ -1806,6 +1819,9 @@ pub fn set_backdrop(conn: &Connection, user: &SessionUser, input: BackdropInput)
         .query_row("SELECT backdrop_id FROM store_floors WHERE id = ?1", [input.floor_id], |r| r.get(0))
         .optional()?
         .ok_or_else(|| crate::error::AppError::Validation("Niveau du bâtiment introuvable.".into()))?;
+    if old.is_some() && old != input.media_id {
+        plan_versions::auto_save(conn, Some(user), "Avant : dessin du bâtiment changé", true)?;
+    }
     match input.media_id {
         None => {
             conn.execute("UPDATE store_floors SET backdrop_id = NULL, backdrop = NULL WHERE id = ?1", [input.floor_id])?;
