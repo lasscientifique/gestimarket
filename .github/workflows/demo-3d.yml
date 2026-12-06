@@ -1,0 +1,71 @@
+# Tournage de la démo 3D (e2e/demo3d.mjs) : le plan de la boutique, du dessin à la vente, vrai logiciel en 1920x1080
+# sous Xvfb, avec une boutique d'exemple. Déclenché par une étiquette « demo3d-* » ou à la main.
+# Publié dans une pré-release « tournage-3d-N » (jamais « latest ») ; le montage se fait ensuite (voix de Tony).
+name: Tournage démo 3D
+
+on:
+  push:
+    tags: ["demo3d-*"]
+  workflow_dispatch:
+
+jobs:
+  tournage:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Dépendances système (WebKitGTK, Xvfb, ffmpeg, polices)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb ffmpeg fonts-noto-color-emoji fonts-dejavu
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Playwright (Chromium)
+        run: |
+          npm i --no-save playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      - name: Voix de synthèse Piper (SIWIS, commentaire provisoire)
+        run: |
+          pip install piper-tts==1.2.0
+          mkdir -p voices
+          base=https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium
+          curl -sSfL -o voices/fr_FR-siwis-medium.onnx "$base/fr_FR-siwis-medium.onnx"
+          curl -sSfL -o voices/fr_FR-siwis-medium.onnx.json "$base/fr_FR-siwis-medium.onnx.json"
+      - name: Compilation (debug)
+        run: npx tauri build --debug --no-bundle
+      - name: Lancement en mode serveur sous Xvfb
+        run: |
+          mkdir -p ~/.local/share/com.gestimarket.app
+          echo '{"mode":"server","poste_name":"PC du bureau","port":7878,"server_url":""}' > ~/.local/share/com.gestimarket.app/network.json
+          Xvfb :99 -screen 0 1366x850x24 > /dev/null 2>&1 &
+          Xvfb :100 -screen 0 1920x1080x24 > /dev/null 2>&1 &
+          sleep 2
+          DISPLAY=:99 WEBKIT_DISABLE_COMPOSITING_MODE=1 GM_NO_ERROR_REPORTS=1 nohup src-tauri/target/debug/gestimarket > pub-app.log 2>&1 &
+          for i in $(seq 1 90); do curl -sf http://127.0.0.1:7878/api/ping && break; sleep 2; done
+          curl -sf http://127.0.0.1:7878/api/ping || (cat pub-app.log; exit 1)
+      - name: Tournage
+        env:
+          PUB_DISPLAY: ":100"
+          PIPER_VOICES: voices
+        run: node e2e/demo3d.mjs
+      - name: Publier le tournage (pré-release)
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tail -n 40 pub-app.log || true
+          ls -l pub/out
+          gh release create "tournage-3d-${{ github.run_number }}" pub/out/* --target "${{ github.sha }}" --prerelease --latest=false \
+            --title "Tournage démo 3D ${{ github.run_number }}" --notes "Plans du logiciel pour la démo 3D : demo3d.mp4, reperes.json, telephone-avant/apres.png, commentaire et voix provisoire."
