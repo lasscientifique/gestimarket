@@ -18,6 +18,25 @@ export function webglAvailable(): boolean {
 
 export type PlanView = "plan" | "3d" | "walk";
 
+/** La 3D, même en « Simple », a été trop lente sur cet appareil : le plan vu de dessus devient la vue par défaut. */
+const SLOW = "gm-plan3d-slow";
+
+export function slow3d(): boolean {
+  try {
+    return localStorage.getItem(SLOW) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function markSlow3d() {
+  try {
+    localStorage.setItem(SLOW, "1");
+  } catch {
+    // Préférence non mémorisée : sans conséquence.
+  }
+}
+
 /** Vue du plan choisie sur ce poste (dessus, 3D ou visite). */
 export function savedView(key: string, fallback: PlanView): PlanView {
   try {
@@ -28,7 +47,7 @@ export function savedView(key: string, fallback: PlanView): PlanView {
   }
   // Téléphone et tablette : plan vu de dessus par défaut (la 3D reste à un bouton) ; la 3D chargée
   // d'office figeait les iPhone et les petits Android.
-  if (fallback !== "plan" && isPhoneLike()) return "plan";
+  if (fallback !== "plan" && (isPhoneLike() || slow3d())) return "plan";
   return fallback === "plan" || webglAvailable() ? fallback : "plan";
 }
 

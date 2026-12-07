@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { isTransparent, material, mulberry, shade, textTexture } from "./materials";
+import { tableLayout } from "./geometry";
 
 export interface FixtureSpec {
   model: string;
@@ -18,6 +19,10 @@ export interface FixtureSpec {
   lowWalls: boolean;
   /** Nom affiché au sol (pièces, textes). */
   label: string;
+  /** Places assises (tables, banquettes, comptoir de bar). */
+  seats?: number;
+  /** Matériaux légers (qualité « Simple »). */
+  light?: boolean;
 }
 
 export type ItemKind = "box" | "bottle" | "flat" | "hanger" | "heap" | "tag" | "carton" | "pallet";
@@ -76,12 +81,19 @@ class Kit {
     else this.parts.set(mat, [g]);
   }
 
-  into(parent: THREE.Object3D, shadows = true) {
+  /** Pièce tournée autour de la verticale (degrés, sens du plan) puis posée en (x, y, z). */
+  turned(mat: string, g: THREE.BufferGeometry, x: number, y: number, z: number, deg: number) {
+    g.rotateY((-deg * Math.PI) / 180);
+    g.translate(x, y, z);
+    this.add(mat, g);
+  }
+
+  into(parent: THREE.Object3D, shadows = true, light = false) {
     for (const [mat, list] of this.parts) {
       const merged = list.length === 1 ? list[0] : mergeGeometries(list, false);
       if (list.length > 1) list.forEach((g) => g.dispose());
       if (!merged) continue;
-      const mesh = new THREE.Mesh(merged, material(mat));
+      const mesh = new THREE.Mesh(merged, material(mat, light));
       const glass = isTransparent(mat);
       mesh.castShadow = shadows && !glass;
       mesh.receiveShadow = !glass;
@@ -708,6 +720,226 @@ const zone: Model = ({ spec, kit, group }) => {
   return { top: 0.01 };
 };
 
+// ───────────────────────────── Salle (restaurant, pâtisserie, bar) ─────────────────────────────
+
+/** Chaise (assise à 45 cm, dossier) en (x, z), tournée vers `deg` (0 : regarde vers +Z). */
+function chair(kit: Kit, color: string, x: number, z: number, deg: number, s = 0.42) {
+  const seat = `paint:${shade(color, -0.25)}`;
+  const legs = "metalDark";
+  kit.turned(seat, new THREE.BoxGeometry(s, 0.04, s), x, 0.45, z, deg);
+  for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const g = new THREE.BoxGeometry(0.03, 0.43, 0.03);
+    g.translate((lx * (s - 0.06)) / 2, 0, (lz * (s - 0.06)) / 2);
+    kit.turned(legs, g, x, 0.215, z, deg);
+  }
+  const back = new THREE.BoxGeometry(s, 0.42, 0.035);
+  back.translate(0, 0, -s / 2 + 0.02);
+  kit.turned(seat, back, x, 0.68, z, deg);
+}
+
+/** Tabouret de bar rond (assise à `h`), repose-pieds. */
+function stool(kit: Kit, color: string, x: number, z: number, h = 0.75, r = 0.17) {
+  kit.cyl(`paint:${shade(color, -0.2)}`, r, 0.05, x, h, z, "y", 16);
+  kit.cyl("chrome", 0.025, h - 0.03, x, (h - 0.03) / 2, z);
+  kit.cyl("chrome", r * 0.9, 0.02, x, 0.01, z, "y", 16);
+  kit.cyl("chrome", r * 0.75, 0.015, x, h * 0.4, z, "y", 16);
+}
+
+/** Tables : plateau (rond ou rectangulaire) et chaises autour, selon le nombre de places. */
+const table: Model = ({ spec, kit }) => {
+  const { w, d, color } = spec;
+  const H = Math.max(0.5, spec.height || 0.75);
+  const shape = tableLayout(spec.model, w, d, spec.seats ?? 0);
+  const top = `paint:${shade(color, 0.15)}`;
+  if (shape.bench) {
+    // Box : table au milieu, banquettes à haut dossier devant et derrière.
+    const td = shape.top.d;
+    kit.box("woodLight", w - 0.1, 0.04, td, 0, 0.74, 0);
+    kit.box("metalDark", 0.08, 0.72, 0.08, 0, 0.36, 0);
+    const bd = (d - td) / 2;
+    for (const side of [-1, 1]) {
+      const z = side * (td / 2 + bd / 2);
+      kit.box(`paint:${color}`, w, 0.45, bd, 0, 0.225, z);
+      kit.box(`paint:${shade(color, -0.2)}`, w, H - 0.45, 0.12, 0, 0.45 + (H - 0.45) / 2, side * (d / 2 - 0.06));
+    }
+    return { top: H };
+  }
+  const th = spec.model === "mange_debout" ? H : 0.75;
+  if (shape.round) {
+    const r = shape.top.w / 2;
+    kit.cyl(top, r, 0.04, 0, th - 0.02, 0, "y", 32);
+    kit.cyl("metalDark", 0.04, th - 0.04, 0, (th - 0.04) / 2, 0);
+    kit.cyl("metalDark", Math.min(0.3, r * 0.7), 0.03, 0, 0.015, 0, "y", 20);
+  } else {
+    const { w: tw, d: td } = shape.top;
+    kit.box(top, tw, 0.04, td, 0, th - 0.02, 0);
+    for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) kit.box("metalDark", 0.05, th - 0.04, 0.05, (lx * (tw - 0.1)) / 2, (th - 0.04) / 2, (lz * (td - 0.1)) / 2);
+  }
+  for (const c of shape.chairs) chair(kit, color, c.x, c.y, c.rot);
+  return { top: Math.max(th, shape.chairs.length ? 0.9 : th) };
+};
+
+/** Banquette murale : assise rembourrée, haut dossier contre le mur (côté -Z). */
+const banquette: Model = ({ spec, kit }) => {
+  const { w, d, color } = spec;
+  const H = Math.max(0.8, spec.height || 1.1);
+  kit.box(`paint:${color}`, w, 0.45, d - 0.1, 0, 0.225, 0.05);
+  kit.box(`paint:${shade(color, -0.2)}`, w, H - 0.45, 0.14, 0, 0.45 + (H - 0.45) / 2, -d / 2 + 0.07);
+  return { top: H };
+};
+
+const chaise: Model = ({ spec, kit }) => {
+  chair(kit, spec.color, 0, 0, 0, Math.min(0.45, spec.w, spec.d));
+  return { top: 0.9 };
+};
+
+const tabouret: Model = ({ spec, kit }) => {
+  stool(kit, spec.color, 0, 0, Math.max(0.45, (spec.height || 0.8) - 0.05), Math.min(0.2, spec.w / 2));
+  return { top: spec.height || 0.8 };
+};
+
+/** Parasol : pied lesté, mât, toile en cône. */
+const parasol: Model = ({ spec, kit }) => {
+  const H = Math.max(1.8, spec.height || 2.5);
+  const r = Math.min(spec.w, spec.d) / 2;
+  kit.cyl("metalDark", 0.25, 0.08, 0, 0.04, 0, "y", 20);
+  kit.cyl("white", 0.025, H - 0.05, 0, (H - 0.05) / 2, 0);
+  const g = new THREE.ConeGeometry(r, Math.min(0.5, r * 0.4), 24);
+  g.translate(0, H - 0.25, 0);
+  kit.add(`paint:${spec.color}`, g);
+  return { top: H };
+};
+
+/** Comptoir de bar : meuble côté serveur (cases à l'arrière), plateau débordant côté clients, tabourets devant. */
+const comptoirBar: Model = ({ spec, kit }) => {
+  const { w, d, color } = spec;
+  const H = Math.max(0.9, spec.height || 1.1);
+  const L = clampCount(spec.levels, 4);
+  const S = clampCount(spec.sections);
+  const body = Math.min(0.7, d * 0.62);
+  const zb = -d / 2 + body / 2;
+  kit.box(`paint:${color}`, w, H - 0.05, 0.04, 0, (H - 0.05) / 2, zb + body / 2 - 0.02);
+  kit.box(`paint:${color}`, 0.04, H - 0.05, body, -w / 2 + 0.02, (H - 0.05) / 2, zb);
+  kit.box(`paint:${color}`, 0.04, H - 0.05, body, w / 2 - 0.02, (H - 0.05) / 2, zb);
+  kit.box("wood", w + 0.04, 0.05, body + 0.2, 0, H - 0.025, zb + 0.1);
+  kit.box("chrome", w, 0.03, 0.03, 0, 0.25, zb + body / 2 + 0.08);
+  const ys = levelYs(0.06, H - 0.08, L);
+  for (let k = 0; k < L; k++) kit.box(`paint:${shade(color, 0.45)}`, w - 0.06, 0.02, body - 0.08, 0, ys[k], zb - 0.02);
+  const n = Math.min(spec.seats ?? 0, Math.max(0, Math.floor(w / 0.5)));
+  const zs = d / 2 - 0.2;
+  for (let i = 0; i < n; i++) stool(kit, color, -w / 2 + (w * (i + 0.5)) / n, zs, Math.min(0.75, H - 0.3));
+  const cell = faceCells(w - 0.08, ys, S, zb - 0.03, body - 0.12, "bottle", -1);
+  return { top: H, cells: (l, s) => [cell(l, s)].filter(Boolean) as CellBox[] };
+};
+
+/** Comptoir de commande : comptoir et vitre de protection côté clients. */
+const comptoirCommande: Model = (c) => {
+  const r = comptoir(c);
+  const { w, d } = c.spec;
+  const H = c.spec.height;
+  c.kit.box("glass", w - 0.1, 0.35, 0.01, 0, H + 0.175, d / 2 - 0.12);
+  for (const x of [-w / 2 + 0.06, w / 2 - 0.06]) c.kit.box("chrome", 0.02, 0.36, 0.02, x, H + 0.18, d / 2 - 0.12);
+  return { ...r, top: H + 0.36 };
+};
+
+// ───────────────────────────── Cuisine et laboratoire ─────────────────────────────
+
+/** Plan de travail inox : plateau, pieds, étagère basse (les cases). */
+const planTravail: Model = ({ spec, kit }) => {
+  const { w, d } = spec;
+  const H = Math.max(0.6, spec.height || 0.9);
+  const L = clampCount(spec.levels, 3);
+  const S = clampCount(spec.sections);
+  kit.box("chrome", w, 0.04, d, 0, H - 0.02, 0);
+  kit.box("chrome", w, 0.08, 0.02, 0, H + 0.04, -d / 2 + 0.01);
+  for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) kit.box("metal", 0.04, H - 0.04, 0.04, (lx * (w - 0.06)) / 2, (H - 0.04) / 2, (lz * (d - 0.06)) / 2);
+  const ys = levelYs(0.15, H - 0.06, L);
+  for (let k = 0; k < L; k++) kit.box("metal", w - 0.06, 0.02, d - 0.06, 0, ys[k], 0);
+  const cell = faceCells(w - 0.1, ys, S, 0, d * 0.7, "box", 1);
+  return { top: H + 0.08, cells: (l, s) => [cell(l, s)].filter(Boolean) as CellBox[] };
+};
+
+/** Cuisinière / piano : feux sur le dessus, four et boutons en façade. */
+const cuisiniere: Model = ({ spec, kit }) => {
+  const { w, d } = spec;
+  const H = Math.max(0.6, spec.height || 0.9);
+  kit.box("metal", w, H - 0.03, d, 0, (H - 0.03) / 2, 0);
+  kit.box("black", w - 0.04, 0.03, d - 0.04, 0, H - 0.015, 0);
+  const cols = Math.max(1, Math.round(w / 0.4));
+  for (let i = 0; i < cols; i++) {
+    for (const z of [-d / 4, d / 4]) kit.cyl("metalDark", 0.09, 0.025, -w / 2 + (w * (i + 0.5)) / cols, H + 0.012, z, "y", 16);
+  }
+  kit.box("metalDark", w * 0.7, H * 0.45, 0.02, 0, H * 0.35, d / 2 + 0.005);
+  kit.box("glass", w * 0.4, H * 0.2, 0.01, 0, H * 0.38, d / 2 + 0.02);
+  kit.box("chrome", w * 0.6, 0.025, 0.04, 0, H * 0.62, d / 2 + 0.03);
+  for (let i = 0; i < cols * 2; i++) kit.cyl("black", 0.02, 0.03, -w / 2 + (w * (i + 0.5)) / (cols * 2), H - 0.1, d / 2 + 0.015, "z", 10);
+  return { top: H + 0.03 };
+};
+
+/** Four de pâtisserie à étages : portes vitrées les unes au-dessus des autres, sur un piètement. */
+const four: Model = ({ spec, kit }) => {
+  const { w, d } = spec;
+  const H = Math.max(1, spec.height || 1.8);
+  const foot = 0.35;
+  for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) kit.box("metalDark", 0.05, foot, 0.05, (lx * (w - 0.08)) / 2, foot / 2, (lz * (d - 0.08)) / 2);
+  kit.box("metal", w, H - foot, d, 0, foot + (H - foot) / 2, 0);
+  const decks = Math.max(1, Math.min(4, Math.round((H - foot) / 0.45)));
+  const step = (H - foot - 0.1) / decks;
+  for (let i = 0; i < decks; i++) {
+    const y = foot + 0.05 + step * (i + 0.5);
+    kit.box("metalDark", w - 0.12, step - 0.06, 0.02, 0, y, d / 2 + 0.005);
+    kit.box("glass", w * 0.5, step * 0.4, 0.01, 0, y, d / 2 + 0.02);
+    kit.box("chrome", w * 0.6, 0.02, 0.03, 0, y + step / 2 - 0.08, d / 2 + 0.03);
+  }
+  kit.box("screen", 0.18, 0.08, 0.01, w / 2 - 0.15, H - 0.08, d / 2 + 0.01);
+  return { top: H };
+};
+
+/** Four à pain à sole : massif carrelé, façade inox à plusieurs bouches, hotte. */
+const fourPain: Model = ({ spec, kit }) => {
+  const { w, d, color } = spec;
+  const H = Math.max(1.2, spec.height || 2.0);
+  kit.box(`paint:${color}`, w, H * 0.85, d - 0.1, 0, (H * 0.85) / 2, -0.05);
+  kit.box("metal", w, H * 0.7, 0.06, 0, H * 0.4, d / 2 - 0.03);
+  const decks = 3;
+  for (let i = 0; i < decks; i++) {
+    const y = 0.45 + i * ((H * 0.7 - 0.2) / decks);
+    kit.box("black", w * 0.75, 0.18, 0.02, 0, y, d / 2 + 0.005);
+    kit.box("chrome", w * 0.75, 0.025, 0.04, 0, y + 0.13, d / 2 + 0.02);
+  }
+  kit.box("metal", w + 0.1, H * 0.15, d * 0.5, 0, H * 0.925, d / 4);
+  return { top: H };
+};
+
+/** Échelle pâtissière : montants inox et glissières, une plaque par étage (les cases). */
+const echellePatissiere: Model = ({ spec, kit }) => {
+  const { w, d } = spec;
+  const H = Math.max(0.8, spec.height || 1.8);
+  const L = clampCount(spec.levels, 20);
+  const S = clampCount(spec.sections);
+  for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    kit.box("chrome", 0.03, H - 0.1, 0.03, (lx * (w - 0.03)) / 2, 0.1 + (H - 0.1) / 2, (lz * (d - 0.03)) / 2);
+    kit.cyl("black", 0.04, 0.05, (lx * (w - 0.1)) / 2, 0.04, (lz * (d - 0.1)) / 2, "x", 10);
+  }
+  const ys = levelYs(0.15, H - 0.05, L);
+  for (let k = 0; k < L; k++) kit.box("metal", w - 0.06, 0.01, d - 0.06, 0, ys[k], 0);
+  const cell = faceCells(w - 0.08, ys, S, 0, d - 0.1, "flat", 1, 0.01);
+  return { top: H, cells: (l, s) => [cell(l, s)].filter(Boolean) as CellBox[] };
+};
+
+/** Plonge : meuble inox, un ou deux bacs, robinet col de cygne. */
+const plonge: Model = ({ spec, kit }) => {
+  const { w, d } = spec;
+  const H = Math.max(0.6, spec.height || 0.9);
+  kit.box("metal", w, H - 0.04, d, 0, (H - 0.04) / 2, 0);
+  kit.box("chrome", w, 0.04, d, 0, H - 0.02, 0);
+  const n = w >= 1.1 ? 2 : 1;
+  for (let i = 0; i < n; i++) kit.box("metalDark", (w - 0.2) / n - 0.05, 0.012, d - 0.2, -w / 2 + 0.1 + ((w - 0.2) / n) * (i + 0.5), H + 0.002, 0.03);
+  kit.cyl("chrome", 0.02, 0.35, 0, H + 0.175, -d / 2 + 0.08);
+  kit.box("chrome", 0.03, 0.03, 0.22, 0, H + 0.35, -d / 2 + 0.18);
+  return { top: H + 0.36 };
+};
+
 /** Meuble inconnu : un bloc de sa couleur. */
 const generic: Model = ({ spec, kit }) => {
   const H = Math.max(0.05, spec.height);
@@ -741,6 +973,28 @@ const MODELS: Record<string, Model> = {
   fenetre,
   escalier,
   texte,
+  table_carree_2: table,
+  table_carree_4: table,
+  table_rect_4: table,
+  table_rect_6: table,
+  table_ronde_2: table,
+  table_ronde_4: table,
+  table_ronde_6: table,
+  box_4: table,
+  mange_debout: table,
+  banquette,
+  chaise,
+  tabouret,
+  parasol,
+  comptoir_bar: comptoirBar,
+  comptoir_commande: comptoirCommande,
+  vitrine_gateaux: vitrineRefrigeree,
+  plan_travail: planTravail,
+  cuisiniere,
+  four,
+  four_pain: fourPain,
+  echelle_patissiere: echellePatissiere,
+  plonge,
 };
 
 /** Dessine un meuble (repère local). */
@@ -750,7 +1004,7 @@ export function buildFixture(spec: FixtureSpec): Built {
   const doors: DoorPart[] = [];
   const model = spec.model.startsWith("zone_") ? zone : MODELS[spec.model] ?? generic;
   const r = model({ spec, kit, group, doors });
-  kit.into(group);
+  kit.into(group, !spec.light, !!spec.light);
   return { group, doors, top: r.top, cells: r.cells ?? (() => []) };
 }
 

@@ -4,6 +4,8 @@ import { useApp } from "../../context/AppContext";
 import type { CellFill, Fixture, Floor } from "../../types";
 import { DRAG_TYPE, geometryOf, problemMessage, type Geometry } from "../plan/StoreMap";
 import { StoreEngine, type EngineOptions, type Highlight, type TourState, type ViewMode } from "./engine";
+import type { Point } from "./geometry";
+import { markSlow3d, slow3d } from "./support";
 import { tl } from "../../lib/i18n";
 import { isPhoneLike } from "../../lib/visibility";
 
@@ -53,6 +55,15 @@ export interface Store3DProps {
   onTourState?: (s: TourState | null) => void;
   /** Commandes de la visite guidée (pause, recommencer, vitesse, regarder autour). */
   tourRef?: { current: TourControls | null };
+  /** Mode « toucher le sol » : poser un meuble choisi dans la palette, ou « Je suis ici ». */
+  tapping?: boolean;
+  onTap?: (p: Point) => void;
+  /** Départ du chemin (« Je suis ici ») ; sinon l'entrée. */
+  start?: Point | null;
+  /** Reçoit la fonction qui donne le centre de la vue (meuble ajouté depuis la palette). */
+  viewCenterRef?: { current: () => Point };
+  /** La 3D est trop lente même en « Simple » et l'utilisateur choisit le plan vu de dessus. */
+  onPreferPlan?: () => void;
 }
 
 export interface TourControls {
@@ -73,7 +84,12 @@ export default function Store3D(p: Store3DProps) {
   const props = useRef(p);
   props.current = p;
   const [opts, setOpts] = useState<EngineOptions>(loadPrefs);
+  const optsRef = useRef(opts);
+  optsRef.current = opts;
+  // Même en « Simple », la 3D est lente : proposer le plan vu de dessus (une fois par appareil).
+  const [tooSlow, setTooSlow] = useState(false);
 
+  // Le moteur est recréé quand la qualité change (anticrénelage et ombres se choisissent à la création).
   useEffect(() => {
     if (!ref.current) return;
     let e: StoreEngine;
@@ -101,23 +117,42 @@ export default function Store3D(p: Store3DProps) {
             setOpts((o) => ({ ...o, quality: "simple" }));
             toast.info(tl("La 3D passe en « Simple » : elle était lente sur cet appareil. Le bouton « Simple » en haut remet « Réaliste »."));
           },
+          onTooSlow: () => {
+            if (slow3d() || !props.current.onPreferPlan) return;
+            markSlow3d();
+            setTooSlow(true);
+          },
+          onTap: (pt) => props.current.onTap?.(pt),
         },
-        opts,
+        optsRef.current,
       );
     } catch {
       props.current.onUnavailable?.();
       return;
     }
     engine.current = e;
-    if (props.current.snapshotRef) props.current.snapshotRef.current = () => e.snapshot();
+    // Moteur recréé : il reprend l'état actuel de la page.
+    const c = props.current;
+    e.setFloor(c.floor);
+    e.setFixtures(c.fixtures);
+    e.setFill(c.fill);
+    e.setTints(c.tints ?? null);
+    e.setEditable(!!c.editable);
+    e.setSelected(c.selectedId ?? null);
+    e.setMode(c.mode);
+    e.setTapping(!!c.tapping);
+    e.setStart(c.start ?? null);
+    if (c.highlight) e.setHighlight({ fixtureId: c.highlight.fixtureId, level: c.highlight.level, section: c.highlight.section }, !!c.showPath);
+    if (c.snapshotRef) c.snapshotRef.current = () => e.snapshot();
+    if (c.viewCenterRef) c.viewCenterRef.current = () => e.viewCenter();
     return () => {
       if (props.current.snapshotRef) props.current.snapshotRef.current = null;
       e.dispose();
       engine.current = null;
     };
-    // Le moteur est créé une seule fois ; les données suivent par les effets ci-dessous.
+    // Le moteur n'est recréé qu'au changement de qualité ; les données suivent par les effets ci-dessous.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [opts.quality]);
 
   useEffect(() => engine.current?.setFloor(p.floor), [p.floor]);
   useEffect(() => engine.current?.setFixtures(p.fixtures), [p.fixtures]);
@@ -126,6 +161,10 @@ export default function Store3D(p: Store3DProps) {
   useEffect(() => engine.current?.setEditable(!!p.editable), [p.editable]);
   useEffect(() => engine.current?.setSelected(p.selectedId ?? null), [p.selectedId]);
   useEffect(() => engine.current?.setMode(p.mode), [p.mode]);
+  useEffect(() => engine.current?.setTapping(!!p.tapping), [p.tapping]);
+  const sx = p.start?.x;
+  const sy = p.start?.y;
+  useEffect(() => engine.current?.setStart(sx == null || sy == null ? null : { x: sx, y: sy }), [sx, sy]);
   const h = p.highlight;
   useEffect(
     () => engine.current?.setHighlight(h ? { fixtureId: h.fixtureId, level: h.level, section: h.section } : null, !!p.showPath),
@@ -154,7 +193,6 @@ export default function Store3D(p: Store3DProps) {
         stop: () => e.stopTour(),
       };
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.tour, h?.fixtureId, h?.level, h?.section, fixturesKey]);
   useEffect(() => {
     engine.current?.setOptions(opts);
@@ -175,6 +213,10 @@ export default function Store3D(p: Store3DProps) {
     onPointerLeave: () => engine.current?.setWalkInput(0, 0),
   });
   const walk = p.mode === "walk";
+  const preferPlan = () => {
+    setTooSlow(false);
+    p.onPreferPlan?.();
+  };
 
   return (
     <div
@@ -221,6 +263,13 @@ export default function Store3D(p: Store3DProps) {
           </>
         )}
       </div>
+      {tooSlow && (
+        <div className="plan3d-slow" role="status">
+          <span>{tl("La 3D est lente sur cet appareil. Le plan vu de dessus est plus fluide.")}</span>
+          <button type="button" className="btn btn-sm btn-primary" onClick={preferPlan}>{tl("Passer au plan vu de dessus")}</button>
+          <button type="button" className="btn btn-sm" onClick={() => setTooSlow(false)}>{tl("Garder la 3D")}</button>
+        </div>
+      )}
       {walk && (
         <div className="plan3d-walk">
           <span />

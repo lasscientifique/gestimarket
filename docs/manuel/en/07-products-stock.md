@@ -40,14 +40,20 @@ With the **PRO** and **BUSINESS** plans, the shop shows the products it chooses 
 
 Shop plan: place the fixtures (gondolas, fridges, displays…) at their real size, on one or several floors, then store the products on their **shelves** and **slots**. The plan is shown from above or in **3D**, with the stock state or the sales of each fixture.
 
+**Placing a fixture**: drag it from the palette onto the plan, or click it: it is placed in the centre of the view, at the nearest free spot. By touch (tablet, phone): tap the fixture in the palette, then the spot on the plan. On a phone, the palette opens with the **Fixtures** button; search for a fixture by name. The fixture panel sets its position (**X**, **Y**), **angle**, **level** and **seats**. **Select** (by touch): a box or taps pick several fixtures. **Ctrl + C** then **Ctrl + V** copies fixtures, also to another level; **Duplicate level** copies a whole floor with its fixtures.
+
+**Restaurant, pastry shop, bar**: the palette has two more families. **Dining room**: round, square and rectangular tables, booths, benches, standing tables, chairs, stools, parasols. **Kitchen and bakehouse**: worktops, cooker, ovens, bread oven, pastry rack trolley, sink. A table is numbered by its code (**T1**, **T2**…); its number of seats can be changed in its panel (a table for 4 pushed to 5). The plan counts the **covers on the level**; the printout and the PDF list the tables and their seats. In **Create my shop**, a restaurant, pastry shop or bar picks its **format** (table service or fast food; sales or tea room; bar or maquis), the **covers wanted**, a **terrace** in front of the entrance and the **kitchen** or **bakehouse** at the back.
+
+**Main entrance**: tick **Main entrance of the level** on a door: the "Locate a product" path starts there.
+
 **Plan versions**: in edit mode, the **Versions** button saves the plan as it is, under a name (for example "Before the holidays"). **Go back** puts the levels, fixtures and placed products back as they were in that version (manager PIN). The current plan is first kept in the versions, so you can undo this. Stock does not change. An **auto** copy is also made automatically before a big change: stocked fixture or level deleted, plan redrawn by the assistant, building drawing changed.
 
-**Slow 3D**: if the 3D stutters in "Realistic", it switches to "Simple" on its own (once per device); the button at the top of the 3D switches it back to "Realistic".
+**Slow 3D**: if the 3D stutters in "Realistic", it switches to "Simple" on its own (once per device); the button at the top of the 3D switches it back to "Realistic". If it is still slow in "Simple", a banner offers the top view, which is smoother; this choice is remembered on the device.
 
 ## Locating a product
 
 **Ctrl + K** or Locate a product: type the name or scan the barcode.
 
 - **Top**: the fixture blinks on the plan.
-- **3D and path**: the shop in 3D, with the path from the entrance.
+- **3D and path**: the shop in 3D, with the path from the entrance. **I am here**: tap the floor where you are; the path and the visit start from there.
 - **Visit**: the camera starts at the entrance, at eye level, and **walks by itself** to the fixture, then shows the shelf and slot. Pause, restart, ×2 speed, “Look around” to walk freely, full screen on phones.

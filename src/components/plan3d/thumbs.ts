@@ -11,7 +11,7 @@ const COLORS = ["#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#8b5cf6", "#ec4899"
 /** Image (data URL) d'un type de meuble, ou null si la 3D n'est pas disponible. */
 export function thumbnail(t: FixtureType): string | null {
   const model = t.model || t.code;
-  const key = [model, t.width, t.depth, t.height, t.color, t.levels, t.sections].join("|");
+  const key = [model, t.width, t.depth, t.height, t.color, t.levels, t.sections, t.seats].join("|");
   const hit = cache.get(key);
   if (hit) return hit;
   // Un texte au sol n'a pas de dessin : sa pastille de couleur suffit.
@@ -44,6 +44,7 @@ export function thumbnail(t: FixtureType): string | null {
     color: t.color,
     levels: t.levels,
     sections: t.sections,
+    seats: t.seats,
     wallHeight: 2.6,
     lowWalls: false,
     label: "",

@@ -18,7 +18,7 @@ use crate::state::SessionUser;
 
 pub const MAX_LEVELS: i64 = 30;
 pub const MAX_SECTIONS: i64 = 30;
-const CATEGORIES: &[&str] = &["rayon", "froid", "presentation", "rangement", "zone", "batiment"];
+const CATEGORIES: &[&str] = &["rayon", "froid", "presentation", "rangement", "zone", "batiment", "salle", "cuisine"];
 const FLOOR_STYLES: &[&str] = &["tiles", "concrete", "wood", "vinyl"];
 
 #[derive(Debug, Serialize)]
@@ -57,6 +57,8 @@ pub struct FixtureType {
     pub model: String,
     /// Hauteur par défaut (mètres).
     pub height: f64,
+    /// Places assises (tables, banquettes, comptoir de bar) ; 0 sinon.
+    pub seats: i64,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -88,6 +90,11 @@ pub struct Fixture {
     pub model: String,
     pub height: f64,
     pub custom_height: Option<f64>,
+    /// Places assises (celles du meuble, sinon celles du type) : couverts d'une table.
+    pub seats: i64,
+    pub custom_seats: Option<i64>,
+    /// Porte : entrée principale du niveau (départ du chemin « Localiser un produit »).
+    pub main_entry: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -95,10 +102,12 @@ pub struct Plan {
     pub floors: Vec<Floor>,
     pub types: Vec<FixtureType>,
     pub fixtures: Vec<Fixture>,
+    /// Produits actifs suivis en stock qui n'ont aucun emplacement (plats et services exclus).
+    pub unplaced: i64,
 }
 
 const TYPE_SELECT: &str = "SELECT t.id, t.code, t.name, t.category, t.prefix, t.color, t.width, t.depth, t.levels, t.sections,
-        t.storage, t.builtin, t.sort, (SELECT COUNT(*) FROM fixtures f WHERE f.type_id = t.id), t.model, t.height
+        t.storage, t.builtin, t.sort, (SELECT COUNT(*) FROM fixtures f WHERE f.type_id = t.id), t.model, t.height, t.seats
     FROM fixture_types t";
 
 fn type_from_row(r: &Row) -> rusqlite::Result<FixtureType> {
@@ -119,12 +128,13 @@ fn type_from_row(r: &Row) -> rusqlite::Result<FixtureType> {
         used: r.get(13)?,
         model: r.get(14)?,
         height: r.get(15)?,
+        seats: r.get(16)?,
     })
 }
 
 const FIXTURE_SELECT: &str = "SELECT f.id, f.floor_id, f.type_id, t.code, t.name, t.category, t.storage, f.code, f.name,
         f.x, f.y, f.w, f.h, f.rotation, COALESCE(NULLIF(f.color, ''), t.color), NULLIF(f.color, ''), f.levels, f.sections, f.notes,
-        COALESCE(NULLIF(t.model, ''), t.code), COALESCE(f.height, t.height), f.height
+        COALESCE(NULLIF(t.model, ''), t.code), COALESCE(f.height, t.height), f.height, COALESCE(f.seats, t.seats), f.seats, f.main_entry
     FROM fixtures f JOIN fixture_types t ON t.id = f.type_id";
 
 fn fixture_from_row(r: &Row) -> rusqlite::Result<Fixture> {
@@ -152,6 +162,9 @@ fn fixture_from_row(r: &Row) -> rusqlite::Result<Fixture> {
         model: r.get(19)?,
         height: r.get(20)?,
         custom_height: r.get(21)?,
+        seats: r.get(22)?,
+        custom_seats: r.get(23)?,
+        main_entry: r.get(24)?,
     })
 }
 
@@ -200,7 +213,19 @@ pub fn get(conn: &Connection) -> AppResult<Plan> {
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Plan { floors, types, fixtures })
+    let unplaced = unplaced_count(conn)?;
+    Ok(Plan { floors, types, fixtures, unplaced })
+}
+
+/// « Produits non rangés » : actifs, suivis en stock, sans emplacement principal ni autre emplacement.
+/// Les plats et services (sans suivi de stock) et la fiche « Articles libres » ne comptent pas.
+pub fn unplaced_count(conn: &Connection) -> AppResult<i64> {
+    Ok(conn.query_row(
+        "SELECT COUNT(*) FROM products p WHERE p.active = 1 AND p.is_system = 0 AND p.track_stock = 1 AND p.location_id IS NULL
+           AND NOT EXISTS (SELECT 1 FROM product_locations pl WHERE pl.product_id = p.id)",
+        [],
+        |r| r.get(0),
+    )?)
 }
 
 pub fn get_fixture(conn: &Connection, id: i64) -> AppResult<Fixture> {
@@ -368,6 +393,48 @@ pub fn delete_floor(conn: &Connection, user: &SessionUser, id: i64) -> AppResult
     Ok(())
 }
 
+/// « Dupliquer le niveau » : nouveau niveau de même taille avec une copie de ses meubles
+/// (vides de produits, codes suivants : GO1 → GO7, T1 → T9). Le dessin du bâtiment n'est pas copié.
+pub fn duplicate_floor(conn: &mut Connection, user: &SessionUser, id: i64) -> AppResult<i64> {
+    let tx = conn.transaction()?;
+    let (name, width, depth, wall_height, floor_style): (String, f64, f64, f64, String) = tx
+        .query_row("SELECT name, width, depth, wall_height, floor_style FROM store_floors WHERE id = ?1", [id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })
+        .optional()?
+        .ok_or_else(|| crate::error::AppError::Validation("Niveau introuvable.".into()))?;
+    let sort: i64 = tx.query_row("SELECT COALESCE(MAX(sort), -1) + 1 FROM store_floors", [], |r| r.get(0))?;
+    let copy_name = format!("{name} (copie)");
+    tx.execute(
+        "INSERT INTO store_floors (name, sort, width, depth, wall_height, floor_style) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![copy_name, sort, width, depth, wall_height, floor_style],
+    )?;
+    let new_id = tx.last_insert_rowid();
+    let mut stmt = tx.prepare(&format!("{FIXTURE_SELECT} WHERE f.floor_id = ?1 ORDER BY f.id"))?;
+    let list: Vec<Fixture> = stmt.query_map([id], fixture_from_row)?.collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+    for f in &list {
+        let prefix: String = tx.query_row("SELECT prefix FROM fixture_types WHERE id = ?1", [f.type_id], |r| r.get(0))?;
+        let code = next_code(&tx, &prefix)?;
+        // « Gondole GO1 » devient « Gondole GO7 » ; un nom choisi par la boutique reste tel quel.
+        let suffix = format!(" {}", f.code);
+        let new_name = if f.name.ends_with(&suffix) { format!("{} {code}", &f.name[..f.name.len() - suffix.len()]) } else { f.name.clone() };
+        tx.execute(
+            "INSERT INTO fixtures (floor_id, type_id, code, name, x, y, w, h, rotation, color, levels, sections, notes, height, seats, main_entry)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+            params![
+                new_id, f.type_id, code, new_name, f.x, f.y, f.w, f.h, f.rotation, f.custom_color, f.levels, f.sections, f.notes,
+                f.custom_height, f.custom_seats, f.main_entry
+            ],
+        )?;
+        let fid = tx.last_insert_rowid();
+        ensure_slots(&tx, fid)?;
+    }
+    audit::log(&tx, user, "Plan : niveau dupliqué", "plan", Some(new_id), format!("{name} → {copy_name} ({} élément(s))", list.len()))?;
+    tx.commit()?;
+    Ok(new_id)
+}
+
 // ───────────────────────────── Meubles ─────────────────────────────
 
 /// Prochain code libre pour un préfixe : FR1, FR2…
@@ -408,6 +475,24 @@ fn overlaps(a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)) -> bool {
 
 /// Place libre sur un niveau pour un meuble de taille w × h (le niveau s'agrandit si besoin).
 pub fn free_spot(conn: &Connection, floor_id: i64, w: f64, h: f64) -> AppResult<(f64, f64)> {
+    if let Some(p) = scan_free(conn, floor_id, w, h)? {
+        return Ok(p);
+    }
+    let (_, fd) = floor_size(conn, floor_id)?;
+    let mut stmt = conn.prepare(
+        "SELECT f.y + CASE WHEN f.rotation IN (90, 270) THEN f.w ELSE f.h END
+         FROM fixtures f JOIN fixture_types t ON t.id = f.type_id WHERE f.floor_id = ?1 AND t.category <> 'zone'",
+    )?;
+    let bottoms = stmt.query_map([floor_id], |r| r.get::<_, f64>(0))?.collect::<Result<Vec<_>, _>>()?;
+    // Plus de place : le niveau s'allonge, le meuble se place en bas.
+    let bottom = bottoms.into_iter().fold(fd, f64::max);
+    let y = bottom + 1.0;
+    conn.execute("UPDATE store_floors SET depth = ?1 WHERE id = ?2", params![(y + h + 1.0).ceil(), floor_id])?;
+    Ok((1.0, y))
+}
+
+/// Première place libre d'un niveau (de haut en bas, de gauche à droite), à 50 cm des autres meubles.
+fn scan_free(conn: &Connection, floor_id: i64, w: f64, h: f64) -> AppResult<Option<(f64, f64)>> {
     let (fw, fd) = floor_size(conn, floor_id)?;
     let mut stmt = conn.prepare(
         "SELECT f.x, f.y, CASE WHEN f.rotation IN (90, 270) THEN f.h ELSE f.w END, CASE WHEN f.rotation IN (90, 270) THEN f.w ELSE f.h END
@@ -423,22 +508,24 @@ pub fn free_spot(conn: &Connection, floor_id: i64, w: f64, h: f64) -> AppResult<
         while x + w <= fw - margin + 1e-9 {
             let r = (x - margin, y - margin, w + 2.0 * margin, h + 2.0 * margin);
             if !taken.iter().any(|t| overlaps(r, *t)) {
-                return Ok((x, y));
+                return Ok(Some((x, y)));
             }
             x += 0.5;
         }
         y += 0.5;
     }
-    // Plus de place : le niveau s'allonge, le meuble se place en bas.
-    let bottom = taken.iter().map(|t| t.1 + t.3).fold(fd, f64::max);
-    let y = bottom + 1.0;
-    conn.execute("UPDATE store_floors SET depth = ?1 WHERE id = ?2", params![(y + h + 1.0).ceil(), floor_id])?;
-    Ok((1.0, y))
+    Ok(None)
 }
 
 #[derive(Debug, Default, Deserialize)]
 pub struct FixtureInput {
     pub floor_id: Option<i64>,
+    /// Places assises d'une table ; 0 : celles du type.
+    #[serde(default)]
+    pub seats: Option<i64>,
+    /// Porte : entrée principale du niveau.
+    #[serde(default)]
+    pub main_entry: Option<bool>,
     pub type_id: Option<i64>,
     pub code: Option<String>,
     pub name: Option<String>,
@@ -464,6 +551,16 @@ fn check_size(w: f64, h: f64) -> AppResult<()> {
         return invalid("Taille du meuble : de 5 cm à 200 m.");
     }
     Ok(())
+}
+
+/// Places d'une table : vide ou 0 = celles de son type ; 40 au plus.
+fn check_seats(n: Option<i64>) -> AppResult<Option<i64>> {
+    match n {
+        None => Ok(None),
+        Some(n) if n <= 0 => Ok(None),
+        Some(n) if n <= 40 => Ok(Some(n)),
+        Some(_) => invalid("Places d'une table : 40 au plus."),
+    }
 }
 
 /// Hauteur d'un meuble : vide ou 0 = celle de son type.
@@ -517,12 +614,17 @@ pub fn create_fixture(conn: &Connection, user: Option<&SessionUser>, input: Fixt
     };
     let color = check_color(&input.color)?;
     let height = check_height(input.height)?;
+    let seats = check_seats(input.seats)?;
+    let main_entry = input.main_entry.unwrap_or(false) && t.code == "porte";
+    if main_entry {
+        conn.execute("UPDATE fixtures SET main_entry = 0 WHERE floor_id = ?1", [floor_id])?;
+    }
     conn.execute(
-        "INSERT INTO fixtures (floor_id, type_id, code, name, x, y, w, h, rotation, color, levels, sections, notes, height)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+        "INSERT INTO fixtures (floor_id, type_id, code, name, x, y, w, h, rotation, color, levels, sections, notes, height, seats, main_entry)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         params![
             floor_id, t.id, code, name, x, y, w, h, norm_rotation(input.rotation.unwrap_or(0)), color, levels, sections,
-            db::clean(&input.notes), height
+            db::clean(&input.notes), height, seats, main_entry
         ],
     )?;
     let id = conn.last_insert_rowid();
@@ -546,8 +648,14 @@ pub fn update_fixture(conn: &mut Connection, user: &SessionUser, id: i64, input:
     let (w, h) = (input.w.unwrap_or(cur.w), input.h.unwrap_or(cur.h));
     check_size(w, h)?;
     let (fw, fd) = floor_size(&tx, floor_id)?;
-    let x = input.x.unwrap_or(cur.x).clamp(-w, fw);
-    let y = input.y.unwrap_or(cur.y).clamp(-h, fd);
+    let rotation = norm_rotation(input.rotation.unwrap_or(cur.rotation));
+    let mut x = input.x.unwrap_or(cur.x).clamp(-w, fw);
+    let mut y = input.y.unwrap_or(cur.y).clamp(-h, fd);
+    // Meuble envoyé sur un autre niveau sans position : à la place libre la plus proche de la même position.
+    let loose = cur.category == "zone" || cur.category == "batiment" || cur.model == "texte" || is_loose(&cur.model);
+    if floor_id != cur.floor_id && input.x.is_none() && input.y.is_none() && !loose {
+        (x, y) = nearest_free(&tx, floor_id, w, h, rotation, x.clamp(0.0, (fw - w).max(0.0)), y.clamp(0.0, (fd - h).max(0.0)))?;
+    }
     let (levels, sections) = if cur.storage {
         (input.levels.unwrap_or(cur.levels).clamp(1, MAX_LEVELS), input.sections.unwrap_or(cur.sections).clamp(1, MAX_SECTIONS))
     } else {
@@ -578,15 +686,22 @@ pub fn update_fixture(conn: &mut Connection, user: &SessionUser, id: i64, input:
         Some(_) => check_height(input.height)?,
         None => cur.custom_height,
     };
-    let rotation = norm_rotation(input.rotation.unwrap_or(cur.rotation));
+    let seats = match input.seats {
+        Some(_) => check_seats(input.seats)?,
+        None => cur.custom_seats,
+    };
+    let main_entry = input.main_entry.unwrap_or(cur.main_entry) && cur.type_code == "porte";
+    if main_entry && !cur.main_entry {
+        tx.execute("UPDATE fixtures SET main_entry = 0 WHERE floor_id = ?1", [floor_id])?;
+    }
     if floor_id != cur.floor_id || x != cur.x || y != cur.y || w != cur.w || h != cur.h || rotation != cur.rotation {
         check_places(&tx, &[(id, floor_id, rect_of(x, y, w, h, rotation))])?;
     }
     tx.execute(
         "UPDATE fixtures SET floor_id = ?1, code = ?2, name = ?3, x = ?4, y = ?5, w = ?6, h = ?7, rotation = ?8, color = ?9,
-                levels = ?10, sections = ?11, notes = ?12, updated_at = ?13, height = ?15
+                levels = ?10, sections = ?11, notes = ?12, updated_at = ?13, height = ?15, seats = ?16, main_entry = ?17
          WHERE id = ?14",
-        params![floor_id, code, name, x, y, w, h, rotation, color, levels, sections, notes, db::now(), id, height],
+        params![floor_id, code, name, x, y, w, h, rotation, color, levels, sections, notes, db::now(), id, height, seats, main_entry],
     )?;
     if code != cur.code {
         tx.execute("UPDATE locations SET bloc = ?1 WHERE fixture_id = ?2", params![code, id])?;
@@ -658,6 +773,12 @@ struct Spot {
     rect: Rect,
 }
 
+/// Chaise, tabouret, parasol : posés librement (ils peuvent toucher une table ou passer au-dessus),
+/// sans gêner la pose des autres meubles.
+fn is_loose(model: &str) -> bool {
+    matches!(model, "chaise" | "tabouret" | "parasol")
+}
+
 /// Emprise au sol d'un meuble posé au coin (x, y), de taille w × h, tourné d'un quart de tour ou non.
 fn rect_of(x: f64, y: f64, w: f64, h: f64, rot: i64) -> Rect {
     footprint(x + w / 2.0, y + h / 2.0, w, h, rot)
@@ -683,8 +804,8 @@ fn spots(conn: &Connection, filter: &str, value: i64) -> AppResult<Vec<Spot>> {
             id: r.get(0)?,
             floor_id: r.get(1)?,
             name: r.get(2)?,
-            free: category == "zone" || category == "batiment" || model == "texte",
-            obstacle: !(category == "zone" || model == "texte" || model == "porte"),
+            free: category == "zone" || category == "batiment" || model == "texte" || is_loose(&model),
+            obstacle: !(category == "zone" || model == "texte" || model == "porte" || is_loose(&model)),
             rect: rect_of(r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?),
         })
     })?;
@@ -739,7 +860,7 @@ fn check_places(conn: &Connection, moves: &[(i64, i64, Rect)]) -> AppResult<()> 
 }
 
 /// Place libre la plus proche de (x, y) pour un meuble w × h : recherche par pas de 10 cm jusqu'à 6 m,
-/// sinon la première place libre du niveau.
+/// sinon la première place libre du niveau. Le niveau ne s'agrandit pas : un message le propose.
 fn nearest_free(conn: &Connection, floor_id: i64, w: f64, h: f64, rot: i64, x: f64, y: f64) -> AppResult<(f64, f64)> {
     let (fw, fd) = floor_size(conn, floor_id)?;
     let obstacles: Vec<Rect> = spots(conn, "f.floor_id = ?1", floor_id)?.into_iter().filter(|s| s.obstacle).map(|s| s.rect).collect();
@@ -758,7 +879,10 @@ fn nearest_free(conn: &Connection, floor_id: i64, w: f64, h: f64, rot: i64, x: f
             return Ok((px, py));
         }
     }
-    free_spot(conn, floor_id, w, h)
+    match scan_free(conn, floor_id, w, h)? {
+        Some(p) => Ok(p),
+        None => invalid("Plus de place libre sur ce niveau pour ce meuble : agrandissez le niveau (bouton ⚙ à côté des niveaux) ou libérez de la place."),
+    }
 }
 
 /// Meuble posé par l'utilisateur (palette, dupliquer, répéter) : s'il tombe sur un autre meuble,
@@ -767,7 +891,7 @@ pub fn create_fixture_free(conn: &Connection, user: Option<&SessionUser>, mut in
     if let (Some(x), Some(y), Some(type_id)) = (input.x, input.y, input.type_id) {
         let t = get_type(conn, type_id)?;
         let model = if t.model.is_empty() { t.code.as_str() } else { t.model.as_str() };
-        if !(t.category == "zone" || t.category == "batiment" || model == "texte") {
+        if !(t.category == "zone" || t.category == "batiment" || model == "texte" || is_loose(model)) {
             let floor_id = match input.floor_id {
                 Some(f) => f,
                 None => conn.query_row("SELECT id FROM store_floors ORDER BY sort, id LIMIT 1", [], |r| r.get(0))?,
@@ -835,6 +959,9 @@ pub struct TypeInput {
     pub model: Option<String>,
     #[serde(default)]
     pub height: Option<f64>,
+    /// Places assises (table personnalisée : « Table de 8 »).
+    #[serde(default)]
+    pub seats: Option<i64>,
 }
 
 /// Forme 3D proposée pour une famille de meubles.
@@ -845,6 +972,8 @@ fn default_model(category: &str) -> &'static str {
         "presentation" => "presentoir",
         "rangement" => "armoire",
         "zone" => "zone_autre",
+        "salle" => "table_carree_4",
+        "cuisine" => "plan_travail",
         _ => "texte",
     }
 }
@@ -863,7 +992,8 @@ pub fn save_type(conn: &Connection, user: &SessionUser, id: Option<i64>, input: 
     }
     let color = check_color(&Some(input.color.clone()))?.unwrap_or_else(|| "#64748b".into());
     check_size(input.width, input.depth)?;
-    let storage = !matches!(input.category.as_str(), "zone" | "batiment");
+    let storage = !matches!(input.category.as_str(), "zone" | "batiment" | "salle");
+    let seats = input.seats.unwrap_or(0).clamp(0, 40);
     let (levels, sections) = if storage { (input.levels.clamp(1, MAX_LEVELS), input.sections.clamp(1, MAX_SECTIONS)) } else { (1, 1) };
     let model = db::clean(&input.model).unwrap_or_else(|| default_model(&input.category).to_string());
     let known: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM fixture_types WHERE builtin = 1 AND code = ?1)", [&model], |r| r.get(0))?;
@@ -887,18 +1017,18 @@ pub fn save_type(conn: &Connection, user: &SessionUser, id: Option<i64>, input: 
             }
             conn.execute(
                 "UPDATE fixture_types SET name = ?1, category = ?2, prefix = ?3, color = ?4, width = ?5, depth = ?6, levels = ?7, sections = ?8, storage = ?9,
-                        model = ?11, height = ?12
+                        model = ?11, height = ?12, seats = ?13
                  WHERE id = ?10",
-                params![name, input.category, prefix, color, input.width, input.depth, levels, sections, storage, id, model, height],
+                params![name, input.category, prefix, color, input.width, input.depth, levels, sections, storage, id, model, height, seats],
             )?;
             id
         }
         None => {
             let code = format!("perso_{}", chrono::Local::now().format("%Y%m%d%H%M%S%3f"));
             conn.execute(
-                "INSERT INTO fixture_types (code, name, category, prefix, color, width, depth, levels, sections, storage, builtin, sort, model, height)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, 100, ?11, ?12)",
-                params![code, name, input.category, prefix, color, input.width, input.depth, levels, sections, storage, model, height],
+                "INSERT INTO fixture_types (code, name, category, prefix, color, width, depth, levels, sections, storage, builtin, sort, model, height, seats)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 0, 100, ?11, ?12, ?13)",
+                params![code, name, input.category, prefix, color, input.width, input.depth, levels, sections, storage, model, height, seats],
             )?;
             conn.last_insert_rowid()
         }
@@ -1256,6 +1386,103 @@ pub struct LayoutInput {
     /// Activités de la boutique, la principale d'abord (3 au plus) ; vide : celles de la boutique.
     #[serde(default)]
     pub activities: Option<Vec<String>>,
+    /// Métier de bouche en activité principale : format (table, fastfood ; boutique, salon ; bar, maquis).
+    #[serde(default)]
+    pub format: Option<String>,
+    /// Couverts souhaités (0 ou vide : autant que la salle en permet).
+    #[serde(default)]
+    pub covers: Option<i64>,
+    /// Terrasse devant l'entrée, sur le même niveau : profondeur en mètres (0 : aucune ; maquis : 4 m).
+    #[serde(default)]
+    pub terrace: Option<f64>,
+    /// Cuisine (laboratoire) au fond, derrière une cloison (oui par défaut).
+    #[serde(default)]
+    pub kitchen: Option<bool>,
+    /// Comptoir de bar dans la salle d'un restaurant.
+    #[serde(default)]
+    pub bar: Option<bool>,
+}
+
+/// Options de l'assistant pour un métier de bouche (restaurant, boulangerie-pâtisserie, bar).
+struct FoodOpts {
+    /// Format : table, fastfood (restaurant) ; boutique, salon (boulangerie) ; bar, maquis. Vide : celui par défaut.
+    format: String,
+    /// Couverts souhaités (0 : autant que la salle en permet).
+    covers: i64,
+    /// Profondeur de la terrasse devant l'entrée (0 : aucune).
+    terrace: f64,
+    kitchen: bool,
+    bar: bool,
+}
+
+impl Default for FoodOpts {
+    fn default() -> Self {
+        FoodOpts { format: String::new(), covers: 0, terrace: 0.0, kitchen: true, bar: false }
+    }
+}
+
+/// Métier de bouche : restaurant, boulangerie-pâtisserie ou bar (codes des types de commerce).
+fn food_kind(id: &str) -> Option<&'static str> {
+    match id {
+        "restaurant" => Some("restaurant"),
+        "bakery" => Some("bakery"),
+        "bar" => Some("bar"),
+        _ => None,
+    }
+}
+
+/// Format retenu : celui demandé s'il convient au métier, sinon celui par défaut.
+fn food_format(kind: &str, asked: &str) -> &'static str {
+    match (kind, asked) {
+        ("restaurant", "fastfood") => "fastfood",
+        ("restaurant", _) => "table",
+        ("bakery", "salon") => "salon",
+        ("bakery", _) => "boutique",
+        (_, "maquis") => "maquis",
+        _ => "bar",
+    }
+}
+
+/// Places assises des meubles de base (mêmes valeurs que la migration 018).
+fn table_seats(code: &str) -> i64 {
+    match code {
+        "table_carree_2" | "table_ronde_2" | "mange_debout" => 2,
+        "table_carree_4" | "table_rect_4" | "table_ronde_4" | "box_4" | "comptoir_bar" => 4,
+        "table_rect_6" | "table_ronde_6" => 6,
+        "banquette" => 3,
+        "chaise" | "tabouret" => 1,
+        _ => 0,
+    }
+}
+
+/// Emprise d'une table de base, chaises tirées comprises (largeur, profondeur).
+fn table_size(code: &str) -> (f64, f64) {
+    match code {
+        "table_carree_2" => (0.8, 1.7),
+        "table_rect_4" => (1.3, 1.8),
+        "table_rect_6" => (1.9, 1.8),
+        "table_ronde_2" => (0.8, 1.6),
+        "table_ronde_4" => (1.9, 1.9),
+        "table_ronde_6" => (2.2, 2.2),
+        "box_4" => (1.2, 1.7),
+        "mange_debout" => (0.7, 0.7),
+        _ => (1.8, 1.8),
+    }
+}
+
+/// Taille des meubles de cuisine et de bar posés contre un mur (largeur, profondeur).
+fn equipment_size(code: &str) -> (f64, f64) {
+    match code {
+        "cuisiniere" => (1.2, 0.8),
+        "plan_travail" => (1.8, 0.7),
+        "four" => (1.0, 1.0),
+        "four_pain" => (2.0, 1.8),
+        "plonge" => (1.2, 0.7),
+        "echelle_patissiere" => (0.6, 0.8),
+        "congelateur_coffre" => (1.5, 0.7),
+        "etagere_murale" => (2.0, 0.5),
+        _ => (0.7, 0.7),
+    }
 }
 
 /// Meuble à poser dans le repère « entrée en bas » de la salle : centre, taille et rotation.
@@ -1270,10 +1497,14 @@ struct Piece {
     /// Nom et couleur propres (rayon d'une activité).
     name: Option<String>,
     color: Option<&'static str>,
+    /// Places propres (comptoir de bar raccourci).
+    seats: Option<i64>,
+    /// Porte d'entrée de la boutique (départ du chemin « Localiser un produit »).
+    main_entry: bool,
 }
 
 fn pc(code: &'static str, cx: f64, cy: f64, w: f64, h: f64, rot: i64) -> Piece {
-    Piece { code, cx, cy, w, h, rot, sections: None, name: None, color: None }
+    Piece { code, cx, cy, w, h, rot, sections: None, name: None, color: None, seats: None, main_entry: false }
 }
 
 /// Emprise au sol (x, y, largeur, profondeur) d'un rectangle tourné d'un quart de tour ou non.
@@ -1286,8 +1517,9 @@ fn is_structure(code: &str) -> bool {
     code == "mur" || code == "porte" || code.starts_with("zone_")
 }
 
-/// Activité d'une salle partagée : nom de son rayon et meubles proposés.
+/// Activité d'une salle partagée : type de commerce, nom de son rayon et meubles proposés.
 struct Activity {
+    id: String,
     label: String,
     palette: Vec<&'static str>,
 }
@@ -1317,13 +1549,120 @@ struct Room {
     multi: bool,
 }
 
+/// Épaisseur des murs posés par l'assistant (mètres).
+const WALL: f64 = 0.15;
+
+/// Mur horizontal de x0 à x1 (centre en y) ; rien s'il est trop court.
+fn wall_x(v: &mut Vec<Piece>, x0: f64, x1: f64, y: f64) {
+    if x1 - x0 > 0.05 {
+        v.push(pc("mur", (x0 + x1) / 2.0, y, x1 - x0, WALL, 0));
+    }
+}
+
+/// Mur vertical de y0 à y1 (centre en x) ; rien s'il est trop court.
+fn wall_y(v: &mut Vec<Piece>, x: f64, y0: f64, y1: f64) {
+    if y1 - y0 > 0.05 {
+        v.push(pc("mur", x, (y0 + y1) / 2.0, WALL, y1 - y0, 0));
+    }
+}
+
+/// La place de `p` (agrandie de `margin`) ne touche aucun meuble déjà posé (`v`, puis `extra`).
+fn room_for(v: &[Piece], extra: &[Piece], p: &Piece, margin: f64) -> bool {
+    let a = footprint(p.cx, p.cy, p.w, p.h, p.rot);
+    let a = (a.0 - margin, a.1 - margin, a.2 + 2.0 * margin, a.3 + 2.0 * margin);
+    !v.iter()
+        .chain(extra.iter())
+        .filter(|k| !is_structure(k.code) && !is_loose(k.code))
+        .any(|k| overlaps(a, footprint(k.cx, k.cy, k.w, k.h, k.rot)))
+}
+
+/// Meubles contre le mur du fond (y = `y_wall`) de x0 à x1, dans l'ordre, tant qu'ils tiennent ; façade vers la salle.
+fn back_row(v: &mut Vec<Piece>, codes: &[&'static str], x0: f64, x1: f64, y_wall: f64) {
+    let mut x = x0;
+    for &code in codes {
+        let (w, d) = equipment_size(code);
+        if x + w > x1 + 1e-9 {
+            continue;
+        }
+        v.push(pc(code, x + w / 2.0, y_wall + 0.05 + d / 2.0, w, d, 0));
+        x += w + 0.05;
+    }
+}
+
+/// Tables en colonnes dans la zone (x0, y0, x1, y1) : la première colonne (`small`, tables de 2) contre le mur,
+/// puis des tables `main` ; 0,6 m entre deux tables (passage du serveur). `from_left` : les colonnes partent
+/// du bord gauche de la zone. Les places qui toucheraient un meuble déjà posé sont sautées.
+fn table_grid(v: &[Piece], area: (f64, f64, f64, f64), from_left: bool, small: Option<&'static str>, main: &'static str) -> Vec<Piece> {
+    const GAP: f64 = 0.6;
+    let (x0, y0, x1, y1) = area;
+    let mut out: Vec<Piece> = Vec::new();
+    if x1 - x0 < 0.7 || y1 - y0 < 0.7 {
+        return out;
+    }
+    let mut edge = if from_left { x0 } else { x1 };
+    let mut first = true;
+    loop {
+        let code = if first { small.unwrap_or(main) } else { main };
+        first = false;
+        let (tw, th) = table_size(code);
+        let fits = if from_left { edge + tw <= x1 + 1e-9 } else { edge - tw >= x0 - 1e-9 };
+        if !fits {
+            break;
+        }
+        let cx = if from_left { edge + tw / 2.0 } else { edge - tw / 2.0 };
+        let rows = (((y1 - y0) + GAP) / (th + GAP)).floor() as i64;
+        if rows >= 1 {
+            let total = rows as f64 * th + (rows - 1) as f64 * GAP;
+            let start = y0 + ((y1 - y0) - total) / 2.0;
+            for j in 0..rows {
+                let p = pc(code, cx, start + th / 2.0 + j as f64 * (th + GAP), tw, th, 0);
+                if room_for(v, &out, &p, 0.4) {
+                    out.push(p);
+                }
+            }
+        }
+        edge = if from_left { edge + tw + GAP } else { edge - tw - GAP };
+    }
+    out
+}
+
+/// Couverts souhaités : garde les tables les plus proches de `centre` jusqu'à `covers` places (0 : toutes).
+fn keep_covers(mut tables: Vec<Piece>, covers: i64, centre: (f64, f64)) -> Vec<Piece> {
+    if covers <= 0 {
+        return tables;
+    }
+    let dist = |p: &Piece| (p.cx - centre.0).hypot(p.cy - centre.1);
+    tables.sort_by(|a, b| dist(a).partial_cmp(&dist(b)).unwrap_or(std::cmp::Ordering::Equal));
+    let mut seats = 0;
+    let mut kept = Vec::new();
+    for t in tables {
+        if seats >= covers {
+            break;
+        }
+        seats += table_seats(t.code);
+        kept.push(t);
+    }
+    kept
+}
+
+/// Profondeur ajoutée devant la salle par la terrasse (mur de façade compris) ; 0 : aucune terrasse.
+fn terrace_depth(opts: &FoodOpts, upstairs: bool) -> f64 {
+    if !upstairs && opts.terrace >= 1.5 {
+        WALL + opts.terrace.min(20.0)
+    } else {
+        0.0
+    }
+}
+
 /// Disposition proposée pour une salle lw × ld (entrée au milieu du mur du bas). Avec plusieurs
 /// activités, la salle est partagée en rayons côte à côte (60/40 ou 50/25/25), chacun avec ses meubles.
-fn layout_pieces(lw: f64, ld: f64, storage_room: bool, acts: &[Activity], upstairs: bool) -> Vec<Piece> {
-    const T: f64 = 0.15; // épaisseur des murs, posés autour de la salle
-    let reserve = storage_room && lw >= 6.0 && ld >= 6.0;
+/// Un métier de bouche en activité principale (restaurant, boulangerie-pâtisserie, bar) a sa propre
+/// disposition (`food_room`) ; une terrasse peut s'ajouter devant l'entrée (au-delà de ld).
+fn layout_pieces(lw: f64, ld: f64, storage_room: bool, acts: &[Activity], upstairs: bool, opts: &FoodOpts) -> Vec<Piece> {
+    const T: f64 = WALL;
+    let food = acts.first().and_then(|a| food_kind(&a.id));
+    let format = food.map(|k| food_format(k, &opts.format));
     let (sw, sd) = ((lw * 0.3).clamp(2.5, 6.0), (ld * 0.25).clamp(2.0, 5.0));
-    let room = Room { lw, ld, reserve, sw, sd, dx: lw / 2.0, door: 1.6, upstairs, multi: acts.len() > 1 };
     let mut bands = Vec::new();
     let mut x = 0.0;
     for (i, share) in shares(acts.len()).iter().enumerate().take(acts.len().max(1)) {
@@ -1331,17 +1670,27 @@ fn layout_pieces(lw: f64, ld: f64, storage_room: bool, acts: &[Activity], upstai
         bands.push((x, x1));
         x = x1;
     }
+    let mut reserve = storage_room && lw >= 6.0 && ld >= 6.0;
+    // Métier de bouche principal : sa réserve est au bout de la cuisine ; celle du fond à droite reste
+    // pour les autres rayons si elle ne touche pas la cuisine.
+    if food.is_some() && (acts.len() == 1 || lw - sw < bands[0].1 + 0.5) {
+        reserve = false;
+    }
+    let room = Room { lw, ld, reserve, sw, sd, dx: lw / 2.0, door: 1.6, upstairs, multi: acts.len() > 1 };
     let mut v: Vec<Piece> = Vec::new();
 
     // Sol : un rayon par activité (nommé, en couleur), sinon la salle de vente ; réserve au fond à droite.
     if room.multi {
         for (i, (a, (x0, x1))) in acts.iter().zip(&bands).enumerate() {
+            if i == 0 && food.is_some() {
+                continue;
+            }
             let mut z = pc("zone_vente", (x0 + x1) / 2.0, ld / 2.0, x1 - x0, ld, 0);
             z.name = Some(a.label.clone());
             z.color = Some(DEPT_COLORS[i % DEPT_COLORS.len()]);
             v.push(z);
         }
-    } else {
+    } else if food.is_none() {
         v.push(pc("zone_vente", lw / 2.0, ld / 2.0, lw, ld, 0));
     }
     if reserve {
@@ -1361,7 +1710,9 @@ fn layout_pieces(lw: f64, ld: f64, storage_room: bool, acts: &[Activity], upstai
         v.push(pc("mur", -T + left_len / 2.0, ld + T / 2.0, left_len, T, 0));
         let right_len = lw + T - (dx + door / 2.0);
         v.push(pc("mur", dx + door / 2.0 + right_len / 2.0, ld + T / 2.0, right_len, T, 0));
-        v.push(pc("porte", dx, ld + T / 2.0, door, 0.2, 0));
+        let mut entry = pc("porte", dx, ld + T / 2.0, door, 0.2, 0);
+        entry.main_entry = true;
+        v.push(entry);
     }
     if reserve {
         // Cloison de la réserve avec sa porte, rack contre le mur du fond.
@@ -1379,27 +1730,59 @@ fn layout_pieces(lw: f64, ld: f64, storage_room: bool, acts: &[Activity], upstai
         }
     }
 
-    // Caisse à droite de l'entrée (une seule pour toute la boutique).
-    if !upstairs {
+    // Caisse à droite de l'entrée (une seule pour toute la boutique) ; métiers de bouche : au comptoir,
+    // sauf au restaurant à table.
+    if !upstairs && matches!(format, None | Some("table")) {
         let cash_x = (dx + door / 2.0 + 1.6).min(lw - 0.9);
         v.push(pc("caisse", cash_x, ld - 1.4, 1.2, 0.7, 0));
     }
 
+    let mut tables: Vec<Piece> = Vec::new();
     for (i, a) in acts.iter().enumerate() {
-        department(&mut v, &a.palette, bands[i], i == 0, i + 1 == acts.len(), &room);
+        if let (0, Some(kind), Some(fmt)) = (i, food, format) {
+            tables.extend(food_room(&mut v, a, kind, fmt, opts, bands[0], storage_room, &room));
+        } else {
+            department(&mut v, &a.palette, food_kind(&a.id), bands[i], i == 0, i + 1 == acts.len(), &room);
+        }
     }
 
-    // Aucun meuble ne déborde de la salle ni n'en chevauche un autre.
+    // Terrasse devant l'entrée, sur le même niveau : tables rondes et parasols, allée de la porte libre.
+    let ext = terrace_depth(opts, upstairs);
+    if ext > 0.0 {
+        let tz = ext - T;
+        v.push(pc("zone_exterieur", lw / 2.0, ld + T + tz / 2.0, lw, tz, 0));
+        let main = if tz >= 2.5 { "table_ronde_4" } else { "table_ronde_2" };
+        let (y0, y1) = (ld + T + 0.3, ld + T + tz - 0.2);
+        let left = table_grid(&v, (0.2, y0, dx - door / 2.0 - 0.3, y1), true, None, main);
+        let right = table_grid(&v, (dx + door / 2.0 + 0.3, y0, lw - 0.2, y1), false, None, main);
+        tables.extend(left);
+        tables.extend(right);
+    }
+    for t in keep_covers(tables, opts.covers, (dx, ld * 0.6)) {
+        let parasol = (t.cy > ld && t.code == "table_ronde_4").then(|| {
+            let s = (t.w + 0.4).min(2.5);
+            pc("parasol", t.cx, t.cy, s, s, 0)
+        });
+        v.push(t);
+        if let Some(p) = parasol {
+            v.push(p);
+        }
+    }
+
+    // Aucun meuble ne déborde de la salle (ou de la terrasse) ni n'en chevauche un autre ;
+    // chaises, tabourets et parasols se posent librement.
+    let depth = ld + ext;
     let mut kept: Vec<Piece> = Vec::new();
     for p in v {
         if !is_structure(p.code) {
             let a = footprint(p.cx, p.cy, p.w, p.h, p.rot);
-            let inside = a.0 >= -1e-6 && a.1 >= -1e-6 && a.0 + a.2 <= lw + 1e-6 && a.1 + a.3 <= ld + 1e-6;
+            let inside = a.0 >= -1e-6 && a.1 >= -1e-6 && a.0 + a.2 <= lw + 1e-6 && a.1 + a.3 <= depth + 1e-6;
             let shrink = |r: (f64, f64, f64, f64)| (r.0 + 0.01, r.1 + 0.01, r.2 - 0.02, r.3 - 0.02);
-            let clash = kept
-                .iter()
-                .filter(|k| !k.code.starts_with("zone_"))
-                .any(|k| overlaps(shrink(a), shrink(footprint(k.cx, k.cy, k.w, k.h, k.rot))));
+            let clash = !is_loose(p.code)
+                && kept
+                    .iter()
+                    .filter(|k| !k.code.starts_with("zone_") && !is_loose(k.code))
+                    .any(|k| overlaps(shrink(a), shrink(footprint(k.cx, k.cy, k.w, k.h, k.rot))));
             if !inside || clash {
                 continue;
             }
@@ -1409,10 +1792,226 @@ fn layout_pieces(lw: f64, ld: f64, storage_room: bool, acts: &[Activity], upstai
     kept
 }
 
+/// Salle d'un métier de bouche dans la bande [bx0, bx1] (activité principale) : cuisine ou laboratoire au fond
+/// derrière une cloison (cuisine ouverte en fast-food), comptoir, salle des clients avec une allée de 1,20 m de
+/// l'entrée vers le fond. Retourne les tables : l'appelant les pose après le choix du nombre de couverts.
+#[allow(clippy::too_many_arguments)]
+fn food_room(v: &mut Vec<Piece>, a: &Activity, kind: &str, format: &str, opts: &FoodOpts, (bx0, bx1): (f64, f64), storage_room: bool, r: &Room) -> Vec<Piece> {
+    const T: f64 = WALL;
+    let (ld, dx) = (r.ld, r.dx);
+    let wall_right = bx1 >= r.lw - 1e-9;
+    let left_wall = bx0 <= 1e-9;
+    // Bord intérieur droit : le mur entre la cuisine et le rayon voisin quand la salle est partagée.
+    let inner1 = if wall_right { bx1 } else { bx1 - T };
+    let bw = inner1 - bx0;
+    let kd = if opts.kitchen && !r.upstairs && kind != "bar" && ld >= 6.0 && bw >= 3.0 {
+        let k = (ld * if kind == "bakery" { 0.35 } else { 0.3 }).clamp(2.5, 5.0);
+        // Boulangerie : la boutique garde au moins 4 m (étagères à pain, vitrines, clients).
+        let k = if kind == "bakery" { k.min(ld - 4.0 - T) } else { k };
+        if k >= 2.5 { k } else { 0.0 }
+    } else {
+        0.0
+    };
+    // Sol : salle des clients (au nom de l'activité si la salle est partagée), cuisine ou laboratoire au fond.
+    let mut salle = pc("zone_salle", (bx0 + bx1) / 2.0, (kd + ld) / 2.0, bx1 - bx0, ld - kd, 0);
+    if r.multi {
+        salle.name = Some(a.label.clone());
+        salle.color = Some(DEPT_COLORS[0]);
+    }
+    v.push(salle);
+    let open = format == "fastfood";
+    let reserve_w = if kd > 0.0 && storage_room && bw >= 8.0 { (bw * 0.25).clamp(2.5, 4.0) } else { 0.0 };
+    let kx1 = inner1 - reserve_w;
+    // Porte de service : dans l'axe de l'entrée (restaurant), derrière le comptoir à gauche (boulangerie).
+    let door_x = if kind == "bakery" { bx0 + 1.2 } else { dx.clamp(bx0 + 0.8, (kx1 - 0.8).max(bx0 + 0.8)) };
+    if kd > 0.0 {
+        v.push(pc(if kind == "bakery" { "zone_labo" } else { "zone_cuisine" }, (bx0 + kx1) / 2.0, kd / 2.0, kx1 - bx0, kd, 0));
+        let y = kd + T / 2.0;
+        if open {
+            // Cuisine ouverte : seule la réserve est fermée.
+            if reserve_w > 0.0 {
+                wall_x(v, kx1, inner1, y);
+            }
+        } else {
+            wall_x(v, bx0, door_x - 0.5, y);
+            wall_x(v, door_x + 0.5, inner1, y);
+            v.push(pc("porte", door_x, y, 1.0, 0.2, 0));
+        }
+        if !wall_right {
+            wall_y(v, bx1 - T / 2.0, 0.0, kd + T);
+        }
+        if reserve_w > 0.0 {
+            // Réserve au bout de la cuisine, porte côté cuisine, rack contre le mur du fond.
+            v.push(pc("zone_reserve", kx1 + reserve_w / 2.0, kd / 2.0, reserve_w, kd, 0));
+            wall_y(v, kx1 + T / 2.0, 0.0, kd - 1.05);
+            v.push(pc("porte", kx1 + T / 2.0, kd - 0.6, 0.9, 0.2, 90));
+            wall_y(v, kx1 + T / 2.0, kd - 0.15, kd);
+            let rl = (reserve_w - 0.45).min(2.5);
+            let mut p = pc("rack", kx1 + T + 0.15 + rl / 2.0, 0.55, rl, 1.0, 0);
+            p.sections = Some(((rl * 1.2).round() as i64).max(1));
+            v.push(p);
+        }
+        // Équipement contre le mur du fond ; chambre froide au bout d'une grande cuisine.
+        let mut x1 = kx1 - 0.1;
+        if kind == "restaurant" && (kx1 - bx0) * kd > 12.0 && kd >= 3.8 && kx1 - bx0 >= 7.0 {
+            v.push(pc("chambre_froide", x1 - 1.5, 0.05 + 1.25, 3.0, 2.5, 0));
+            x1 -= 3.1;
+        }
+        let row: &[&'static str] = if kind == "bakery" {
+            if kd >= 3.0 && kx1 - bx0 >= 6.0 {
+                &["four_pain", "four", "plan_travail", "echelle_patissiere", "echelle_patissiere", "refrigerateur", "plan_travail"]
+            } else {
+                &["four", "plan_travail", "echelle_patissiere", "refrigerateur", "plan_travail"]
+            }
+        } else {
+            &["cuisiniere", "plan_travail", "four", "plonge", "refrigerateur", "refrigerateur", "plan_travail", "congelateur_armoire"]
+        };
+        back_row(v, row, bx0 + 0.1, x1, 0.0);
+    }
+
+    let y_top = if kd > 0.0 { kd + T } else { 0.0 };
+    let (xl, xr) = (bx0 + 0.15, if wall_right { bx1 - 0.15 } else { inner1 - 0.3 });
+    // Allée principale de 1,20 m de l'entrée vers le fond : les tables sont de part et d'autre.
+    let halves = |y0: f64, y1: f64| [(xl, y0, dx - 0.6, y1), (dx + 0.6, y0, xr, y1)];
+    let mut tables: Vec<Piece> = Vec::new();
+    if r.upstairs {
+        // Salle à l'étage : des tables seulement (on y arrive par l'escalier).
+        let [left, right] = halves(0.4, ld - 0.3);
+        let (main, small) = match kind {
+            "bar" => ("table_ronde_4", None),
+            "bakery" => ("table_ronde_2", None),
+            _ => ("table_carree_4", Some("table_carree_2")),
+        };
+        tables.extend(table_grid(v, left, true, small.filter(|_| left_wall), main));
+        tables.extend(table_grid(v, right, false, small.filter(|_| wall_right), main));
+        return tables;
+    }
+    match format {
+        "table" => {
+            if opts.bar {
+                // Comptoir de bar à droite de l'allée, 1 m de passage derrière.
+                let len = (xr - (dx + 0.6) - 0.3).min(4.0);
+                let mut p = pc("comptoir_bar", xr - len / 2.0, y_top + 1.0 + 0.55, len, 1.1, 0);
+                if len >= 1.5 && room_for(v, &[], &p, 0.3) {
+                    p.seats = Some(((len / 0.6).floor() as i64).max(1));
+                    v.push(p);
+                }
+            }
+            let (y0, y1) = (y_top + 0.4, ld - 0.3);
+            let main = if (xr - xl) * (y1 - y0) >= 80.0 { "table_rect_6" } else { "table_carree_4" };
+            let [left, right] = halves(y0, y1);
+            tables.extend(table_grid(v, left, true, left_wall.then_some("table_carree_2"), main));
+            tables.extend(table_grid(v, right, false, wall_right.then_some("table_carree_2"), main));
+        }
+        "fastfood" => {
+            // Comptoir de commande en travers de la salle, caisse au bout ; cuisine ouverte derrière.
+            let y_c = if kd > 0.0 {
+                kd + T + 0.4
+            } else {
+                back_row(v, &["refrigerateur", "refrigerateur", "etagere_murale"], xl + 0.15, xr - 0.15, 0.0);
+                1.7
+            };
+            let span = xr - xl - 1.8;
+            let n = if span >= 1.25 { (((span - 1.25) / 2.05).floor() as i64).clamp(0, 3) } else { 0 };
+            let total = 1.25 + n as f64 * 2.05;
+            let mut x = (xl + xr) / 2.0 - total / 2.0;
+            v.push(pc("caisse", x + 0.6, y_c, 1.2, 0.7, 0));
+            x += 1.25;
+            for _ in 0..n {
+                v.push(pc("comptoir_commande", x + 1.0, y_c, 2.0, 0.7, 0));
+                x += 2.05;
+            }
+            // Mange-debout le long de la vitrine, à gauche de l'entrée.
+            let mut x = xl + 0.45;
+            while x + 0.35 <= dx - r.door / 2.0 - 0.4 {
+                let p = pc("mange_debout", x, ld - 0.55, 0.7, 0.7, 0);
+                if room_for(v, &[], &p, 0.3) {
+                    v.push(p);
+                }
+                x += 1.3;
+            }
+            let [left, right] = halves(y_c + 0.35 + 1.2, ld - 0.3);
+            tables.extend(table_grid(v, left, true, left_wall.then_some("table_carree_2"), "table_carree_4"));
+            tables.extend(table_grid(v, right, false, wall_right.then_some("table_carree_2"), "table_carree_4"));
+        }
+        "boutique" | "salon" => {
+            // Étagères à pain contre la cloison (côté boutique), 1 m de passage, puis les vitrines à gâteaux face
+            // aux clients avec la caisse au bout ; sans place pour les étagères, les vitrines seules.
+            let ys = y_top + 0.05;
+            let mut yv = ys + 0.5 + 1.0 + 0.45;
+            let shelves = yv + 0.45 <= ld - 1.5;
+            if shelves {
+                let mut x = if kd > 0.0 { door_x + 0.6 } else { xl + 0.1 };
+                while x + 2.0 <= xr - 0.1 {
+                    v.push(pc("etagere_murale", x + 1.0, ys + 0.25, 2.0, 0.5, 0));
+                    x += 2.05;
+                }
+            } else {
+                yv = ys + 1.0 + 0.45;
+            }
+            let n = (((xr - xl - 1.8 - 1.25) / 1.5).floor() as i64).clamp(1, 3);
+            let total = n as f64 * 1.5 + 1.25;
+            let x0 = (xl + xr) / 2.0 - total / 2.0;
+            for i in 0..n {
+                v.push(pc("vitrine_gateaux", x0 + 0.75 + i as f64 * 1.5, yv, 1.5, 0.9, 0));
+            }
+            v.push(pc("caisse", x0 + n as f64 * 1.5 + 0.05 + 0.6, yv, 1.2, 0.7, 0));
+            if format == "salon" {
+                // Salon de thé : 2 à 4 tables rondes de 2 le long de la vitrine, de part et d'autre de l'entrée.
+                let y = ld - 0.75;
+                let mut x = xl + 0.9;
+                while tables.len() < 4 && x + 0.8 <= dx - r.door / 2.0 - 0.3 {
+                    let p = pc("table_ronde_2", x, y, 0.8, 1.6, 90);
+                    if room_for(v, &tables, &p, 0.3) {
+                        tables.push(p);
+                    }
+                    x += 2.0;
+                }
+                let mut x = xr - 0.9;
+                while tables.len() < 4 && x - 0.8 >= dx + r.door / 2.0 + 0.3 {
+                    let p = pc("table_ronde_2", x, y, 0.8, 1.6, 90);
+                    if room_for(v, &tables, &p, 0.3) {
+                        tables.push(p);
+                    }
+                    x -= 2.0;
+                }
+            }
+        }
+        _ => {
+            // Bar et maquis : frigos et congélateur coffre au fond, comptoir de bar (tabourets) devant,
+            // caisse au bout du comptoir, tables rondes de 4.
+            back_row(v, &["refrigerateur", "refrigerateur", "refrigerateur", "congelateur_coffre", "etagere_murale"], xl + 0.15, xr - 0.15, 0.0);
+            let yb = 0.05 + 0.7 + 1.0 + 0.55;
+            let len = (xr - xl - 0.3 - 1.25 - 0.9).min(9.0);
+            let mut x = xl + 0.15;
+            if len >= 1.2 {
+                let n = (len / 3.0).ceil().max(1.0);
+                let seg = len / n;
+                for _ in 0..(n as i64) {
+                    let mut p = pc("comptoir_bar", x + seg / 2.0, yb, seg, 1.1, 0);
+                    p.seats = Some(((seg / 0.6).floor() as i64).max(1));
+                    v.push(p);
+                    x += seg;
+                }
+                x += 0.05;
+            }
+            v.push(pc("caisse", x + 0.6, yb, 1.2, 0.7, 0));
+            let [left, right] = halves(yb + 0.55 + 1.0, ld - 0.3);
+            tables.extend(table_grid(v, left, true, None, "table_ronde_4"));
+            tables.extend(table_grid(v, right, false, None, "table_ronde_4"));
+        }
+    }
+    tables
+}
+
 /// Meubles d'une activité dans sa bande de salle [bx0, bx1] : froid au fond, étagères au mur,
 /// allées du meuble principal, comptoir ou vitrine réfrigérée face aux clients.
-fn department(v: &mut Vec<Piece>, palette: &[&'static str], (bx0, bx1): (f64, f64), first: bool, last: bool, r: &Room) {
+fn department(v: &mut Vec<Piece>, palette: &[&'static str], food: Option<&str>, (bx0, bx1): (f64, f64), first: bool, last: bool, r: &Room) {
     const AISLE: f64 = 1.3;
+    if let Some(kind) = food {
+        food_corner(v, kind, (bx0, bx1), first, last, r);
+        return;
+    }
     let has = |c: &str| palette.contains(&c);
     let first_two = &palette[..palette.len().min(2)];
     let (lw, ld) = (r.lw, r.ld);
@@ -1547,6 +2146,51 @@ fn department(v: &mut Vec<Piece>, palette: &[&'static str], (bx0, bx1): (f64, f6
     }
 }
 
+/// Coin restauration d'une activité secondaire (restaurant, boulangerie ou bar dans une boutique) :
+/// froid et étagère au fond, comptoir (ou vitrines à gâteaux) devant, quelques tables.
+fn food_corner(v: &mut Vec<Piece>, kind: &str, (bx0, bx1): (f64, f64), first: bool, last: bool, r: &Room) {
+    let ld = r.ld;
+    let xa = if first { bx0 + 0.3 } else { bx0 + 0.65 };
+    let xb = if last { bx1 - 0.3 } else { bx1 - 0.65 };
+    // La réserve (au fond à droite) est dans cette bande : le coin commence sous elle.
+    let under_reserve = r.reserve && xb > r.lw - r.sw;
+    let y0 = if under_reserve {
+        r.sd + WALL + 0.3
+    } else {
+        back_row(v, &["refrigerateur", "refrigerateur", "etagere_murale"], xa, xb, 0.0);
+        0.75
+    };
+    let (code, cw, cd) = match kind {
+        "bakery" => ("vitrine_gateaux", 1.5, 0.9),
+        "bar" => ("comptoir_bar", 3.0, 1.1),
+        _ => ("comptoir_commande", 2.0, 0.7),
+    };
+    let yc = y0 + 1.0 + cd / 2.0;
+    let span = xb - xa - 1.0;
+    if kind == "bar" {
+        // Comptoir de bar raccourci à la place disponible (tabourets : une place tous les 60 cm).
+        let len = span.min(cw);
+        if len >= 1.2 {
+            let mut p = pc(code, (xa + xb) / 2.0, yc, len, cd, 0);
+            p.seats = Some(((len / 0.6).floor() as i64).max(1));
+            v.push(p);
+        }
+    } else {
+        let n = ((span / cw).floor() as i64).clamp(0, 2);
+        let x0 = (xa + xb) / 2.0 - n as f64 * cw / 2.0;
+        for i in 0..n {
+            v.push(pc(code, x0 + cw / 2.0 + i as f64 * cw, yc, cw, cd, 0));
+        }
+    }
+    let (small, main) = match kind {
+        "bakery" => (None, "table_ronde_2"),
+        "bar" => (None, "table_ronde_4"),
+        _ => (Some("table_carree_2"), "table_carree_4"),
+    };
+    let tables = table_grid(v, (xa, yc + cd / 2.0 + 1.2, xb, ld - 2.4), first, if first { small } else { None }, main);
+    v.extend(tables);
+}
+
 /// Repère « entrée en bas » (salle lw × ld) → plan : centre et rotation selon le côté de l'entrée.
 fn to_plan(p: &Piece, entry: &str, lw: f64, ld: f64) -> (f64, f64, i64) {
     match entry {
@@ -1586,12 +2230,12 @@ fn layout_activities(conn: &Connection, input: &LayoutInput) -> AppResult<Vec<Ac
         if let Some(p) = profiles.iter().find(|p| p.id == id) {
             let label = if en { p.department_en } else { p.department }.to_string();
             if !acts.iter().any(|a| a.label == label && a.palette == p.fixtures) {
-                acts.push(Activity { label, palette: p.fixtures.clone() });
+                acts.push(Activity { id: id.clone(), label, palette: p.fixtures.clone() });
             }
         }
     }
     if acts.is_empty() {
-        acts.push(Activity { label: String::new(), palette: vec!["gondole", "etagere_murale", "refrigerateur", "comptoir"] });
+        acts.push(Activity { id: String::new(), label: String::new(), palette: vec!["gondole", "etagere_murale", "refrigerateur", "comptoir"] });
     }
     Ok(acts)
 }
@@ -1608,13 +2252,23 @@ struct Placed {
     name: Option<String>,
     color: Option<String>,
     height: Option<f64>,
+    seats: Option<i64>,
+    main_entry: bool,
+}
+
+/// Plan proposé : hauteur sous plafond, taille du niveau (marges et terrasse comprises) et meubles placés.
+struct Proposal {
+    ceiling: f64,
+    width: f64,
+    depth: f64,
+    placed: Vec<Placed>,
 }
 
 /// Marge d'un mètre autour de la salle, sur le niveau.
 const ROOM_MARGIN: f64 = 1.0;
 
-/// Calcule le plan proposé (sans rien enregistrer) : hauteur sous plafond et meubles placés.
-fn propose(conn: &Connection, input: &LayoutInput) -> AppResult<(f64, Vec<Placed>)> {
+/// Calcule le plan proposé (sans rien enregistrer) : hauteur sous plafond, taille du niveau et meubles placés.
+fn propose(conn: &Connection, input: &LayoutInput) -> AppResult<Proposal> {
     if !(3.0..=200.0).contains(&input.width) || !(3.0..=200.0).contains(&input.depth) {
         return invalid("Dimensions de la salle : de 3 à 200 mètres.");
     }
@@ -1626,9 +2280,27 @@ fn propose(conn: &Connection, input: &LayoutInput) -> AppResult<(f64, Vec<Placed
     if !["bottom", "top", "left", "right"].contains(&entry) {
         return invalid("Côté de l'entrée inconnu.");
     }
+    let covers = input.covers.unwrap_or(0);
+    if !(0..=1000).contains(&covers) {
+        return invalid("Couverts : de 0 à 1 000.");
+    }
     let acts = layout_activities(conn, input)?;
+    let format = db::clean(&input.format).unwrap_or_default();
+    let terrace = match input.terrace {
+        Some(t) => t,
+        // Maquis : une terrasse de 4 m par défaut.
+        None if format == "maquis" && acts.first().map(|a| a.id.as_str()) == Some("bar") => 4.0,
+        None => 0.0,
+    };
+    if !(0.0..=20.0).contains(&terrace) {
+        return invalid("Terrasse : de 0 à 20 mètres.");
+    }
+    let opts = FoodOpts { format, covers, terrace, kitchen: input.kitchen.unwrap_or(true), bar: input.bar.unwrap_or(false) };
     let (lw, ld) = if matches!(entry, "left" | "right") { (input.depth, input.width) } else { (input.width, input.depth) };
-    let pieces = layout_pieces(lw, ld, input.storage_room, &acts, input.upstairs);
+    let pieces = layout_pieces(lw, ld, input.storage_room, &acts, input.upstairs, &opts);
+    // La terrasse agrandit le niveau du côté de l'entrée.
+    let ext = terrace_depth(&opts, input.upstairs);
+    let big = ld + ext;
     let mut types: HashMap<&'static str, Option<FixtureType>> = HashMap::new();
     let mut placed = Vec::new();
     for p in pieces {
@@ -1637,7 +2309,7 @@ fn propose(conn: &Connection, input: &LayoutInput) -> AppResult<(f64, Vec<Placed
             types.insert(p.code, id.map(|id| get_type(conn, id)).transpose()?);
         }
         let Some(t) = types.get(p.code).cloned().flatten() else { continue };
-        let (cx, cy, rot) = to_plan(&p, entry, lw, ld);
+        let (cx, cy, rot) = to_plan(&p, entry, lw, big);
         // Murs à hauteur du plafond ; un meuble plus haut que le plafond est abaissé.
         let wanted = if p.code == "mur" { ceiling } else if t.category != "zone" && t.height > ceiling - 0.1 { r2(ceiling - 0.1) } else { t.height };
         placed.push(Placed {
@@ -1650,10 +2322,13 @@ fn propose(conn: &Connection, input: &LayoutInput) -> AppResult<(f64, Vec<Placed
             name: p.name,
             color: p.color.map(String::from),
             height: if (wanted - t.height).abs() > 1e-9 { Some(wanted) } else { None },
+            seats: p.seats,
+            main_entry: p.main_entry,
             t,
         });
     }
-    Ok((ceiling, placed))
+    let (w, d) = if matches!(entry, "left" | "right") { (input.width + ext, input.depth) } else { (input.width, input.depth + ext) };
+    Ok(Proposal { ceiling, width: w + 2.0 * ROOM_MARGIN, depth: d + 2.0 * ROOM_MARGIN, placed })
 }
 
 #[derive(Debug, Serialize)]
@@ -1664,13 +2339,13 @@ pub struct LayoutPreview {
 
 /// Aperçu du plan proposé (rien n'est enregistré) : affiché en 3D et vu de dessus avant « Garder ce plan ».
 pub fn preview_layout(conn: &Connection, input: LayoutInput) -> AppResult<LayoutPreview> {
-    let (ceiling, placed) = propose(conn, &input)?;
+    let Proposal { ceiling, width, depth, placed } = propose(conn, &input)?;
     let floor = Floor {
         id: 0,
         name: db::clean(&input.name).unwrap_or_else(|| "Boutique".into()),
         sort: 0,
-        width: input.width + 2.0 * ROOM_MARGIN,
-        depth: input.depth + 2.0 * ROOM_MARGIN,
+        width,
+        depth,
         wall_height: ceiling,
         floor_style: "tiles".into(),
         backdrop_id: None,
@@ -1711,6 +2386,9 @@ pub fn preview_layout(conn: &Connection, input: LayoutInput) -> AppResult<Layout
                 model: if t.model.is_empty() { t.code.clone() } else { t.model.clone() },
                 height: p.height.unwrap_or(t.height),
                 custom_height: p.height,
+                seats: p.seats.unwrap_or(t.seats),
+                custom_seats: p.seats,
+                main_entry: p.main_entry,
             }
         })
         .collect();
@@ -1720,8 +2398,7 @@ pub fn preview_layout(conn: &Connection, input: LayoutInput) -> AppResult<Layout
 /// Dessine une boutique complète en une fois : murs, entrée, caisse, froid, étagères, allées et réserve,
 /// selon les dimensions de la salle et les activités. Retourne le niveau créé ou remplacé.
 pub fn generate_layout(conn: &mut Connection, user: &SessionUser, input: LayoutInput) -> AppResult<i64> {
-    let (ceiling, placed) = propose(conn, &input)?;
-    let (fw, fd) = (input.width + 2.0 * ROOM_MARGIN, input.depth + 2.0 * ROOM_MARGIN);
+    let Proposal { ceiling, width: fw, depth: fd, placed } = propose(conn, &input)?;
     let tx = conn.transaction()?;
     // Niveau redessiné : copie automatique du plan avant.
     if input.floor_id.is_some() {
@@ -1775,6 +2452,8 @@ pub fn generate_layout(conn: &mut Connection, user: &SessionUser, input: LayoutI
                 rotation: Some(p.rot),
                 sections: p.sections,
                 height: p.height,
+                seats: p.seats,
+                main_entry: p.main_entry.then_some(true),
                 ..Default::default()
             },
         )?;
@@ -2105,19 +2784,24 @@ mod layout_tests {
 
     fn activity(id: &str) -> Activity {
         let p = templates::profiles().into_iter().find(|p| p.id == id).unwrap();
-        Activity { label: p.department.into(), palette: p.fixtures }
+        Activity { id: id.to_string(), label: p.department.into(), palette: p.fixtures }
     }
 
-    /// Vérifie une proposition : rien ne déborde ni ne se chevauche ; porte (ou escalier) et caisse ;
-    /// si `each` : chaque activité a au moins un de ses meubles dans son rayon.
     fn check(ids: &[&str], lw: f64, ld: f64, storage: bool, upstairs: bool, each: bool) {
+        check_with(ids, lw, ld, storage, upstairs, each, &FoodOpts::default());
+    }
+
+    /// Vérifie une proposition : rien ne déborde ni ne se chevauche (chaises, tabourets et parasols mis à part) ;
+    /// porte (ou escalier) et caisse ; si `each` : chaque activité a au moins un de ses meubles dans son rayon.
+    fn check_with(ids: &[&str], lw: f64, ld: f64, storage: bool, upstairs: bool, each: bool, opts: &FoodOpts) -> Vec<Piece> {
         let acts: Vec<Activity> = ids.iter().map(|id| activity(id)).collect();
-        let v = layout_pieces(lw, ld, storage, &acts, upstairs);
-        let what = format!("{ids:?} {lw}×{ld} réserve={storage} étage={upstairs}");
-        let items: Vec<&Piece> = v.iter().filter(|p| !is_structure(p.code)).collect();
+        let v = layout_pieces(lw, ld, storage, &acts, upstairs, opts);
+        let what = format!("{ids:?} {lw}×{ld} réserve={storage} étage={upstairs} format={} terrasse={} cuisine={}", opts.format, opts.terrace, opts.kitchen);
+        let depth = ld + terrace_depth(opts, upstairs);
+        let items: Vec<&Piece> = v.iter().filter(|p| !is_structure(p.code) && !is_loose(p.code)).collect();
         for (i, a) in items.iter().enumerate() {
             let ra = footprint(a.cx, a.cy, a.w, a.h, a.rot);
-            assert!(ra.0 >= -1e-6 && ra.1 >= -1e-6 && ra.0 + ra.2 <= lw + 1e-6 && ra.1 + ra.3 <= ld + 1e-6, "{what} : {} déborde", a.code);
+            assert!(ra.0 >= -1e-6 && ra.1 >= -1e-6 && ra.0 + ra.2 <= lw + 1e-6 && ra.1 + ra.3 <= depth + 1e-6, "{what} : {} déborde", a.code);
             for b in &items[i + 1..] {
                 let rb = footprint(b.cx, b.cy, b.w, b.h, b.rot);
                 let clash = ra.0 + 0.02 < rb.0 + rb.2 && rb.0 + 0.02 < ra.0 + ra.2 && ra.1 + 0.02 < rb.1 + rb.3 && rb.1 + 0.02 < ra.1 + ra.3;
@@ -2140,10 +2824,11 @@ mod layout_tests {
                 x = x1;
             }
             if acts.len() > 1 {
-                let zones = v.iter().filter(|p| p.code == "zone_vente" && p.name.is_some()).count();
+                let zones = v.iter().filter(|p| (p.code == "zone_vente" || p.code == "zone_salle") && p.name.is_some()).count();
                 assert_eq!(zones, acts.len(), "{what} : un rayon nommé par activité");
             }
         }
+        v
     }
 
     #[test]
@@ -2174,8 +2859,55 @@ mod layout_tests {
     }
 
     #[test]
+    fn food_formats_draw_tables_kitchen_and_terrace() {
+        let seats = |v: &[Piece]| v.iter().map(|p| p.seats.unwrap_or_else(|| table_seats(p.code))).sum::<i64>();
+        let n = |v: &[Piece], code: &str| v.iter().filter(|p| p.code == code).count();
+        let formats = [("restaurant", "table"), ("restaurant", "fastfood"), ("bakery", "boutique"), ("bakery", "salon"), ("bar", "bar"), ("bar", "maquis")];
+        for (w, d) in [(5.0, 4.0), (8.0, 6.0), (12.0, 9.0), (20.0, 14.0)] {
+            for kitchen in [true, false] {
+                for terrace in [0.0, 3.0] {
+                    for (id, format) in formats {
+                        let opts = FoodOpts { format: format.into(), covers: 0, terrace, kitchen, bar: format == "table" };
+                        let v = check_with(&[id], w, d, true, false, true, &opts);
+                        let what = format!("{id} {format} {w}×{d} cuisine={kitchen} terrasse={terrace}");
+                        if id == "bakery" {
+                            assert!(n(&v, "vitrine_gateaux") >= 1, "{what} : vitrine à gâteaux");
+                        } else {
+                            assert!(seats(&v) > 0, "{what} : des places assises");
+                        }
+                        let k = (d * 0.35_f64).clamp(2.5, 5.0).min(d - 4.0 - WALL);
+                        let expected = kitchen && id != "bar" && d >= 6.0 && (id != "bakery" || k >= 2.5);
+                        assert_eq!(n(&v, "zone_cuisine") + n(&v, "zone_labo") > 0, expected, "{what} : cuisine");
+                        assert_eq!(n(&v, "zone_exterieur") > 0, terrace > 0.0, "{what} : terrasse");
+                        assert_eq!(v.iter().filter(|p| p.main_entry).count(), 1, "{what} : entrée principale");
+                        if format == "table" {
+                            // Allée principale de l'entrée vers la cuisine libre.
+                            let kd = v.iter().find(|p| p.code == "zone_cuisine").map(|z| z.h + WALL).unwrap_or(0.0);
+                            let dx = w / 2.0;
+                            let aisle = (dx - 0.55, kd + 0.05, 1.1, d - kd - 0.1);
+                            let blocked = v
+                                .iter()
+                                .filter(|p| !is_structure(p.code) && !is_loose(p.code))
+                                .find(|p| overlaps(aisle, footprint(p.cx, p.cy, p.w, p.h, p.rot)));
+                            assert!(blocked.is_none(), "{what} : allée bouchée par {:?}", blocked.map(|p| p.code));
+                        }
+                    }
+                }
+            }
+        }
+        // Couverts souhaités : moins de tables, mais assez de places.
+        let acts = [activity("restaurant")];
+        let all = layout_pieces(20.0, 14.0, true, &acts, false, &FoodOpts { format: "table".into(), ..FoodOpts::default() });
+        let few = layout_pieces(20.0, 14.0, true, &acts, false, &FoodOpts { format: "table".into(), covers: 12, ..FoodOpts::default() });
+        assert!(seats(&few) >= 12 && seats(&few) < seats(&all), "couverts : {} sur {}", seats(&few), seats(&all));
+        // Salle à l'étage : des tables, ni caisse ni cuisine.
+        let up = check_with(&["restaurant"], 10.0, 8.0, true, true, true, &FoodOpts::default());
+        assert!(seats(&up) > 0 && n(&up, "zone_cuisine") == 0);
+    }
+
+    #[test]
     fn single_activity_keeps_the_0_13_layout() {
-        let v = layout_pieces(14.0, 10.0, true, &[activity("supermarket")], false);
+        let v = layout_pieces(14.0, 10.0, true, &[activity("supermarket")], false, &FoodOpts::default());
         let n = |code: &str| v.iter().filter(|p| p.code == code).count();
         assert!(n("gondole") >= 4 && n("refrigerateur") >= 2 && n("caisse") == 1 && n("zone_vente") == 1);
         assert!(v.iter().all(|p| p.name.is_none()), "une seule activité : pas de rayon nommé");

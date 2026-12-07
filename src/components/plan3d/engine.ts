@@ -6,8 +6,9 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { CellFill, Fixture, Floor } from "../../types";
 import { mediaUrl } from "../../lib/media";
 import { buildFixture, cellItems, disposeObject, type Built, type FixtureSpec, type Item } from "./models";
-import { floorTexture, textTexture } from "./materials";
-import { approachPoints, entryPoint, findPath, footprint, frontDir, isFloorItem, placementProblem, snapPosition, type PlacementProblem, type Point } from "./geometry";
+import { floorTexture, surface, textTexture } from "./materials";
+import { approachPoints, entryPoint, findPath, footprint, frontDir, isObstacle, isTable, placementProblem, seatsOf, snapPosition, type PlacementProblem, type Point } from "./geometry";
+import { tl } from "../../lib/i18n";
 
 export type ViewMode = "orbit" | "walk";
 export type Quality = "simple" | "realistic";
@@ -27,6 +28,10 @@ export interface EngineCallbacks {
   onBlocked: (problem: PlacementProblem) => void;
   /** Qualité « Réaliste » trop lente sur cet appareil (mesurée pendant que la vue bouge). */
   onSlow?: () => void;
+  /** Même en « Simple », moins de 12 images par seconde : le plan vu de dessus sera plus agréable. */
+  onTooSlow?: () => void;
+  /** Mode « toucher le sol » (poser un meuble, « Je suis ici ») : point du plan touché. */
+  onTap?: (p: Point) => void;
 }
 
 /** Visite guidée (Localiser un produit) : où en est la marche jusqu'au produit. */
@@ -115,6 +120,14 @@ export class StoreEngine {
   private raycaster = new THREE.Raycaster();
   private textureLoader = new THREE.TextureLoader();
   private photoCache = new Map<number, THREE.Texture>();
+  /** Recherche d'un produit : début de l'animation (elle s'arrête après 10 s, à 30 images par seconde). */
+  private findStart = 0;
+  private timer = 0;
+  /** Toucher le sol appelle `onTap` au lieu de sélectionner (poser un meuble, « Je suis ici »). */
+  private tapping = false;
+  /** Départ du chemin choisi par l'utilisateur (« Je suis ici ») ; sinon l'entrée. */
+  private start: Point | null = null;
+  private hereMark: THREE.Mesh | null = null;
 
   constructor(
     private container: HTMLElement,
@@ -122,11 +135,13 @@ export class StoreEngine {
     options: EngineOptions,
   ) {
     this.opts = { ...options };
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    // « Simple » : sans anticrénelage, ni ombres, ni rendu photographique (la page recrée le moteur si la qualité change).
+    const fine = options.quality === "realistic";
+    this.renderer = new THREE.WebGLRenderer({ antialias: fine, powerPreference: fine ? "high-performance" : "default" });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMapping = fine ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = fine;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.applyQuality();
     const canvas = this.renderer.domElement;
@@ -265,8 +280,9 @@ export class StoreEngine {
     if (prev.quality !== this.opts.quality) {
       this.applyQuality();
       this.onResize();
+      this.buildFloor();
     }
-    if (prev.highWalls !== this.opts.highWalls) this.setFixtures(this.fixtures);
+    if (prev.highWalls !== this.opts.highWalls || prev.quality !== this.opts.quality) this.setFixtures(this.fixtures);
     else if (prev.products !== this.opts.products || prev.photos !== this.opts.photos) this.buildProducts();
     this.render();
   }
@@ -452,7 +468,7 @@ export class StoreEngine {
     for (let k = f.h / 2 + 0.2; k <= dist; k += 0.15) {
       const p = { x: c.x + fd.x * k, y: c.y + fd.y * k };
       for (const o of this.entries.values()) {
-        if (o === e || isFloorItem(o.fixture) || o.fixture.model === "porte") continue;
+        if (o === e || !isObstacle(o.fixture)) continue;
         const r = footprint(o.fixture);
         if (p.x > r.x && p.x < r.x + r.w && p.y > r.y && p.y < r.y + r.h) over = Math.max(over, o.built.top);
       }
@@ -489,8 +505,45 @@ export class StoreEngine {
     return p ? { x: p.x, y: p.y } : null;
   }
 
+  /** Centre de la vue (ajout d'un meuble depuis la palette) : point regardé, ou 1,5 m devant soi pendant la visite. */
+  viewCenter(): Point {
+    const W = this.floor?.width ?? 4;
+    const D = this.floor?.depth ?? 4;
+    const p =
+      this.mode === "walk"
+        ? { x: this.walk.x - Math.sin(this.walk.yaw) * 1.5, y: this.walk.z - Math.cos(this.walk.yaw) * 1.5 }
+        : { x: this.controls.target.x, y: this.controls.target.z };
+    return { x: Math.min(W, Math.max(0, p.x)), y: Math.min(D, Math.max(0, p.y)) };
+  }
+
+  /** Mode « toucher le sol » : le prochain appui sur le plan appelle `onTap` (pas de sélection). */
+  setTapping(on: boolean) {
+    this.tapping = on;
+    this.renderer.domElement.style.cursor = on ? "crosshair" : "";
+  }
+
+  /** Départ du chemin (« Je suis ici ») ; null : l'entrée. */
+  setStart(p: Point | null) {
+    this.start = p;
+    if (this.hereMark) {
+      this.scene.remove(this.hereMark);
+      this.hereMark.geometry.dispose();
+      (this.hereMark.material as THREE.Material).dispose();
+      this.hereMark = null;
+    }
+    if (p) {
+      this.hereMark = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 1.7, 20), new THREE.MeshBasicMaterial({ color: "#16a34a", transparent: true, opacity: 0.55 }));
+      this.hereMark.position.set(p.x, 0.85, p.y);
+      this.hereMark.raycast = () => undefined;
+      this.scene.add(this.hereMark);
+    }
+    this.updateFind();
+    this.render();
+  }
+
   dispose() {
     cancelAnimationFrame(this.frame);
+    window.clearTimeout(this.timer);
     this.resize.disconnect();
     this.controls.dispose();
     const canvas = this.renderer.domElement;
@@ -521,6 +574,8 @@ export class StoreEngine {
 
   private specOf(f: Fixture): FixtureSpec {
     return {
+      seats: f.seats,
+      light: this.opts.quality === "simple",
       model: f.model || f.type_code,
       w: f.w,
       d: f.h,
@@ -539,8 +594,11 @@ export class StoreEngine {
     const group = built.group;
     group.userData.fixtureId = f.id;
     let label: THREE.Sprite | null = null;
-    if (f.storage) {
-      const { texture, aspect } = textTexture(f.code, { background: "rgba(255,255,255,0.92)", color: "#0f172a", height: 64 });
+    // Meubles de rangement : leur code ; tables : leur numéro et leurs places.
+    const table = isTable(f);
+    if (f.storage || table) {
+      const text = table ? tl("{0} · {1} pl.", [f.code, seatsOf(f)]) : f.code;
+      const { texture, aspect } = textTexture(text, { background: table ? "rgba(255,247,237,0.95)" : "rgba(255,255,255,0.92)", color: "#0f172a", height: 64 });
       label = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true }));
       label.scale.set(0.24 * aspect, 0.24, 1);
       label.position.set(0, built.top + 0.28, 0);
@@ -576,13 +634,14 @@ export class StoreEngine {
     const tex = texture.clone();
     tex.needsUpdate = true;
     tex.repeat.set(W / motif, D / motif);
-    const floorMat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 });
+    const light = this.opts.quality === "simple";
+    const floorMat = surface({ map: tex, roughness: 0.85 }, light);
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(W, D), floorMat);
     plane.rotation.x = -Math.PI / 2;
     plane.position.set(W / 2, 0, D / 2);
     plane.receiveShadow = true;
     plane.userData.ground = true;
-    const outside = new THREE.Mesh(new THREE.PlaneGeometry(W * 4 + 40, D * 4 + 40), new THREE.MeshStandardMaterial({ color: "#c9d1da", roughness: 1 }));
+    const outside = new THREE.Mesh(new THREE.PlaneGeometry(W * 4 + 40, D * 4 + 40), surface({ color: "#c9d1da", roughness: 1 }, light));
     outside.rotation.x = -Math.PI / 2;
     outside.position.set(W / 2, -0.01, D / 2);
     outside.receiveShadow = true;
@@ -616,13 +675,15 @@ export class StoreEngine {
     const carton = new THREE.Color("#b98b5a");
     const pallet = new THREE.Color("#c9a46a");
     const q = new THREE.Quaternion();
+    // « Simple » : moins d'articles dessinés par case.
+    const light = this.opts.quality === "simple";
     for (const cell of this.fill) {
       const e = this.entries.get(cell.fixture_id);
       if (!e || cell.fixture_id === this.hiddenFixture) continue;
       const boxes = e.built.cells(cell.level, cell.section);
       const colour = cell.color ?? e.fixture.color;
       boxes.forEach((b, bi) => {
-        const items = cellItems(b, cell.products, cell.fixture_id * 977 + cell.level * 131 + cell.section * 17 + bi);
+        const items = cellItems(b, light ? Math.min(1, cell.products) : cell.products, cell.fixture_id * 977 + cell.level * 131 + cell.section * 17 + bi);
         for (const it of items) {
           base.set(colour);
           let c: THREE.Color;
@@ -650,7 +711,7 @@ export class StoreEngine {
         geos[shape].dispose();
         continue;
       }
-      const mesh = new THREE.InstancedMesh(geos[shape], new THREE.MeshStandardMaterial({ roughness: shape === "cyl" ? 0.3 : 0.65, metalness: 0.02 }), list.length);
+      const mesh = new THREE.InstancedMesh(geos[shape], surface({ roughness: shape === "cyl" ? 0.3 : 0.65, metalness: 0.02 }, light), list.length);
       list.forEach((it, i) => {
         mesh.setMatrixAt(i, it.m);
         mesh.setColorAt(i, it.c);
@@ -765,14 +826,15 @@ export class StoreEngine {
     arrow.raycast = () => undefined;
     e.group.add(arrow);
     this.findBits = { box, arrow, outline };
+    this.findStart = performance.now();
     if (this.showPath && this.floor) this.drawPath(e.fixture);
   }
 
   /** Chemin le plus court de l'entrée jusque devant un meuble (évite les autres meubles). */
   private bestPath(target: Fixture): Point[] | null {
     if (!this.floor) return null;
-    const obstacles = this.fixtures.filter((f) => f.id !== target.id && !isFloorItem(f) && f.model !== "porte").map((f) => footprint(f));
-    const from = entryPoint(this.fixtures, this.floor);
+    const obstacles = this.fixtures.filter((f) => f.id !== target.id && isObstacle(f)).map((f) => footprint(f));
+    const from = this.start ?? entryPoint(this.fixtures, this.floor);
     let best: Point[] | null = null;
     let bestLen = Infinity;
     for (const goal of approachPoints(target)) {
@@ -841,6 +903,8 @@ export class StoreEngine {
   // ───────────────────────────── Rendu ─────────────────────────────
 
   private render = () => {
+    window.clearTimeout(this.timer);
+    this.timer = 0;
     if (!this.frame) this.frame = requestAnimationFrame(this.tick);
   };
 
@@ -848,6 +912,8 @@ export class StoreEngine {
     this.frame = 0;
     this.measure(now);
     let more = false;
+    // Animation de la recherche seule : 30 images par seconde, arrêtée après 10 s (batterie).
+    let slowAnim = false;
     if (this.anims.length) {
       this.anims = this.anims.filter((a) => {
         const k = Math.min(1, (now - a.t0) / a.ms);
@@ -879,11 +945,11 @@ export class StoreEngine {
         more = true;
       }
     }
-    if (this.findBits) {
+    if (this.findBits && now - this.findStart < 10000) {
       const t = now / 1000;
       this.findBits.arrow.position.y = (this.entries.get(this.highlight!.fixtureId)?.built.top ?? 1) + 0.7 + Math.sin(t * 4) * 0.08;
       if (this.findBits.box) ((this.findBits.box.material as THREE.MeshBasicMaterial).opacity = 0.2 + 0.25 * (0.5 + 0.5 * Math.sin(t * 6)));
-      more = true;
+      slowAnim = true;
     }
     // Étiquettes masquées tout près de la caméra (elles cacheraient le meuble regardé).
     const wp = new THREE.Vector3();
@@ -896,15 +962,18 @@ export class StoreEngine {
     // Seules les images qui se suivent (vue en mouvement) disent si la 3D est fluide.
     this.perf.last = more ? now : 0;
     if (more) this.render();
+    else if (slowAnim) this.timer = window.setTimeout(this.render, 33);
   };
 
   /**
-   * Fluidité mesurée une fois, sur les premières images en mouvement : moins de 20 images
-   * par seconde en « Réaliste » (ombres, image fine), la page propose de passer en « Simple ».
+   * Fluidité mesurée une fois, sur les premières images en mouvement : moins de 20 images par seconde en
+   * « Réaliste » (ombres, image fine), la 3D passe en « Simple » ; moins de 12 en « Simple », la page propose
+   * le plan vu de dessus.
    */
   private measure(now: number) {
     const p = this.perf;
-    if (p.done || !p.last || this.opts.quality !== "realistic" || !this.cb.onSlow) return;
+    const realistic = this.opts.quality === "realistic";
+    if (p.done || !p.last || !(realistic ? this.cb.onSlow : this.cb.onTooSlow)) return;
     const dt = now - p.last;
     // Onglet caché ou appareil en veille : écart sans rapport avec la fluidité.
     if (dt > 1000) return;
@@ -912,7 +981,9 @@ export class StoreEngine {
     if (p.samples.length < 45) return;
     p.done = true;
     const sorted = [...p.samples].sort((a, b) => a - b);
-    if (sorted[Math.floor(sorted.length / 2)] > 50) this.cb.onSlow();
+    const median = sorted[Math.floor(sorted.length / 2)];
+    if (realistic && median > 50) this.cb.onSlow?.();
+    else if (!realistic && median > 83) this.cb.onTooSlow?.();
   }
 
   /** Image PNG de la vue actuelle (export du plan) ; vide si le navigateur la refuse (photos d'une autre origine). */
@@ -982,7 +1053,7 @@ export class StoreEngine {
     const blocked = (x: number, z: number) => {
       if (this.floor && (x < 0.2 || z < 0.2 || x > this.floor.width - 0.2 || z > this.floor.depth - 0.2)) return true;
       return this.fixtures.some((f) => {
-        if (isFloorItem(f) || f.model === "porte") return false;
+        if (!isObstacle(f)) return false;
         const r = footprint(f);
         return x > r.x - 0.25 && x < r.x + r.w + 0.25 && z > r.y - 0.25 && z < r.y + r.h + 0.25;
       });
@@ -1023,7 +1094,7 @@ export class StoreEngine {
     this.renderer.domElement.focus({ preventScroll: true });
     if (ev.button !== 0) return;
     this.down = { x: ev.clientX, y: ev.clientY, moved: false };
-    const hit = this.pick(ev.clientX, ev.clientY);
+    const hit = this.tapping ? null : this.pick(ev.clientX, ev.clientY);
     if (this.mode === "orbit" && this.editable && hit) {
       // Une pièce (grande surface au sol) ne se déplace qu'une fois sélectionnée : sinon, on tourne autour.
       const f = hit.fixture;
@@ -1121,15 +1192,21 @@ export class StoreEngine {
       return;
     }
     this.look = null;
-    // Simple clic (sans faire tourner la vue) : sélection.
+    // Simple clic (sans faire tourner la vue) : sélection, ou point touché en mode « toucher le sol ».
     if (this.down && !this.down.moved && ev.button === 0) {
-      const hit = this.pick(ev.clientX, ev.clientY);
-      this.cb.onSelect(hit ? hit.fixture.id : null);
+      if (this.tapping) {
+        const p = this.groundHit(ev.clientX, ev.clientY);
+        if (p && this.floor && p.x >= 0 && p.y >= 0 && p.x <= this.floor.width && p.y <= this.floor.depth) this.cb.onTap?.(p);
+      } else {
+        const hit = this.pick(ev.clientX, ev.clientY);
+        this.cb.onSelect(hit ? hit.fixture.id : null);
+      }
     }
     this.down = null;
   };
 
   private onDblClick = (ev: MouseEvent) => {
+    if (this.tapping) return;
     const hit = this.pick(ev.clientX, ev.clientY);
     if (hit && hit.fixture.storage) this.open(hit.fixture.id);
   };

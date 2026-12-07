@@ -1,15 +1,20 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Armchair,
   Box,
   Boxes,
   Copy,
+  CopyPlus,
   Download,
   FileImage,
   Footprints,
   History,
   Map as MapIcon,
   Repeat,
+  Search,
+  SquareDashedMousePointer,
   WandSparkles,
+  X,
   Eye,
   LayoutGrid,
   Pencil,
@@ -49,7 +54,7 @@ import {
 import { FixtureFront } from "../components/plan/FixtureFront";
 import { printHtml } from "../lib/receipt";
 import type { CellFill, Fixture, FixtureCategory, FixtureType, Floor, FloorStatus, FloorStyle, SalesMap, StorePlanData } from "../types";
-import { collision, footprint, placementProblem } from "../components/plan3d/geometry";
+import { collision, footprint, isTable, placementProblem, seatsOf, type Point } from "../components/plan3d/geometry";
 import { saveView, savedView, webglAvailable, type PlanView } from "../components/plan3d/support";
 import { tl, tm } from "../lib/i18n";
 
@@ -58,6 +63,8 @@ const GROUPS: { key: FixtureCategory; label: string }[] = [
   { key: "froid", label: tl("Froid") },
   { key: "presentation", label: tl("Présentation") },
   { key: "rangement", label: tl("Rangement et réserve") },
+  { key: "salle", label: tl("Salle (tables, chaises)") },
+  { key: "cuisine", label: tl("Cuisine et laboratoire") },
   { key: "zone", label: tl("Pièces") },
   { key: "batiment", label: tl("Bâtiment") },
 ];
@@ -66,6 +73,8 @@ const CATEGORY_LABELS: Record<FixtureCategory, string> = {
   froid: tl("Froid"),
   presentation: tl("Présentation"),
   rangement: tl("Rangement"),
+  salle: tl("Salle (tables, chaises)"),
+  cuisine: tl("Cuisine et laboratoire"),
   zone: tl("Pièce / zone"),
   batiment: tl("Bâtiment (mur, porte…)"),
 };
@@ -128,8 +137,22 @@ export default function LocationsPage() {
     saveView(VIEW_KEY, v);
   };
   const [fill, setFill] = useState<CellFill[]>([]);
-  const [unplaced, setUnplaced] = useState(0);
-  const centerRef = useRef<() => { x: number; y: number }>(() => ({ x: 2, y: 2 }));
+  const centerRef = useRef<() => Point>(() => ({ x: 2, y: 2 }));
+  // Meuble choisi au doigt dans la palette : posé là où l'on touche le plan.
+  const [placing, setPlacing] = useState<FixtureType | null>(null);
+  // Mode « Sélection » (au doigt) : cadre et appuis ajoutent des meubles à la sélection.
+  const [selectMode, setSelectMode] = useState(false);
+  // Téléphone : la palette s'ouvre en tiroir.
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  // Meubles copiés (Ctrl+C), collés sur le niveau affiché (Ctrl+V).
+  const clipboard = useRef<Fixture[]>([]);
+  // Fin de la modification : plus de pose en attente, ni de mode sélection, ni de tiroir ouvert.
+  useEffect(() => {
+    if (edit) return;
+    setPlacing(null);
+    setSelectMode(false);
+    setPaletteOpen(false);
+  }, [edit]);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const profiles = useBusinessProfiles();
 
@@ -138,7 +161,6 @@ export default function LocationsPage() {
       const p = await api.planGet();
       setPlan(p);
       setFloorId((id) => (id && p.floors.some((f) => f.id === id) ? id : p.floors[0]?.id ?? null));
-      setUnplaced((await api.listProducts({ without_location: true, limit: 2000 })).length);
     } catch (e) {
       toast.error(e);
     }
@@ -175,14 +197,15 @@ export default function LocationsPage() {
   const emptyFloor = fixtures.every((f) => f.category === "zone");
   const placed = storage.reduce((s, f) => s + f.product_count, 0);
   const slots = storage.reduce((s, f) => s + f.levels * f.sections, 0);
+  // Couverts du niveau : places des tables, banquettes et comptoirs de bar.
+  const covers = fixtures.reduce((s, f) => s + (f.category === "salle" || isTable(f) || f.model === "comptoir_bar" ? seatsOf(f) : 0), 0);
+  const tables = fixtures.filter(isTable).length;
 
   // Meubles proposés pour le type de commerce (en tête de la palette).
   const suggested = useMemo(() => {
     const codes = profiles?.profiles.find((p) => p.id === settings.business_type)?.fixtures ?? [];
     return codes.map((c) => plan?.types.find((t) => t.code === c)).filter(Boolean) as FixtureType[];
   }, [profiles, settings.business_type, plan]);
-
-  const replaceFixture = (f: Fixture) => setPlan((p) => p && { ...p, fixtures: p.fixtures.map((x) => (x.id === f.id ? f : x)) });
 
   const applyGeometry = async (items: Geometry[]) => {
     setPlan((p) => p && { ...p, fixtures: p.fixtures.map((f) => ({ ...f, ...(items.find((g) => g.id === f.id) ?? {}) })) });
@@ -220,17 +243,74 @@ export default function LocationsPage() {
     applyGeometry(step.after);
   };
 
-  /** Prendre un meuble dans la palette et le poser : au point de dépôt, sinon à une place libre. */
-  const addFixture = async (t: FixtureType, at?: { x: number; y: number }) => {
+  /**
+   * Prendre un meuble dans la palette et le poser : au point de dépôt (ou touché), sinon au centre de la vue ;
+   * le serveur le décale à la place libre la plus proche (le niveau ne s'agrandit pas : un message le propose).
+   */
+  const addFixture = async (t: FixtureType, at?: Point) => {
     if (!floor) return;
+    setPlacing(null);
+    setPaletteOpen(false);
     try {
-      const pos = at ? { x: round2(Math.max(0, at.x - t.width / 2)), y: round2(Math.max(0, at.y - t.depth / 2)) } : {};
+      const c = at ?? centerRef.current();
+      const pos = { x: round2(Math.max(0, c.x - t.width / 2)), y: round2(Math.max(0, c.y - t.depth / 2)) };
       const f = await api.planSaveFixture(null, { type_id: t.id, floor_id: floor.id, ...pos });
       setPlan((p) => p && { ...p, fixtures: [...p.fixtures, f], types: p.types.map((x) => (x.id === t.id ? { ...x, used: x.used + 1 } : x)) });
       select(f.id);
       if (f.storage) toast.success(tl("{0} posé sur le plan. Double-cliquez dessus pour y ranger des produits.", [tm(f.name)]));
-      // Le niveau a pu s'agrandir (plus de place libre).
-      if (!at) load();
+    } catch (e) {
+      toast.error(e);
+    }
+  };
+
+  /** Meuble choisi au doigt : le prochain appui sur le plan le pose (« Poser au centre » reste possible). */
+  const armFixture = (t: FixtureType) => {
+    setPlacing(t);
+    setPaletteOpen(false);
+  };
+
+  /** Colle les meubles copiés sur le niveau affiché, à la place libre la plus proche de leur position. */
+  const paste = async () => {
+    if (!floor || !clipboard.current.length) return;
+    const copies: Fixture[] = [];
+    try {
+      for (const f of clipboard.current) {
+        const same = f.floor_id === floor.id;
+        copies.push(
+          await api.planSaveFixture(null, {
+            type_id: f.type_id,
+            floor_id: floor.id,
+            x: round2(f.x + (same ? 0.5 : 0)),
+            y: round2(f.y + (same ? 0.5 : 0)),
+            w: f.w,
+            h: f.h,
+            rotation: f.rotation,
+            levels: f.levels,
+            sections: f.sections,
+            color: f.custom_color,
+            height: f.custom_height ?? 0,
+            seats: f.custom_seats ?? 0,
+          }),
+        );
+      }
+      toast.success(tl("{0} meuble(s) collé(s) sur « {1} ».", [copies.length, tm(floor.name)]));
+    } catch (e) {
+      toast.error(e);
+    }
+    setPlan((pl) => pl && { ...pl, fixtures: [...pl.fixtures, ...copies] });
+    if (copies.length === 1) select(copies[0].id);
+    else if (copies.length) setMulti(copies.map((c) => c.id));
+  };
+
+  /** Copie de tout le niveau (meubles compris, codes suivants), pour un étage semblable. */
+  const duplicateFloor = async () => {
+    if (!floor) return;
+    try {
+      const id = await api.planDuplicateFloor(floor.id);
+      toast.success(tl("Niveau dupliqué : renommez-le avec le bouton ⚙."));
+      setFloorId(id);
+      select(null);
+      load();
     } catch (e) {
       toast.error(e);
     }
@@ -250,6 +330,8 @@ export default function LocationsPage() {
         levels: f.levels,
         sections: f.sections,
         color: f.custom_color,
+        height: f.custom_height ?? 0,
+        seats: f.custom_seats ?? 0,
       });
       setPlan((p) => p && { ...p, fixtures: [...p.fixtures, copy] });
       select(copy.id);
@@ -291,6 +373,7 @@ export default function LocationsPage() {
             sections: f.sections,
             color: f.custom_color,
             height: f.custom_height ?? 0,
+            seats: f.custom_seats ?? 0,
           }),
         );
       }
@@ -343,12 +426,22 @@ export default function LocationsPage() {
     load();
   };
 
-  // Raccourcis du mode modification : Suppr, R, flèches, Ctrl+Z / Ctrl+Y, Ctrl+D.
+  // Raccourcis du mode modification : Suppr, R, flèches, Ctrl+Z / Ctrl+Y, Ctrl+D, Ctrl+C / Ctrl+V, Échap.
   useEffect(() => {
     if (!edit) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || front || modal) return;
+      if (e.key === "Escape" && placing) return void setPlacing(null);
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && (group.length || selected)) {
+        clipboard.current = group.length > 1 ? group : selected ? [selected] : [];
+        toast.info(tl("{0} meuble(s) copié(s) : Ctrl+V pour les coller, sur ce niveau ou un autre.", [clipboard.current.length]));
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "v" && clipboard.current.length) {
+        e.preventDefault();
+        return void paste();
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         return e.shiftKey ? doRedo() : doUndo();
@@ -396,16 +489,23 @@ export default function LocationsPage() {
     }
     if (!floor || !svgRef.current) return;
     const svg = svgRef.current.outerHTML;
+    const byCode = (a: Fixture, b: Fixture) => a.code.localeCompare(b.code, undefined, { numeric: true });
     const rows = fixtures
       .filter((f) => f.storage)
-      .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }))
+      .sort(byCode)
       .map((f) => `<tr><td><strong>${f.code}</strong></td><td>${tm(f.name)}</td><td>${tm(f.type_name)}</td><td>${f.levels} × ${f.sections}</td><td>${f.product_count}</td></tr>`)
+      .join("");
+    const tableRows = fixtures
+      .filter(isTable)
+      .sort(byCode)
+      .map((f) => `<tr><td><strong>${f.code}</strong></td><td>${tm(f.type_name)}</td><td>${seatsOf(f)}</td></tr>`)
       .join("");
     printHtml(`
       <div class="report-print plan-print">
         <h1>${settings.shop_name ?? ""} — ${tl("Plan : {0}", [tm(floor.name)])}</h1>
         <div class="plan-print-svg">${svg}</div>
-        <table><thead><tr><th>${tl("Code")}</th><th>${tl("Meuble")}</th><th>${tl("Type")}</th><th>${tl("Étages × cases")}</th><th>${tl("Produits")}</th></tr></thead><tbody>${rows}</tbody></table>
+        ${rows ? `<table><thead><tr><th>${tl("Code")}</th><th>${tl("Meuble")}</th><th>${tl("Type")}</th><th>${tl("Étages × cases")}</th><th>${tl("Produits")}</th></tr></thead><tbody>${rows}</tbody></table>` : ""}
+        ${tableRows ? `<h2>${tl("Tables : {0} couverts", [covers])}</h2><table><thead><tr><th>${tl("Table")}</th><th>${tl("Type")}</th><th>${tl("Places")}</th></tr></thead><tbody>${tableRows}</tbody></table>` : ""}
       </div>`);
   };
 
@@ -445,7 +545,8 @@ export default function LocationsPage() {
         <StatCard label={tl("Meubles de rangement")} value={storage.length} icon={<LayoutGrid size={18} />} tone="accent" />
         <StatCard label={tl("Cases")} value={slots} icon={<Boxes size={18} />} />
         <StatCard label={tl("Produits rangés")} value={placed} tone="success" />
-        <StatCard label={tl("Produits non rangés")} value={unplaced} tone={unplaced ? "warning" : "default"} />
+        <StatCard label={tl("Produits non rangés")} value={plan.unplaced} tone={plan.unplaced ? "warning" : "default"} />
+        {tables > 0 && <StatCard label={tl("Couverts du niveau")} value={covers} icon={<Armchair size={18} />} hint={tl("{0} table(s)", [tables])} />}
       </div>
 
       <div className="plan-floors">
@@ -485,6 +586,24 @@ export default function LocationsPage() {
             <button className="chip" title={tl("Enregistrer le plan ou revenir à une version d'avant")} onClick={() => setModal("versions")}>
               <History size={14} />  {tl("Versions")}
             </button>
+            <button className="chip" title={tl("Copie de ce niveau et de ses meubles (étage semblable, autre salle)")} onClick={duplicateFloor}>
+              <CopyPlus size={14} />  {tl("Dupliquer le niveau")}
+            </button>
+            <button className="chip palette-toggle" onClick={() => setPaletteOpen(true)}>
+              <Armchair size={14} />  {tl("Meubles")}
+            </button>
+            {view === "plan" && (
+              <button
+                className={`chip select-toggle${selectMode ? " active" : ""}`}
+                title={tl("Au doigt : glisser trace un cadre, toucher un meuble l'ajoute à la sélection")}
+                onClick={() => {
+                  setSelectMode(!selectMode);
+                  if (selectMode) setMulti([]);
+                }}
+              >
+                <SquareDashedMousePointer size={14} />  {tl("Sélection")}
+              </button>
+            )}
             <span className="plan-undo">
               <button className="icon-btn" title={tl("Annuler (Ctrl+Z)")} disabled={!undo.length} onClick={doUndo}><Undo2 size={16} /></button>
               <button className="icon-btn" title={tl("Rétablir (Ctrl+Y)")} disabled={!redo.length} onClick={doRedo}><Redo2 size={16} /></button>
@@ -498,6 +617,9 @@ export default function LocationsPage() {
           <Palette
             types={plan.types}
             suggested={suggested}
+            open={paletteOpen}
+            onClose={() => setPaletteOpen(false)}
+            onArm={armFixture}
             onAdd={(t) => addFixture(t)}
             onNewType={() => setModal("type-new")}
             onEditType={(t) => setModal(t)}
@@ -506,6 +628,13 @@ export default function LocationsPage() {
           />
         )}
         <div className="card plan-canvas-card">
+          {edit && placing && (
+            <div className="plan-placing" role="status">
+              <span>{view === "plan" ? tl("Touchez le plan à l'endroit où poser « {0} ».", [tm(placing.name)]) : tl("Touchez le sol à l'endroit où poser « {0} ».", [tm(placing.name)])}</span>
+              <button className="btn btn-sm btn-primary" onClick={() => addFixture(placing)}>{tl("Poser au centre")}</button>
+              <button className="btn btn-sm" onClick={() => setPlacing(null)}><X size={14} />  {tl("Annuler")}</button>
+            </div>
+          )}
           {emptyFloor && (
             <div className="plan-empty">
               <WandSparkles size={26} />
@@ -534,9 +663,13 @@ export default function LocationsPage() {
                   if (t) addFixture(t, { x, y });
                 }}
                 onUnavailable={() => setView("plan")}
+                onPreferPlan={() => setView("plan")}
                 tints={tints}
                 height="min(68vh, 720px)"
                 snapshotRef={snapshotRef}
+                viewCenterRef={centerRef}
+                tapping={edit && !!placing}
+                onTap={(pt) => placing && addFixture(placing, pt)}
               />
             </Suspense>
           ) : (
@@ -562,6 +695,9 @@ export default function LocationsPage() {
             viewCenterRef={centerRef}
             svgRef={svgRef}
             height="min(68vh, 720px)"
+            placing={edit && placing ? { w: placing.width, d: placing.depth, color: placing.color } : null}
+            onPlace={(pt) => placing && addFixture(placing, pt)}
+            selectMode={edit && selectMode}
           />
           )}
           <DisplayLegend display={display} status={status} fixtures={fixtures} max={sold.max} metric={metric} />
@@ -588,9 +724,14 @@ export default function LocationsPage() {
             <FixturePanel
               key={selected.id}
               fixture={selected}
+              floors={plan.floors}
               edit={edit}
               onOpen={() => setFront(selected.id)}
-              onSaved={replaceFixture}
+              onSaved={(f) => {
+                // Une seule entrée principale par niveau ; un meuble changé de niveau y est suivi.
+                setPlan((p) => p && { ...p, fixtures: p.fixtures.map((x) => (x.id === f.id ? f : f.main_entry && x.floor_id === f.floor_id ? { ...x, main_entry: false } : x)) });
+                if (f.floor_id !== floorId) setFloorId(f.floor_id);
+              }}
               onRotate={() => rotate(selected)}
               onDuplicate={() => duplicate(selected)}
               onRepeat={() => repeat(selected)}
@@ -712,10 +853,16 @@ function useThumbnails(types: FixtureType[]): Record<number, string> {
   return map;
 }
 
+/** Recherche sans accents ni majuscules. */
+const fold = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
 function Palette({
   types,
   suggested,
+  open,
+  onClose,
   onAdd,
+  onArm,
   onNewType,
   onEditType,
   onGenerate,
@@ -723,7 +870,13 @@ function Palette({
 }: {
   types: FixtureType[];
   suggested: FixtureType[];
+  /** Téléphone : tiroir ouvert. */
+  open: boolean;
+  onClose: () => void;
+  /** Souris : pose tout de suite au centre de la vue. */
   onAdd: (t: FixtureType) => void;
+  /** Doigt ou stylet : le prochain appui sur le plan pose le meuble. */
+  onArm: (t: FixtureType) => void;
   onNewType: () => void;
   onEditType: (t: FixtureType) => void;
   onGenerate: () => void;
@@ -731,6 +884,9 @@ function Palette({
 }) {
   const custom = types.filter((t) => !t.builtin);
   const thumbs = useThumbnails(types);
+  const [q, setQ] = useState("");
+  const pointer = useRef("mouse");
+  const found = q.trim() ? types.filter((t) => fold(`${tm(t.name)} ${t.name} ${t.prefix}`).includes(fold(q.trim()))) : null;
   const item = (t: FixtureType, keyPrefix = "") => (
     <div
       key={keyPrefix + t.id}
@@ -740,8 +896,11 @@ function Palette({
         e.dataTransfer.setData(DRAG_TYPE, String(t.id));
         e.dataTransfer.effectAllowed = "copy";
       }}
-      onClick={() => onAdd(t)}
-      title={tl("Glissez sur le plan, ou cliquez pour le poser à une place libre")}
+      onPointerDown={(e) => {
+        pointer.current = e.pointerType;
+      }}
+      onClick={() => (pointer.current === "mouse" ? onAdd(t) : onArm(t))}
+      title={tl("Glissez sur le plan, ou cliquez pour le poser au centre de la vue")}
     >
       {thumbs[t.id] ? (
         <img className="palette-thumb" src={thumbs[t.id]} alt="" draggable={false} />
@@ -768,25 +927,40 @@ function Palette({
     </div>
   );
   return (
-    <aside className="card palette">
+    <aside className={`card palette${open ? " open" : ""}`}>
+      <div className="palette-head">
+        <label className="palette-search">
+          <Search size={14} />
+          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tl("Chercher un meuble (table, frigo…)")} aria-label={tl("Chercher un meuble")} />
+        </label>
+        <button type="button" className="icon-btn palette-close" onClick={onClose} title={tl("Fermer")}>
+          <X size={16} />
+        </button>
+      </div>
+      {found && (
+        <div className="palette-group">
+          <h5>{tl("{0} résultat(s)", [found.length])}</h5>
+          {found.map((t) => item(t, "q"))}
+        </div>
+      )}
       <div className="palette-actions">
         <button className="btn btn-sm btn-primary" onClick={onWizard}><WandSparkles size={14} />  {tl("Créer ma boutique")}</button>
         <button className="btn btn-sm" onClick={onNewType}><Plus size={14} />  {tl("Meuble personnalisé")}</button>
         <button className="btn btn-sm" onClick={onGenerate} title={tl("Plusieurs gondoles d'un coup (rayons A à F…)")}><LayoutGrid size={14} />  {tl("Série de rayons")}</button>
       </div>
-      {suggested.length > 0 && (
+      {!found && suggested.length > 0 && (
         <div className="palette-group">
           <h5>{tl("Pour votre commerce")}</h5>
           {suggested.map((t) => item(t, "s"))}
         </div>
       )}
-      {custom.length > 0 && (
+      {!found && custom.length > 0 && (
         <div className="palette-group">
           <h5>{tl("Mes meubles")}</h5>
           {custom.map((t) => item(t))}
         </div>
       )}
-      {GROUPS.map((g) => (
+      {!found && GROUPS.map((g) => (
         <div key={g.key} className="palette-group">
           <h5>{g.label}</h5>
           {types.filter((t) => t.builtin && t.category === g.key).map((t) => item(t))}
@@ -799,6 +973,7 @@ function Palette({
 /** Propriétés du meuble sélectionné (nom, code, taille, étages, cases, couleur). */
 function FixturePanel({
   fixture: f,
+  floors,
   edit,
   onOpen,
   onSaved,
@@ -809,6 +984,7 @@ function FixturePanel({
   onLabels,
 }: {
   fixture: Fixture;
+  floors: Floor[];
   edit: boolean;
   onOpen: () => void;
   onSaved: (f: Fixture) => void;
@@ -829,9 +1005,21 @@ function FixturePanel({
     color: f.custom_color ?? "",
     notes: f.notes ?? "",
     height: f.custom_height ? String(f.custom_height).replace(".", ",") : "",
+    x: String(f.x).replace(".", ","),
+    y: String(f.y).replace(".", ","),
+    rotation: String(f.rotation),
+    floor: String(f.floor_id),
+    seats: f.custom_seats ? String(f.custom_seats) : "",
+    main: f.main_entry,
   });
   const [v, setV] = useState(init);
-  useEffect(() => setV(init()), [f.id, f.w, f.h, f.name, f.code, f.levels, f.sections, f.custom_color, f.custom_height]);
+  useEffect(
+    () => setV(init()),
+    [f.id, f.w, f.h, f.name, f.code, f.levels, f.sections, f.custom_color, f.custom_height, f.x, f.y, f.rotation, f.floor_id, f.custom_seats, f.main_entry],
+  );
+  // Places : tables, banquettes, comptoir de bar… (tout meuble dont le modèle a des places).
+  const hasSeats = isTable(f) || f.seats > 0;
+  const door = f.type_code === "porte";
   const num = (s: string) => Number(s.replace(",", "."));
   const set = (k: keyof ReturnType<typeof init>) => (e: { target: { value: string } }) => setV({ ...v, [k]: e.target.value });
 
@@ -847,9 +1035,15 @@ function FixturePanel({
         color: v.color,
         notes: v.notes,
         height: v.height.trim() ? num(v.height) : 0,
+        x: num(v.x),
+        y: num(v.y),
+        rotation: Number(v.rotation) || 0,
+        floor_id: Number(v.floor),
+        seats: hasSeats ? (v.seats.trim() ? Number(v.seats) : 0) : undefined,
+        main_entry: door ? v.main : undefined,
       });
       onSaved(saved);
-      toast.success(tl("Meuble enregistré."));
+      toast.success(saved.floor_id !== f.floor_id ? tl("Meuble enregistré et déplacé sur « {0} ».", [tm(floors.find((x) => x.id === saved.floor_id)?.name ?? "")]) : tl("Meuble enregistré."));
     } catch (e) {
       toast.error(e);
     }
@@ -868,6 +1062,12 @@ function FixturePanel({
         <div className="fixture-panel-stats">
           <span><strong>{f.levels}</strong>  {tl("étage(s) ×")} <strong>{f.sections}</strong>  {tl("case(s)")}</span>
           <span><strong>{f.product_count}</strong>  {tl("produit(s)")}</span>
+        </div>
+      )}
+      {hasSeats && (
+        <div className="fixture-panel-stats">
+          <span><Armchair size={14} /> <strong>{seatsOf(f)}</strong>  {tl("place(s)")}</span>
+          {isTable(f) && <span>{tl("Table {0}", [f.code])}</span>}
         </div>
       )}
       {f.storage && (
@@ -898,6 +1098,30 @@ function FixturePanel({
                 <Field label={tl("Cases par étage")}><input inputMode="numeric" value={v.sections} onChange={set("sections")} /></Field>
               </>
             )}
+            {hasSeats && (
+              <Field label={tl("Places")} hint={tl("Vide : celles du modèle")}>
+                <input inputMode="numeric" value={v.seats} onChange={set("seats")} placeholder={String(f.custom_seats ? "" : f.seats)} />
+              </Field>
+            )}
+            <Field label={tl("X (m)")} hint={tl("Depuis le bord gauche")}><input inputMode="decimal" value={v.x} onChange={set("x")} /></Field>
+            <Field label={tl("Y (m)")} hint={tl("Depuis le bord du haut")}><input inputMode="decimal" value={v.y} onChange={set("y")} /></Field>
+            <Field label={tl("Angle (°)")}><input inputMode="numeric" value={v.rotation} onChange={set("rotation")} /></Field>
+            {floors.length > 1 && (
+              <Field label={tl("Niveau")}>
+                <select value={v.floor} onChange={set("floor")}>
+                  {floors.map((fl) => (
+                    <option key={fl.id} value={fl.id}>{tm(fl.name)}</option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {door && (
+              <Field label={tl("Porte d'entrée")} span={2} hint={tl("Le chemin « Localiser un produit » part de cette porte.")}>
+                <label className="check">
+                  <input type="checkbox" checked={v.main} onChange={(e) => setV({ ...v, main: e.target.checked })} />  {tl("Entrée principale du niveau")}
+                </label>
+              </Field>
+            )}
             <Field label={tl("Notes")} span={2}><input value={v.notes} onChange={set("notes")} placeholder={tl("Ex. boissons fraîches, porte à gauche")} /></Field>
           </div>
           <button className="btn btn-primary btn-block" onClick={save}>{tl("Enregistrer")}</button>
@@ -907,7 +1131,6 @@ function FixturePanel({
             <button className="btn btn-sm" onClick={onRepeat} title={tl("Trois copies en rangée, avec une allée de 1,30 m")}><Repeat size={14} />  {tl("Répéter ×3")}</button>
             <button className="btn btn-sm btn-danger-outline" onClick={onDelete} title={tl("Supprimer (Suppr)")}><Trash2 size={14} />  {tl("Supprimer")}</button>
           </div>
-          <p className="muted small">{tl("Position :")} {meters(f.x)} ; {meters(f.y)}  {tl("· rotation")} {f.rotation}°</p>
         </>
       )}
       {!edit && f.notes && <p className="muted small">{f.notes}</p>}
@@ -995,11 +1218,14 @@ function TypeForm({ type, types, onClose, onSaved }: { type: FixtureType | null;
     sections: String(type?.sections ?? 2),
     model: type?.model ?? "",
     height: String(type?.height ?? 1.8).replace(".", ","),
+    seats: String(type?.seats ?? 0),
   });
   const num = (s: string) => Number(s.replace(",", "."));
   // Formes 3D : celles des meubles de base de la même famille d'abord.
   const shapes = types.filter((t) => t.builtin).sort((a, b) => Number(b.category === f.category) - Number(a.category === f.category));
-  const storage = !["zone", "batiment"].includes(f.category);
+  const storage = !["zone", "batiment", "salle"].includes(f.category);
+  // Places assises : tables et sièges (salle), comptoir de bar.
+  const seated = f.category === "salle" || Number(f.seats) > 0;
   const submit = async () => {
     try {
       await api.planSaveType(type?.id ?? null, {
@@ -1013,6 +1239,7 @@ function TypeForm({ type, types, onClose, onSaved }: { type: FixtureType | null;
         sections: Number(f.sections) || 1,
         model: f.model || undefined,
         height: f.height.trim() ? num(f.height) : undefined,
+        seats: seated ? Number(f.seats) || 0 : undefined,
       });
       toast.success(tl("Meuble personnalisé enregistré : il est dans la palette."));
       onSaved();
@@ -1064,6 +1291,11 @@ function TypeForm({ type, types, onClose, onSaved }: { type: FixtureType | null;
             <Field label={tl("Cases par étage")}><input inputMode="numeric" value={f.sections} onChange={(e) => setF({ ...f, sections: e.target.value })} /></Field>
           </>
         )}
+        {seated && (
+          <Field label={tl("Places assises")} hint={tl("Couverts d'une table : 2, 4, 6, 8…")}>
+            <input inputMode="numeric" value={f.seats} onChange={(e) => setF({ ...f, seats: e.target.value })} />
+          </Field>
+        )}
         <Field label={tl("Couleur sur le plan")}><input type="color" value={f.color} onChange={(e) => setF({ ...f, color: e.target.value })} /></Field>
         <Field label={tl("Hauteur (m)")}><input inputMode="decimal" value={f.height} onChange={(e) => setF({ ...f, height: e.target.value })} /></Field>
         <Field label={tl("Dessin en 3D")} span={2} hint={tl("Le meuble de base qui lui ressemble le plus (frigo vitré, étagère, vitrine…).")}>
@@ -1075,7 +1307,8 @@ function TypeForm({ type, types, onClose, onSaved }: { type: FixtureType | null;
           </select>
         </Field>
       </div>
-      {!storage && <p className="muted small">{tl("Les pièces et les éléments du bâtiment (murs, portes…) servent à se repérer : ils ne reçoivent pas de produits.")}</p>}
+      {!storage && f.category !== "salle" && <p className="muted small">{tl("Les pièces et les éléments du bâtiment (murs, portes…) servent à se repérer : ils ne reçoivent pas de produits.")}</p>}
+      {f.category === "salle" && <p className="muted small">{tl("Tables et sièges ne reçoivent pas de produits. Une table est numérotée par son code (T1, T2…) : choisissez « Table… » comme dessin en 3D pour avoir ses chaises.")}</p>}
     </Modal>
   );
 }
@@ -1206,7 +1439,7 @@ function WizardModal({ floor, empty, onClose, onDone }: { floor: Floor; empty: b
               value={value.activities}
               onChange={(ids) => {
                 const d = defaultProposal(profiles.profiles, ids, value.name);
-                setValue({ ...value, activities: ids, width: d.width, depth: d.depth, storage: d.storage });
+                setValue({ ...value, activities: ids, width: d.width, depth: d.depth, storage: d.storage, format: "", covers: "", terrace: d.terrace });
               }}
             />
           )}

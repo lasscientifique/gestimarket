@@ -80,7 +80,7 @@ def collect():
     for f in os.listdir(os.path.join(ROOT, "src-tauri", "migrations")):
         text = open(os.path.join(ROOT, "src-tauri", "migrations", f), encoding="utf-8").read()
         # Noms des meubles de la palette (types prédéfinis).
-        for m in re.finditer(r"\('[a-z_]+',\s*'((?:[^']|'')*)',\s*'(?:rayon|froid|presentation|rangement|zone|batiment)'", text):
+        for m in re.finditer(r"\('[a-z0-9_]+',\s*'((?:[^']|'')*)',\s*'(?:rayon|froid|presentation|rangement|zone|batiment|salle|cuisine)'", text):
             found.append(m.group(1).replace("''", "'"))
         found += [m.group(1) for m in re.finditer(r"'(Rez-de-chaussée)'", text)]
     sup = os.path.join(ROOT, "supabase")

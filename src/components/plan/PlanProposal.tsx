@@ -5,6 +5,7 @@ import { errorMessage } from "../../context/AppContext";
 import { Field } from "../ui";
 import { StoreMap } from "./StoreMap";
 import { webglAvailable } from "../plan3d/support";
+import { isTable, seatsOf } from "../plan3d/geometry";
 import type { BusinessProfile, LayoutInput, LayoutPreview } from "../../types";
 import { getLang, tl, tm } from "../../lib/i18n";
 
@@ -18,6 +19,22 @@ export const ENTRIES: { key: EntrySide; label: string }[] = [
   { key: "right", label: tl("À droite") },
 ];
 
+/** Formats dessinés pour un métier de bouche en activité principale (le premier : par défaut). */
+export const FOOD_FORMATS: Record<string, { key: string; label: string }[]> = {
+  restaurant: [
+    { key: "table", label: tl("Restaurant à table") },
+    { key: "fastfood", label: tl("Fast-food (commande au comptoir)") },
+  ],
+  bakery: [
+    { key: "boutique", label: tl("Boulangerie-pâtisserie (vente)") },
+    { key: "salon", label: tl("Pâtisserie avec salon de thé") },
+  ],
+  bar: [
+    { key: "bar", label: tl("Bar") },
+    { key: "maquis", label: tl("Maquis (bar avec terrasse)") },
+  ],
+};
+
 /** Réglages du plan proposé (champs texte : virgule acceptée). */
 export interface ProposalValue {
   name: string;
@@ -28,7 +45,21 @@ export interface ProposalValue {
   storage: boolean;
   upstairs: boolean;
   activities: string[];
+  /** Métier de bouche : format, couverts souhaités (vide : autant que possible), terrasse (m), cuisine, bar. */
+  format: string;
+  covers: string;
+  terrace: string;
+  kitchen: boolean;
+  bar: boolean;
 }
+
+/** Formats possibles pour l'activité principale (vide : pas un métier de bouche). */
+const formatsOf = (activities: string[]) => FOOD_FORMATS[activities[0] ?? ""] ?? [];
+/** Format retenu : celui choisi s'il convient à l'activité principale, sinon le premier. */
+const formatOf = (v: ProposalValue) => {
+  const list = formatsOf(v.activities);
+  return list.find((f) => f.key === v.format)?.key ?? list[0]?.key ?? "";
+};
 
 const num = (s: string) => Number(s.replace(",", "."));
 const fmt = (n: number) => String(Math.round(n * 10) / 10).replace(".", getLang() === "fr" ? "," : ".");
@@ -50,7 +81,21 @@ export function typicalSize(profiles: BusinessProfile[], activities: string[]): 
 
 export function defaultProposal(profiles: BusinessProfile[], activities: string[], name = tl("Rez-de-chaussée")): ProposalValue {
   const [w, d] = typicalSize(profiles, activities);
-  return { name, width: fmt(w), depth: fmt(d), height: "3", entry: "bottom", storage: w >= 6 && d >= 6, upstairs: false, activities };
+  return {
+    name,
+    width: fmt(w),
+    depth: fmt(d),
+    height: "3",
+    entry: "bottom",
+    storage: w >= 6 && d >= 6,
+    upstairs: false,
+    activities,
+    format: "",
+    covers: "",
+    terrace: "0",
+    kitchen: true,
+    bar: false,
+  };
 }
 
 /** Paramètres de l'assistant, ou un message si une valeur est hors limites. */
@@ -60,6 +105,12 @@ export function proposalInput(v: ProposalValue): LayoutInput | string {
   const H = num(v.height);
   if (!(W >= 3 && W <= 200 && D >= 3 && D <= 200)) return tl("Dimensions de la salle : de 3 à 200 mètres.");
   if (!(H >= 2 && H <= 12)) return tl("Hauteur sous plafond : de 2 à 12 mètres.");
+  const format = formatOf(v);
+  const covers = v.covers.trim() ? Number(v.covers.trim()) : 0;
+  const terrace = v.terrace.trim() ? num(v.terrace) : 0;
+  if (format && !(Number.isInteger(covers) && covers >= 0 && covers <= 1000)) return tl("Couverts : un nombre de 0 à 1 000.");
+  if (format && !(terrace >= 0 && terrace <= 20)) return tl("Terrasse : de 0 à 20 mètres.");
+  const food = format ? { format, covers, terrace: v.upstairs ? 0 : terrace, kitchen: v.kitchen, bar: format === "table" && v.bar } : {};
   return {
     floor_id: null,
     name: v.name.trim() || null,
@@ -70,6 +121,7 @@ export function proposalInput(v: ProposalValue): LayoutInput | string {
     storage_room: v.storage,
     upstairs: v.upstairs,
     activities: v.activities,
+    ...food,
   };
 }
 
@@ -132,6 +184,11 @@ export function PlanProposal({
   const my = (y1 + y2) / 2;
   const names = value.activities.map((id) => profiles.find((p) => p.id === id)).filter((p) => !!p);
   const counts = preview?.fixtures.filter((f) => f.storage).length ?? 0;
+  const formats = formatsOf(value.activities);
+  const format = formatOf(value);
+  const main = value.activities[0];
+  // Couverts dessinés : places des tables, banquettes et comptoirs de bar.
+  const covers = preview?.fixtures.reduce((s, f) => s + (isTable(f) || f.category === "salle" || f.model === "comptoir_bar" ? seatsOf(f) : 0), 0) ?? 0;
 
   return (
     <div className="proposal">
@@ -170,6 +227,46 @@ export function PlanProposal({
               {tl("Niveau à l'étage : on y arrive par un escalier (ni porte d'entrée ni caisse)")}
             </label>
           )}
+          {formats.length > 0 && (
+            <>
+              <Field label={tl("Format")} span={2}>
+                <select
+                  value={format}
+                  onChange={(e) => {
+                    const f = e.target.value;
+                    // Un maquis a sa terrasse : 4 m proposés.
+                    set({ format: f, terrace: f === "maquis" && !num(value.terrace) ? "4" : value.terrace });
+                  }}
+                >
+                  {formats.map((f) => (
+                    <option key={f.key} value={f.key}>{f.label}</option>
+                  ))}
+                </select>
+              </Field>
+              {format !== "boutique" && (
+                <Field label={tl("Couverts souhaités")} hint={tl("Vide : autant que la salle le permet")}>
+                  <input inputMode="numeric" value={value.covers} onChange={(e) => set({ covers: e.target.value })} placeholder={tl("Ex. 40")} />
+                </Field>
+              )}
+              {!value.upstairs && (
+                <Field label={tl("Terrasse devant (m)")} hint={tl("0 : aucune ; 1,5 m au moins")}>
+                  <input inputMode="decimal" value={value.terrace} onChange={(e) => set({ terrace: e.target.value })} />
+                </Field>
+              )}
+              {main !== "bar" && !value.upstairs && (
+                <label className="check span-2">
+                  <input type="checkbox" checked={value.kitchen} onChange={(e) => set({ kitchen: e.target.checked })} />
+                  {main === "bakery" ? tl("Avec un laboratoire (fournil) au fond") : format === "fastfood" ? tl("Avec une cuisine ouverte derrière le comptoir") : tl("Avec une cuisine au fond")}
+                </label>
+              )}
+              {format === "table" && (
+                <label className="check span-2">
+                  <input type="checkbox" checked={value.bar} onChange={(e) => set({ bar: e.target.checked })} />
+                  {tl("Avec un comptoir de bar dans la salle")}
+                </label>
+              )}
+            </>
+          )}
         </div>
         {names.length > 1 && (
           <p className="muted small">
@@ -181,6 +278,7 @@ export function PlanProposal({
         <div className="row-between">
           <span className="muted small">
             {typeof input !== "string" && <>{meters(input.width)}  {tl("×")} {meters(input.depth)} · {fmt(input.width * input.depth)}  {tl("m² ·")} {tl("{0} meuble(s)", [counts])}</>}
+            {typeof input !== "string" && covers > 0 && <> · {tl("≈ {0} couverts", [covers])}</>}
           </span>
           {webglAvailable() && (
             <div className="segmented small">

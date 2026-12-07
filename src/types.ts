@@ -199,7 +199,7 @@ export interface Location {
 
 // ───────────── Plan de la boutique ─────────────
 
-export type FixtureCategory = "rayon" | "froid" | "presentation" | "rangement" | "zone" | "batiment";
+export type FixtureCategory = "rayon" | "froid" | "presentation" | "rangement" | "zone" | "batiment" | "salle" | "cuisine";
 
 export type FloorStyle = "tiles" | "concrete" | "wood" | "vinyl";
 
@@ -244,6 +244,8 @@ export interface FixtureType {
   model: string;
   /** Hauteur par défaut (mètres). */
   height: number;
+  /** Places assises (tables, banquettes, comptoir de bar) ; 0 : aucune. */
+  seats: number;
 }
 
 /** Meuble posé sur le plan : position, taille (mètres) et rotation (degrés). */
@@ -272,6 +274,11 @@ export interface Fixture {
   model: string;
   height: number;
   custom_height: number | null;
+  /** Places assises (celles du meuble, sinon celles du type). */
+  seats: number;
+  custom_seats: number | null;
+  /** Porte : entrée principale du niveau (départ du chemin « Localiser un produit »). */
+  main_entry: boolean;
 }
 
 /** Case garnie (vue 3D) : nombre de produits, couleur de leur catégorie, photo du premier. */
@@ -349,6 +356,16 @@ export interface LayoutInput {
   upstairs?: boolean;
   /** Activités (la principale d'abord, 3 au plus) ; vide : celles de la boutique. */
   activities?: string[];
+  /** Métier de bouche en activité principale : table, fastfood ; boutique, salon ; bar, maquis. */
+  format?: string;
+  /** Couverts souhaités (0 : autant que la salle en permet). */
+  covers?: number;
+  /** Terrasse devant l'entrée : profondeur en mètres (0 : aucune). */
+  terrace?: number;
+  /** Cuisine ou laboratoire au fond (oui par défaut). */
+  kitchen?: boolean;
+  /** Comptoir de bar dans la salle d'un restaurant. */
+  bar?: boolean;
 }
 
 export interface LayoutPreview {
@@ -360,6 +377,8 @@ export interface StorePlanData {
   floors: Floor[];
   types: FixtureType[];
   fixtures: Fixture[];
+  /** Produits suivis en stock sans emplacement. */
+  unplaced: number;
 }
 
 export interface SlotProduct {

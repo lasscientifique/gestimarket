@@ -8,8 +8,13 @@ import {
   clearances,
   footprint,
   isFloorItem,
+  isLoose,
+  isObstacle,
+  isTable,
   placementProblem,
+  seatsOf,
   snapWithGuides,
+  tableLayout,
   type PlacementProblem,
   type Point,
   type Rect,
@@ -81,6 +86,11 @@ interface Props {
   /** Centre de la vue actuelle (pour ajouter un meuble au clic dans la palette). */
   viewCenterRef?: React.MutableRefObject<() => { x: number; y: number }>;
   svgRef?: React.MutableRefObject<SVGSVGElement | null>;
+  /** Meuble choisi dans la palette (au doigt) : un appui sur le plan le pose à cet endroit. */
+  placing?: { w: number; d: number; color: string } | null;
+  onPlace?: (p: Point) => void;
+  /** Mode « Sélection » (au doigt) : glisser trace un cadre, toucher un meuble l'ajoute ou le retire. */
+  selectMode?: boolean;
 }
 
 type Drag =
@@ -119,6 +129,9 @@ export function StoreMap({
   height = 520,
   viewCenterRef,
   svgRef: externalSvgRef,
+  placing,
+  onPlace,
+  selectMode,
 }: Props) {
   const svgRef = useRef<SVGSVGElement | null>(null);
   const fit = useCallback((): View => {
@@ -141,6 +154,9 @@ export function StoreMap({
   const pointers = useRef(new Map<number, Point>());
   const pinch = useRef<{ mid: Point; dist: number } | null>(null);
   const longPress = useRef<number | null>(null);
+  // Meuble à poser : fantôme sous la souris.
+  const [ghost, setGhost] = useState<Point | null>(null);
+  useEffect(() => setGhost(null), [placing]);
 
   useEffect(() => setView(fit()), [floor.id, fit]);
   useEffect(() => setOverride({}), [fixtures]);
@@ -219,7 +235,7 @@ export function StoreMap({
     panned.current = false;
     pressedFixture.current = false;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
-    if (editable && e.shiftKey && onSelectMany) {
+    if (editable && (e.shiftKey || selectMode) && onSelectMany && !placing) {
       const p = toPlan(e.clientX, e.clientY);
       drag.current = { kind: "band", start: p, now: p, add: [...selection] };
       return;
@@ -235,11 +251,12 @@ export function StoreMap({
   };
 
   const onFixtureDown = (e: ReactPointerEvent, f: Fixture) => {
-    if (e.button !== 0 || pinch.current) return;
+    // Meuble à poser : l'appui va au fond du plan (pose à cet endroit, même sur une pièce).
+    if (e.button !== 0 || pinch.current || placing) return;
     e.stopPropagation();
     pressedFixture.current = true;
-    // Maj + clic : ajouter ou retirer de la sélection.
-    if (editable && e.shiftKey && onSelectMany) {
+    // Maj + clic (ou mode « Sélection ») : ajouter ou retirer de la sélection.
+    if (editable && (e.shiftKey || selectMode) && onSelectMany) {
       toggle(f);
       return;
     }
@@ -280,6 +297,7 @@ export function StoreMap({
   const onMove = (e: ReactPointerEvent<SVGSVGElement>) => {
     const prev = pointers.current.get(e.pointerId);
     if (prev) pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (placing && e.pointerType === "mouse") setGhost(toPlan(e.clientX, e.clientY));
     if (pinch.current) {
       if (pointers.current.size < 2) return;
       const [a, b] = [...pointers.current.values()];
@@ -357,6 +375,13 @@ export function StoreMap({
     const d = drag.current;
     drag.current = null;
     setGuides(null);
+    // Meuble à poser : un appui sans glisser le pose à cet endroit.
+    if (d && d.kind === "pan" && !d.moved && placing && onPlace) {
+      panned.current = true;
+      const p = toPlan(e.clientX, e.clientY);
+      if (p.x >= 0 && p.y >= 0 && p.x <= floor.width && p.y <= floor.depth) onPlace(p);
+      return;
+    }
     if (!d || d.kind === "pan") return;
     if (d.kind === "band") {
       setBand(null);
@@ -412,8 +437,8 @@ export function StoreMap({
         : undefined
     : undefined;
   const cotes = useMemo(() => {
-    if (!measured || isFloorItem(measured) || measured.category === "batiment") return [];
-    const obstacles = list.filter((o) => o.id !== measured.id && !isFloorItem(o) && o.model !== "porte").map((o) => footprint(o));
+    if (!measured || isFloorItem(measured) || isLoose(measured) || measured.category === "batiment") return [];
+    const obstacles = list.filter((o) => o.id !== measured.id && isObstacle(o)).map((o) => footprint(o));
     return clearances(footprint(measured), obstacles, floor);
   }, [measured, list, floor]);
   const blockedIds = blocked ? new Set(moving) : null;
@@ -435,7 +460,7 @@ export function StoreMap({
   );
 
   return (
-    <div className="store-map" style={{ height }}>
+    <div className={`store-map${placing ? " placing" : ""}${selectMode ? " selecting" : ""}`} style={{ height }}>
       <svg
         ref={(el) => {
           svgRef.current = el;
@@ -497,6 +522,12 @@ export function StoreMap({
           // Affichage « État du stock » / « Ventes » : les meubles sans valeur restent discrets.
           const dim = !!overlay && !ov && !isZone && !isText;
           const bad = blockedIds?.has(f.id);
+          const table = isTable(f);
+          const loose = isLoose(f);
+          // Tables, chaises, tabourets, parasols : dessinés (plateau, chaises), le cadre ne sert qu'à les prendre.
+          const drawn = table || loose;
+          const shape = table ? tableLayout(f.model, f.w, f.h, seatsOf(f)) : null;
+          const ink = "rgba(15, 23, 42, 0.55)";
           return (
             <g
               key={f.id}
@@ -511,12 +542,55 @@ export function StoreMap({
                   width={f.w}
                   height={f.h}
                   rx={isZone ? 0 : Math.min(f.w, f.h) * 0.08}
-                  fill={isText ? "transparent" : ov ? ov.color : f.type_code === "escalier" ? "url(#stairs)" : f.color}
+                  fill={isText || drawn ? "transparent" : ov ? ov.color : f.type_code === "escalier" ? "url(#stairs)" : f.color}
                   fillOpacity={isZone ? (floor.backdrop_id ? 0.15 : overlay ? 0.25 : 0.55) : dim ? 0.3 : 0.9}
-                  stroke={bad ? "var(--danger)" : sel ? "var(--accent-strong)" : isText ? "transparent" : "rgba(15, 23, 42, 0.45)"}
+                  stroke={bad ? "var(--danger)" : sel ? "var(--accent-strong)" : isText || (drawn && !editable) ? "transparent" : drawn ? "rgba(15, 23, 42, 0.18)" : "rgba(15, 23, 42, 0.45)"}
                   strokeWidth={bad || sel ? unit * 0.5 : unit * 0.12}
-                  strokeDasharray={isZone ? `${unit} ${unit * 0.6}` : undefined}
+                  strokeDasharray={isZone || drawn ? `${unit} ${unit * 0.6}` : undefined}
                 />
+                {shape && (
+                  <g className="map-table" pointerEvents="none" opacity={dim ? 0.35 : 1}>
+                    {shape.bench &&
+                      [-1, 1].map((side) => (
+                        <rect
+                          key={side}
+                          x={f.x}
+                          y={side < 0 ? f.y : f.y + f.h - (f.h - shape.top.d) / 2}
+                          width={f.w}
+                          height={(f.h - shape.top.d) / 2}
+                          rx={unit * 0.4}
+                          fill={f.color}
+                          stroke={ink}
+                          strokeWidth={unit * 0.1}
+                        />
+                      ))}
+                    {shape.chairs.map((c, i) => (
+                      <g key={i} transform={`rotate(${c.rot} ${cx + c.x} ${cy + c.y})`}>
+                        <rect x={cx + c.x - 0.2} y={cy + c.y - 0.2} width={0.4} height={0.4} rx={0.08} fill="#fff7ed" stroke={ink} strokeWidth={unit * 0.1} />
+                        <rect x={cx + c.x - 0.2} y={cy + c.y - 0.2} width={0.4} height={0.08} rx={0.03} fill={ink} />
+                      </g>
+                    ))}
+                    {shape.round ? (
+                      <ellipse cx={cx} cy={cy} rx={shape.top.w / 2} ry={shape.top.d / 2} fill={ov ? ov.color : f.color} stroke={ink} strokeWidth={unit * 0.14} />
+                    ) : (
+                      <rect x={cx - shape.top.w / 2} y={cy - shape.top.d / 2} width={shape.top.w} height={shape.top.d} rx={unit * 0.3} fill={ov ? ov.color : f.color} stroke={ink} strokeWidth={unit * 0.14} />
+                    )}
+                  </g>
+                )}
+                {loose && (
+                  <g pointerEvents="none" opacity={dim ? 0.35 : 1}>
+                    {f.model === "parasol" ? (
+                      <ellipse cx={cx} cy={cy} rx={f.w / 2} ry={f.h / 2} fill={f.color} fillOpacity={0.25} stroke={f.color} strokeWidth={unit * 0.15} strokeDasharray={`${unit * 0.6} ${unit * 0.4}`} />
+                    ) : f.model === "tabouret" ? (
+                      <ellipse cx={cx} cy={cy} rx={f.w / 2} ry={f.h / 2} fill="#fff7ed" stroke={ink} strokeWidth={unit * 0.12} />
+                    ) : (
+                      <>
+                        <rect x={f.x} y={f.y} width={f.w} height={f.h} rx={Math.min(f.w, f.h) * 0.2} fill="#fff7ed" stroke={ink} strokeWidth={unit * 0.12} />
+                        <rect x={f.x} y={f.y} width={f.w} height={f.h * 0.2} rx={Math.min(f.w, f.h) * 0.08} fill={ink} />
+                      </>
+                    )}
+                  </g>
+                )}
                 {hl && <rect className="map-pulse" x={f.x} y={f.y} width={f.w} height={f.h} fill="none" strokeWidth={unit * 0.7} />}
                 {f.type_code === "porte" && (
                   <path d={`M ${f.x} ${f.y + f.h} A ${f.w} ${f.w} 0 0 1 ${f.x + f.w} ${f.y + f.h - f.w}`} fill="none" stroke="#16a34a" strokeWidth={unit * 0.15} strokeDasharray={`${unit * 0.5} ${unit * 0.4}`} />
@@ -527,13 +601,13 @@ export function StoreMap({
                   {text(cx, cy, label(f), ov.label, "map-text overlay", "middle", ov.ink)}
                 </g>
               ) : (
-                (f.storage || isZone || isText || f.type_code === "caisse") && (
+                (f.storage || isZone || isText || table || f.type_code === "caisse") && (
                   <g className="map-label" pointerEvents="none">
                     {text(
                       isZone ? f.x + unit : cx,
                       isZone ? f.y + fs * 0.75 : cy,
-                      fs,
-                      isZone || isText ? tm(f.name) : f.storage ? f.code : tl("Caisse"),
+                      table ? Math.min(fs, unit * 2.2) : fs,
+                      isZone || isText ? tm(f.name) : table ? tl("{0} · {1} pl.", [f.code, seatsOf(f)]) : f.storage ? f.code : tl("Caisse"),
                       isZone || isText ? "map-text dark" : "map-text",
                       isZone ? "start" : "middle",
                     )}
@@ -591,6 +665,20 @@ export function StoreMap({
           </g>
         )}
         {band && <rect className="map-band" x={band.x} y={band.y} width={band.w} height={band.h} strokeWidth={unit * 0.15} pointerEvents="none" />}
+        {placing && ghost && (
+          <rect
+            className="map-ghost"
+            x={ghost.x - placing.w / 2}
+            y={ghost.y - placing.d / 2}
+            width={placing.w}
+            height={placing.d}
+            fill={placing.color}
+            fillOpacity={0.35}
+            strokeWidth={unit * 0.2}
+            strokeDasharray={`${unit * 0.8} ${unit * 0.5}`}
+            pointerEvents="none"
+          />
+        )}
       </svg>
       <div className="map-tools">
         <button type="button" className="icon-btn" onClick={() => zoom(1 / 1.3)} aria-label={tl("Zoomer")}><Plus size={16} /></button>

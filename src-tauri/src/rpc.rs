@@ -564,6 +564,7 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
         "plan_set_backdrop" => run(Manager, &|c, u| out(plan::set_backdrop(c, u, arg(&a, "input")?)?)),
         "product_places" => run(Any, &|c, _| out(plan::product_places(c, arg(&a, "product_id")?)?)),
         "plan_save_floor" => run(Manager, &|c, u| out(plan::save_floor(c, u, arg(&a, "id")?, arg(&a, "input")?)?)),
+        "plan_duplicate_floor" => run(Manager, &|c, u| out(plan::duplicate_floor(c, u, arg(&a, "id")?)?)),
         "plan_delete_floor" => run(Manager, &|c, u| {
             confirm_pin(state, c, u, &a, 2, "Suppression d'un niveau du plan")?;
             out(plan::delete_floor(c, u, arg(&a, "id")?)?)

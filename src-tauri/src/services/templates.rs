@@ -152,7 +152,7 @@ pub fn profiles() -> Vec<BusinessProfile> {
         p("phones", "Téléphonie et accessoires", "Téléphones, cartes, chargeurs, écouteurs, réparations et transferts.",
           &[16, 27, 31, 32], &["brand", "sku", "services", "variants"], true, &["vitrine_fermee", "presentoir", "comptoir", "armoire_tiroirs"]),
         p("bakery", "Boulangerie / pâtisserie", "Pains, viennoiseries, gâteaux, boissons et produits laitiers.",
-          &[4, 2, 3, 8, 32], &["expiry", "decimal"], true, &["vitrine_refrigeree", "etagere_murale", "comptoir", "refrigerateur", "rack"]),
+          &[4, 2, 3, 8, 32], &["expiry", "decimal"], true, &["vitrine_gateaux", "etagere_murale", "comptoir", "four_pain", "four", "plan_travail", "echelle_patissiere", "refrigerateur", "table_ronde_2", "rack"]),
         p("butcher", "Boucherie / poissonnerie", "Viandes, volailles, poissons et surgelés : vente au poids, péremption.",
           &[6, 7, 32], &["expiry", "decimal"], true, &["vitrine_refrigeree", "chambre_froide", "congelateur_coffre", "comptoir"]),
         p("greengrocer", "Fruits et légumes", "Fruits, légumes, tubercules et épices : vente au poids et au tas.",
@@ -166,13 +166,13 @@ pub fn profiles() -> Vec<BusinessProfile> {
         p("agrovet", "Agro-vétérinaire / animalerie", "Semences, engrais, aliments du bétail, produits vétérinaires, matériel agricole.",
           &[22, 26, 32], &["expiry", "brand", "packagings", "decimal"], true, &["rack", "palette", "etagere_murale", "comptoir"]),
         p("bar", "Bar / maquis / café", "Boissons fraîches, café, grillades et snacks : stock des boissons, menu sans stock.",
-          &[2, 8, 33, 30], &["packagings", "services"], true, &["refrigerateur", "congelateur_coffre", "comptoir", "etagere_murale"]),
+          &[2, 8, 33, 30], &["packagings", "services"], true, &["comptoir_bar", "tabouret", "refrigerateur", "congelateur_coffre", "table_ronde_4", "mange_debout", "etagere_murale"]),
         p("kiosk", "Kiosque / boutique de station-service", "Boissons, snacks, hygiène, accessoires auto, cartes et petits services.",
           &[2, 8, 9, 10, 21, 30, 32], &["expiry", "brand"], true, &["presentoir", "refrigerateur", "etagere_murale", "comptoir"]),
         p("specialty", "Boutique spécialisée", "Catalogue libre : choisissez vous-même les catégories de votre spécialité.",
           &[32], &["brand", "sku", "variants"], true, &["etagere_murale", "presentoir", "vitrine_fermee", "comptoir"]),
         p("restaurant", "Restaurant / fast-food", "Menu (plats, desserts, boissons, pâtisseries) : les plats ne suivent pas de stock.",
-          &[33, 2], &["services"], false, &["refrigerateur", "congelateur_armoire", "chambre_froide", "comptoir", "etagere_murale"]),
+          &[33, 2], &["services"], false, &["table_carree_4", "table_carree_2", "table_ronde_4", "chaise", "comptoir_commande", "cuisiniere", "plan_travail", "four", "plonge", "refrigerateur", "chambre_froide", "etagere_murale"]),
     ]
 }
 

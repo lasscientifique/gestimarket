@@ -34,17 +34,130 @@ export const overlap = (a: Rect, b: Rect, eps = 0.02) =>
 /** Éléments posés au sol, qui ne gênent rien : pièces et textes. */
 export const isFloorItem = (f: Pick<Fixture, "category" | "model">) => f.category === "zone" || f.model === "texte";
 
+/** Chaises, tabourets et parasols : posés librement (sous une table, sur une terrasse), ils ne gênent rien. */
+export const isLoose = (f: Pick<Fixture, "model">) => f.model === "chaise" || f.model === "tabouret" || f.model === "parasol";
+
+/** Ce qui barre le passage : ni pièce, ni texte, ni porte, ni chaise posée librement. */
+export const isObstacle = (f: Pick<Fixture, "category" | "model">) => !isFloorItem(f) && f.model !== "porte" && !isLoose(f);
+
 /** Murs, portes, fenêtres, poteaux : ils se croisent librement entre eux. */
 const isBuilding = (f: Pick<Fixture, "category">) => f.category === "batiment";
 
 /** Meuble qui gênerait la pose de `moving` à l'emprise `rect` (null : la place est libre). */
 export function collision(moving: Fixture, rect: Rect, others: Fixture[]): Fixture | null {
-  if (isFloorItem(moving) || isBuilding(moving)) return null;
+  if (isFloorItem(moving) || isBuilding(moving) || isLoose(moving)) return null;
   for (const o of others) {
-    if (o.id === moving.id || isFloorItem(o) || o.model === "porte") continue;
+    if (o.id === moving.id || !isObstacle(o)) continue;
     if (overlap(rect, footprint(o))) return o;
   }
   return null;
+}
+
+// ───────────────────────────── Tables (restaurant, pâtisserie, bar) ─────────────────────────────
+
+/** Formes de table : plateau rond ou carré, chaises autour. */
+const TABLES = ["table_carree_2", "table_carree_4", "table_rect_4", "table_rect_6", "table_ronde_2", "table_ronde_4", "table_ronde_6", "box_4", "mange_debout"];
+
+/** Table de clients (numérotée T1, T2… par son code) : une de base, ou un meuble personnalisé dessiné comme elle. */
+export const isTable = (f: Pick<Fixture, "model">) => TABLES.includes(f.model);
+
+/** Places assises d'un meuble (tables, banquettes, comptoir de bar) : celles du meuble, sinon celles de son type. */
+export const seatsOf = (f: Pick<Fixture, "seats">) => Math.max(0, f.seats || 0);
+
+/**
+ * Chaise autour d'une table, dans le repère de la table (centre, sans rotation) : position et sens en degrés
+ * (0 : la chaise regarde vers +y ; 90 : vers -x ; 180 : vers -y ; -90 : vers +x, comme `frontDir`).
+ */
+export interface Chair {
+  x: number;
+  y: number;
+  rot: number;
+}
+
+export interface TableShape {
+  round: boolean;
+  /** Plateau (centré). */
+  top: { w: number; d: number };
+  chairs: Chair[];
+  /** Box : banquettes devant et derrière (0,5 m), pas de chaises. */
+  bench: boolean;
+}
+
+/** Places réparties sur une ligne de longueur `len` centrée (abscisses). */
+const spread = (count: number, len: number) => Array.from({ length: count }, (_, i) => -len / 2 + (len * (i + 0.5)) / count);
+
+/**
+ * Dessin d'une table w × d (chaises tirées comprises) : plateau rond ou rectangulaire centré et ses places.
+ * Les chaises vont devant et derrière (le long de x) ; une table carrée de 4 en a une par côté ; s'il y a plus de
+ * places que de longueur, les bouts en reçoivent. Mange-debout : plateau rond seul ; box : deux banquettes.
+ */
+export function tableLayout(model: string, w: number, d: number, seats: number): TableShape {
+  const C = 0.45;
+  const n = Math.max(0, Math.min(40, Math.round(seats)));
+  const round = model.startsWith("table_ronde") || model === "mange_debout";
+  if (model === "mange_debout") {
+    const s = Math.min(w, d) * 0.85;
+    return { round, top: { w: s, d: s }, chairs: [], bench: false };
+  }
+  if (model === "box_4") return { round, top: { w, d: Math.max(0.4, d - 1.0) }, chairs: [], bench: true };
+  const canX = w - 2 * C >= 0.5;
+  const canY = d - 2 * C >= 0.5;
+  const frontBack = (count: number, len: number, half: number): Chair[] => {
+    const front = Math.ceil(count / 2);
+    return [
+      ...spread(front, len).map((x) => ({ x, y: -(half + C / 2), rot: 0 })),
+      ...spread(count - front, len).map((x) => ({ x, y: half + C / 2, rot: 180 })),
+    ];
+  };
+  if (round) {
+    if (canX && canY) {
+      const r = Math.max(0.2, Math.min(w, d) / 2 - C);
+      const chairs = Array.from({ length: n }, (_, i) => {
+        const a = -Math.PI / 2 + (i * 2 * Math.PI) / Math.max(1, n);
+        const x = Math.cos(a) * (r + C / 2);
+        const y = Math.sin(a) * (r + C / 2);
+        return { x, y, rot: (Math.atan2(x, -y) * 180) / Math.PI };
+      });
+      return { round, top: { w: 2 * r, d: 2 * r }, chairs, bench: false };
+    }
+    // Petite table ronde : places devant et derrière.
+    const dia = Math.max(0.4, Math.min(w, canY ? d - 2 * C : d));
+    return { round, top: { w: dia, d: dia }, chairs: canY ? frontBack(n, Math.min(dia, 0.6 * Math.ceil(n / 2)), dia / 2) : [], bench: false };
+  }
+  if (Math.abs(w - d) < 0.25 && n === 4 && canX && canY) {
+    const tw = w - 2 * C;
+    const td = d - 2 * C;
+    return {
+      round,
+      top: { w: tw, d: td },
+      chairs: [
+        { x: 0, y: -(td / 2 + C / 2), rot: 0 },
+        { x: 0, y: td / 2 + C / 2, rot: 180 },
+        { x: -(tw / 2 + C / 2), y: 0, rot: -90 },
+        { x: tw / 2 + C / 2, y: 0, rot: 90 },
+      ],
+      bench: false,
+    };
+  }
+  const td = canY ? d - 2 * C : d;
+  if (!canY) {
+    // Table étroite : places aux deux bouts seulement.
+    const tw = canX ? w - 2 * C : w;
+    const chairs = canX ? [{ x: -(tw / 2 + C / 2), y: 0, rot: -90 }, { x: tw / 2 + C / 2, y: 0, rot: 90 }].slice(0, n) : [];
+    return { round, top: { w: tw, d: td }, chairs, bench: false };
+  }
+  const cap = (len: number) => Math.max(1, Math.floor(len / 0.6 + 1e-6));
+  let tw = w;
+  let ends = 0;
+  if (n > 2 * cap(w) && canX) {
+    tw = w - 2 * C;
+    ends = Math.min(2, Math.max(0, n - 2 * cap(tw)));
+  }
+  const sides = n - ends;
+  const chairs = frontBack(sides, Math.min(tw, 0.6 * Math.ceil(sides / 2)) || tw, td / 2);
+  if (ends >= 1) chairs.push({ x: tw / 2 + C / 2, y: 0, rot: 90 });
+  if (ends >= 2) chairs.push({ x: -(tw / 2 + C / 2), y: 0, rot: -90 });
+  return { round, top: { w: tw, d: td }, chairs, bench: false };
 }
 
 /** Meuble qui ne peut pas aller à sa nouvelle place : `by` le meuble qui gêne, null s'il sortirait du niveau. */
@@ -65,12 +178,12 @@ export function placementProblem(
 ): PlacementProblem | null {
   const placed = fixtures.map((f) => (next[f.id] ? { ...f, ...next[f.id] } : f));
   for (const f of placed) {
-    if (!next[f.id] || isFloorItem(f) || isBuilding(f)) continue;
+    if (!next[f.id] || isFloorItem(f) || isBuilding(f) || isLoose(f)) continue;
     const was = fixtures.find((x) => x.id === f.id)!;
     const r = footprint(f);
     if (!insideFloor(r, floor) && insideFloor(footprint(was), floor)) return { fixture: f, by: null };
     for (const o of placed) {
-      if (o.id === f.id || isFloorItem(o) || o.model === "porte") continue;
+      if (o.id === f.id || !isObstacle(o)) continue;
       const before = fixtures.find((x) => x.id === o.id)!;
       if (overlap(r, footprint(o)) && !overlap(footprint(was), footprint(before))) return { fixture: f, by: o };
     }
@@ -316,10 +429,16 @@ export function findPath(from: Point, to: Point, obstacles: Rect[], floor: { wid
   return out;
 }
 
-/** Point de départ du chemin : à l'intérieur de l'entrée, sinon devant la caisse, sinon au milieu du bas du niveau. */
-export function entryPoint(fixtures: Fixture[], floor: { width: number; depth: number }): Point {
+/**
+ * Point de départ du chemin : à l'intérieur de l'entrée principale (case cochée sur une porte) ; à l'étage,
+ * en haut de l'escalier ; sinon une porte, un escalier, la caisse ; sinon le milieu du bas du niveau.
+ */
+export function entryPoint(fixtures: Fixture[], floor: { width: number; depth: number; sort?: number }): Point {
   const center = { x: floor.width / 2, y: floor.depth / 2 };
-  const door = fixtures.find((f) => f.model === "porte") ?? fixtures.find((f) => f.model === "caisse");
+  const find = (model: string) => fixtures.find((f) => f.model === model);
+  const main = fixtures.find((f) => f.model === "porte" && f.main_entry);
+  const stairs = find("escalier");
+  const door = main ?? ((floor.sort ?? 0) > 0 ? stairs : undefined) ?? find("porte") ?? stairs ?? find("caisse");
   if (!door) return { x: floor.width / 2, y: floor.depth - 0.6 };
   const c = { x: door.x + door.w / 2, y: door.y + door.h / 2 };
   const d = frontDir(door.rotation);

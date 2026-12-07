@@ -422,6 +422,9 @@ button.pick-item:hover { border-color: var(--accent); background: var(--accent-t
 .store-map { position: relative; width: 100%; border-radius: 12px; overflow: hidden; background: var(--surface-3); border: 1px solid var(--border); touch-action: none; user-select: none; }
 .store-map svg { width: 100%; height: 100%; display: block; cursor: grab; }
 .store-map svg:active { cursor: grabbing; }
+.store-map.placing svg, .store-map.placing svg:active { cursor: copy; }
+.store-map.selecting svg, .store-map.selecting svg:active { cursor: crosshair; }
+.map-ghost { stroke: var(--accent-strong); }
 .map-floor { fill: var(--surface); stroke: var(--text-2); }
 .map-grid { stroke: var(--map-grid); }
 .map-fixture > g:first-child { cursor: pointer; }
@@ -490,6 +493,14 @@ button.pick-item:hover { border-color: var(--accent); background: var(--accent-t
 .palette-swatch.cat-batiment { height: 8px; }
 .palette-name { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; font-weight: 600; line-height: 1.25; }
 .palette-name small { font-weight: 500; color: var(--muted); font-size: 11px; }
+.palette-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
+.palette-search { flex: 1; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--muted); }
+.palette-search input { border: none; box-shadow: none !important; padding: 6px 0; background: transparent; min-width: 0; }
+.palette-close, .palette-toggle { display: none; }
+.select-toggle.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-strong); }
+.plan-placing { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; padding: 8px 10px; border-radius: 10px; background: var(--accent-tint); border: 1px solid var(--accent-soft); font-weight: 600; font-size: 13px; }
+.plan-placing span { flex: 1; min-width: 180px; }
+.finder-here { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 6px 0; }
 .fixture-panel { display: flex; flex-direction: column; gap: 10px; }
 .fixture-panel-head { display: flex; align-items: center; gap: 10px; }
 .fixture-panel-head div { display: flex; flex-direction: column; }
@@ -541,6 +552,15 @@ button.pick-item:hover { border-color: var(--accent); background: var(--accent-t
   .plan-layout, .plan-layout.editing { grid-template-columns: 1fr; }
   .palette, .plan-side { position: static; max-height: none; }
   .fixture-front { grid-template-columns: 1fr; }
+}
+/* Téléphone : la palette s'ouvre en tiroir (bouton « Meubles »), le plan garde la place. */
+@media (max-width: 760px) {
+  .palette-toggle { display: inline-flex; }
+  .palette { display: none; }
+  .palette.open { display: block; position: fixed; left: 0; right: 0; bottom: 0; z-index: 70; max-height: 72vh; overflow-y: auto; border-radius: 16px 16px 0 0; box-shadow: 0 -10px 30px rgba(15, 23, 42, 0.25); padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  .palette.open .palette-head { position: sticky; top: -10px; z-index: 1; margin: -10px -10px 8px; padding: 10px; background: var(--surface); border-bottom: 1px solid var(--border); }
+  .palette-close { display: inline-flex; }
+  .palette-item { padding: 9px 8px; }
 }
 
 /* ─────────── Localiser un produit ─────────── */
@@ -1382,6 +1402,8 @@ input, select, textarea { border-radius: 10px; }
 .plan3d-loading { display: grid; place-items: center; color: var(--muted); font-size: 13px; }
 .plan3d-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
 .plan3d-tools { position: absolute; top: 10px; right: 10px; z-index: 2; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: calc(100% - 20px); }
+.plan3d-slow { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(15, 23, 42, 0.86); color: #fff; font-size: 13px; }
+.plan3d-slow span { flex: 1; min-width: 180px; }
 .plan3d-tool { display: inline-flex; align-items: center; gap: 5px; padding: 6px 9px; border-radius: 9px; border: 1px solid rgba(15, 23, 42, 0.12); background: rgba(255, 255, 255, 0.92); color: #0f172a; font-size: 12.5px; font-weight: 600; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12); }
 .plan3d-tool:hover { background: #fff; }
 .plan3d-tool.active { background: #e0ecff; border-color: #93b4f5; color: #1d4ed8; }

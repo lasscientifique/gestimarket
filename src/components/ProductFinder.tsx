@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Box, MapPin, Map as MapIcon, ScanSearch, X, Package, Camera, Star, Footprints, Pause, Play, RotateCcw, Maximize2, Minimize2, Eye } from "lucide-react";
+import { Box, MapPin, Map as MapIcon, ScanSearch, X, Package, Camera, Star, Footprints, Pause, Play, RotateCcw, Maximize2, Minimize2, Eye, LocateFixed } from "lucide-react";
 import { CameraScanner } from "./CameraScanner";
 import { api } from "../api";
 import { useApp } from "../context/AppContext";
@@ -13,6 +13,7 @@ import { tl, tm } from "../lib/i18n";
 import { saveView, savedView, webglAvailable, type PlanView } from "./plan3d/support";
 import type { TourControls } from "./plan3d/Store3D";
 import type { TourState } from "./plan3d/engine";
+import type { Point } from "./plan3d/geometry";
 
 const Store3D = lazy(() => import("./plan3d/Store3D"));
 const VIEW_KEY = "gm-finder-view";
@@ -41,6 +42,9 @@ export function ProductFinder({ autoFocus = true, onClose }: { autoFocus?: boole
   const tourRef = useRef<TourControls | null>(null);
   const [full, setFull] = useState(false);
   const [fast, setFast] = useState(false);
+  // « Je suis ici » : le chemin part de l'endroit touché sur le sol (sinon de l'entrée principale).
+  const [picking, setPicking] = useState(false);
+  const [here, setHere] = useState<{ floorId: number; p: Point } | null>(null);
   const setView = (v: PlanView) => {
     setViewState(v);
     saveView(VIEW_KEY, v);
@@ -209,6 +213,16 @@ export function ProductFinder({ autoFocus = true, onClose }: { autoFocus?: boole
                   {mapFloor && place && view === "walk" && plan!.floors.length > 1 && mapFloor.id !== plan!.floors[0].id && (
                     <div className="alert alert-info">{tl("Le produit est à « {0} » : montez, puis suivez la visite depuis l'entrée de cet étage.", [tm(mapFloor.name)])}</div>
                   )}
+                  {mapFloor && place && view === "3d" && (
+                    <div className="finder-here">
+                      <button type="button" className={`btn btn-sm${picking ? " btn-primary" : ""}`} onClick={() => setPicking(!picking)}>
+                        <LocateFixed size={14} />  {picking ? tl("Touchez le sol à l'endroit où vous êtes") : tl("Je suis ici")}
+                      </button>
+                      {here?.floorId === mapFloor.id && !picking && (
+                        <button type="button" className="link-btn small" onClick={() => setHere(null)}>{tl("Partir de l'entrée")}</button>
+                      )}
+                    </div>
+                  )}
                   {mapFloor && place && view !== "plan" && (
                     <div className={`finder-3d${full ? " full" : ""}`}>
                       <Suspense fallback={<div className="plan3d plan3d-loading" style={{ height: 320 }}>{tl("Chargement de la 3D…")}</div>}>
@@ -223,6 +237,13 @@ export function ProductFinder({ autoFocus = true, onClose }: { autoFocus?: boole
                           onTourState={setTour}
                           tourRef={tourRef}
                           onUnavailable={() => setView("plan")}
+                          onPreferPlan={() => setView("plan")}
+                          tapping={picking && view === "3d"}
+                          onTap={(p) => {
+                            setHere({ floorId: mapFloor.id, p });
+                            setPicking(false);
+                          }}
+                          start={here?.floorId === mapFloor.id ? here.p : null}
                           height={full ? "100%" : 320}
                           compact
                         />

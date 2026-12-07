@@ -225,6 +225,7 @@ export const api = {
   planSetBackdrop: (input: { floor_id: number; media_id: number | null; x?: number; y?: number; w?: number; h?: number; opacity?: number }) =>
     call<void>("plan_set_backdrop", { input }),
   planDeleteFloor: (id: number, pin: string) => call<void>("plan_delete_floor", { id, pin }),
+  planDuplicateFloor: (id: number) => call<number>("plan_duplicate_floor", { id }),
   planSaveFixture: (id: number | null, input: Partial<Omit<Fixture, "id" | "color">> & { color?: string | null }) =>
     call<Fixture>("plan_save_fixture", { id, input }),
   planMoveFixtures: (items: { id: number; x: number; y: number; w: number; h: number; rotation: number }[]) =>
@@ -243,6 +244,7 @@ export const api = {
       sections: number;
       model?: string;
       height?: number;
+      seats?: number;
     },
   ) => call<number>("plan_save_type", { id, input }),
   planDeleteType: (id: number) => call<void>("plan_delete_type", { id }),

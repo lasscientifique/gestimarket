@@ -11,13 +11,14 @@ import { noFileInApp, writeChosenBinary } from "../../lib/files";
 import { mediaUrl } from "../../lib/media";
 import type { Fixture, Floor } from "../../types";
 import { getLang, tl, tm } from "../../lib/i18n";
+import { isLoose, isTable, seatsOf, tableLayout } from "../plan3d/geometry";
 
 const fmt = (n: number) => String(Math.round(n * 100) / 100).replace(".", getLang() === "fr" ? "," : ".");
 
-/** Numéros des meubles sur le plan (ordre des codes) : rangement, caisse, comptoir… ni pièces, ni murs, ni portes. */
+/** Numéros des meubles sur le plan (ordre des codes) : rangement, caisse, comptoir, tables… ni pièces, ni murs, ni portes, ni chaises. */
 export function numbering(fixtures: Fixture[]): Map<number, number> {
   const list = fixtures
-    .filter((f) => f.category !== "zone" && !["mur", "porte", "fenetre", "texte"].includes(f.type_code))
+    .filter((f) => f.category !== "zone" && !["mur", "porte", "fenetre", "texte"].includes(f.type_code) && !isLoose(f))
     .sort((a, b) => a.code.localeCompare(b.code, undefined, { numeric: true }));
   return new Map(list.map((f, i) => [f.id, i + 1]));
 }
@@ -136,6 +137,42 @@ export function drawPlan(floor: Floor, fixtures: Fixture[], numbers: Map<number,
       c.textAlign = "center";
       c.textBaseline = "middle";
       c.fillText(tm(f.name), 0, 0, w);
+    } else if (isTable(f)) {
+      // Table : plateau, chaises (ou banquettes du box) autour.
+      const t = tableLayout(f.model, f.w, f.h, seatsOf(f));
+      c.strokeStyle = "rgba(15, 23, 42, 0.6)";
+      c.lineWidth = 1.2;
+      c.fillStyle = "#cbd5e1";
+      if (t.bench) {
+        for (const s of [-1, 1]) {
+          c.fillRect(-w / 2, s < 0 ? -h / 2 : h / 2 - 0.5 * ppm, w, 0.5 * ppm);
+          c.strokeRect(-w / 2, s < 0 ? -h / 2 : h / 2 - 0.5 * ppm, w, 0.5 * ppm);
+        }
+      }
+      for (const ch of t.chairs) {
+        c.save();
+        c.translate(ch.x * ppm, ch.y * ppm);
+        c.rotate((ch.rot * Math.PI) / 180);
+        c.fillRect(-0.2 * ppm, -0.2 * ppm, 0.4 * ppm, 0.4 * ppm);
+        c.strokeRect(-0.2 * ppm, -0.2 * ppm, 0.4 * ppm, 0.4 * ppm);
+        c.restore();
+      }
+      c.fillStyle = alpha(f.color, 0.9);
+      c.beginPath();
+      if (t.round) c.ellipse(0, 0, (t.top.w * ppm) / 2, (t.top.d * ppm) / 2, 0, 0, Math.PI * 2);
+      else c.rect((-t.top.w * ppm) / 2, (-t.top.d * ppm) / 2, t.top.w * ppm, t.top.d * ppm);
+      c.fill();
+      c.stroke();
+    } else if (isLoose(f)) {
+      // Chaise, tabouret, parasol posés librement.
+      c.fillStyle = alpha(f.color, f.model === "parasol" ? 0.25 : 0.85);
+      c.strokeStyle = "rgba(15, 23, 42, 0.5)";
+      c.lineWidth = 1;
+      c.beginPath();
+      if (f.model === "chaise") c.rect(-w / 2, -h / 2, w, h);
+      else c.ellipse(0, 0, w / 2, h / 2, 0, 0, Math.PI * 2);
+      c.fill();
+      c.stroke();
     } else {
       c.fillStyle = f.type_code === "escalier" ? "#e2e8f0" : alpha(f.color, 0.85);
       c.fillRect(-w / 2, -h / 2, w, h);
@@ -402,9 +439,14 @@ export async function exportPdf(opts: {
       tm(f.name),
       tm(f.type_name),
       `${fmt(f.w)} × ${fmt(f.h)} × ${fmt(f.height)}`,
-      f.storage ? `${f.levels} × ${f.sections}` : "—",
+      f.storage ? `${f.levels} × ${f.sections}` : seatsOf(f) > 0 ? tl("{0} places", [seatsOf(f)]) : "—",
       f.storage ? String(f.product_count) : "—",
     ]);
+  }
+  const covers = fixtures.reduce((s, f) => s + (isTable(f) || f.category === "salle" || f.model === "comptoir_bar" ? seatsOf(f) : 0), 0);
+  if (covers > 0) {
+    y += 2;
+    row(["", "", tl("Couverts (tables, banquettes, bar)"), tl("{0} table(s)", [fixtures.filter(isTable).length]), "", tl("{0} places", [covers]), ""], true);
   }
   const zones = fixtures.filter((f) => f.category === "zone");
   if (zones.length) {

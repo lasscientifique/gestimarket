@@ -40,14 +40,20 @@ Avec les formules **PRO** et **BUSINESS**, la boutique montre les produits de so
 
 Plan de la boutique : posez les meubles (gondoles, frigos, présentoirs…) à leurs dimensions, sur un ou plusieurs étages, puis rangez les produits dans leurs **étages** et **cases**. Le plan s'affiche vu de dessus ou en **3D**, avec l'état du stock ou les ventes de chaque meuble.
 
+**Poser un meuble** : glissez-le de la palette sur le plan, ou cliquez dessus : il se pose au centre de la vue, à la place libre la plus proche. Au doigt (tablette, téléphone) : touchez le meuble dans la palette, puis l'endroit du plan. Sur téléphone, la palette s'ouvre par le bouton **Meubles** ; cherchez un meuble par son nom. Le panneau du meuble règle sa position (**X**, **Y**), son **angle**, son **niveau** et ses **places**. **Sélection** (au doigt) : un cadre ou des appuis choisissent plusieurs meubles. **Ctrl + C** puis **Ctrl + V** copie des meubles, aussi vers un autre niveau ; **Dupliquer le niveau** copie tout un étage avec ses meubles.
+
+**Restaurant, pâtisserie, bar** : la palette a deux familles de plus. **Salle** : tables rondes, carrées et rectangulaires, box, banquettes, mange-debout, chaises, tabourets, parasols. **Cuisine et laboratoire** : plans de travail, cuisinière, fours, four à pain, échelle pâtissière, plonge. Une table est numérotée par son code (**T1**, **T2**…) ; son nombre de places se change dans son panneau (une table de 4 poussée à 5). Le plan compte les **couverts du niveau** ; l'impression et le PDF listent les tables et leurs places. Dans **Créer ma boutique**, un restaurant, une pâtisserie ou un bar choisit son **format** (restaurant à table ou fast-food ; vente ou salon de thé ; bar ou maquis), les **couverts souhaités**, une **terrasse** devant l'entrée et la **cuisine** ou le **laboratoire** au fond.
+
+**Entrée principale** : cochez **Entrée principale du niveau** sur une porte : le chemin de « Localiser un produit » part de là.
+
 **Versions du plan** : en mode modification, le bouton **Versions** enregistre le plan tel qu'il est, sous un nom (par exemple « Avant les fêtes »). **Revenir** remet les niveaux, les meubles et les produits rangés comme dans cette version (code PIN de gestionnaire). Le plan actuel est d'abord gardé dans les versions : vous pouvez donc annuler ce retour. Le stock ne change pas. Une copie **auto** est aussi faite toute seule avant un gros changement : meuble garni ou niveau supprimé, plan redessiné par l'assistant, dessin du bâtiment changé.
 
-**3D lente** : si la 3D saccade en « Réaliste », elle passe toute seule en « Simple » (une seule fois sur l'appareil) ; le bouton en haut de la 3D la remet en « Réaliste ».
+**3D lente** : si la 3D saccade en « Réaliste », elle passe toute seule en « Simple » (une seule fois sur l'appareil) ; le bouton en haut de la 3D la remet en « Réaliste ». Si elle reste lente en « Simple », un bandeau propose le plan vu de dessus, plus fluide ; ce choix est retenu sur l'appareil.
 
 ## Localiser un produit
 
 **Ctrl + K** ou Localiser un produit : tapez le nom ou scannez le code-barres.
 
 - **Dessus** : le meuble clignote sur le plan.
-- **3D et chemin** : la boutique en 3D, avec le chemin depuis l'entrée.
+- **3D et chemin** : la boutique en 3D, avec le chemin depuis l'entrée. **Je suis ici** : touchez le sol à l'endroit où vous êtes ; le chemin et la visite partent de là.
 - **Visite** : la caméra part de l'entrée, à hauteur d'homme, et **marche toute seule** jusqu'au meuble, puis montre l'étage et la case. Pause, recommencer, vitesse ×2, « Regarder autour » pour marcher librement, plein écran sur téléphone.

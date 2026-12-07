@@ -2,8 +2,15 @@
 import * as THREE from "three";
 
 const cache = new Map<string, THREE.Material>();
+/** Matériaux légers (qualité « Simple ») : éclairage simple, bien plus rapide sur un téléphone ou un vieil ordinateur. */
+const lightCache = new Map<string, THREE.Material>();
+let lightMode = false;
 
-function std(params: THREE.MeshStandardMaterialParameters) {
+function std(params: THREE.MeshStandardMaterialParameters): THREE.Material {
+  if (lightMode) {
+    const { color, emissive, emissiveIntensity, transparent, opacity, depthWrite, map } = params;
+    return new THREE.MeshLambertMaterial({ color, emissive, emissiveIntensity, transparent, opacity, depthWrite, map });
+  }
   return new THREE.MeshStandardMaterial(params);
 }
 
@@ -44,16 +51,27 @@ const BASE: Record<string, () => THREE.Material> = {
  * Matériau par clé : « metal », « glass »… ou « paint:#3b82f6 » (peinture de la couleur du meuble),
  * « sign:#3b82f6 » (enseigne lumineuse), « zone:#dbeafe » (sol d'une pièce).
  */
-export function material(key: string): THREE.Material {
-  let m = cache.get(key);
+export function material(key: string, light = false): THREE.Material {
+  const store = light ? lightCache : cache;
+  let m = store.get(key);
   if (m) return m;
+  lightMode = light;
   const [kind, color] = key.split(":");
   if (kind === "paint") m = std({ color, roughness: 0.55, metalness: 0.1 });
   else if (kind === "sign") m = std({ color, emissive: color, emissiveIntensity: 0.55, roughness: 0.4 });
   else if (kind === "zone") m = std({ color, transparent: true, opacity: 0.45, roughness: 0.9, depthWrite: false });
   else if (kind === "solid") m = std({ color, roughness: 0.7 });
   else m = (BASE[kind] ?? BASE.white)();
-  cache.set(key, m);
+  lightMode = false;
+  store.set(key, m);
+  return m;
+}
+
+/** Matériau de surface (sol, produits) : standard, ou léger en qualité « Simple ». */
+export function surface(params: THREE.MeshStandardMaterialParameters, light: boolean): THREE.Material {
+  lightMode = light;
+  const m = std(params);
+  lightMode = false;
   return m;
 }
 
