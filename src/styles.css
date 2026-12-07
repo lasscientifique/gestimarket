@@ -1693,3 +1693,7 @@ input, select, textarea { border-radius: 10px; }
   .order-line { grid-template-columns: 1fr 60px 90px 30px; }
   .order-line-total { display: none; }
 }
+/* Téléphone : quatre boutons sous le ticket (vider, attente, mettre en commande, encaisser) ; « Encaisser » reste à l'écran. */
+@media (max-width: 520px) {
+  .ticket-actions .ta-label, .ticket-actions .btn-lg .kbd { display: none; }
+}

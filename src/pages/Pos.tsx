@@ -977,7 +977,7 @@ export default function PosPage() {
               <Trash2 size={16} />
             </button>
             <button className="btn" onClick={holdCurrent} disabled={!cart.length} title={tl("Mettre en attente (le client a oublié quelque chose…)")}>
-              <PauseCircle size={16} />  {tl("Attente")}</button>
+              <PauseCircle size={16} /><span className="ta-label">  {tl("Attente")}</span></button>
             <button className="btn" onClick={toOrder} disabled={!cart.length} title={tl("Mettre en commande : à retirer plus tard (date, acompte, modèle)")}>
               <CalendarClock size={16} />
             </button>
