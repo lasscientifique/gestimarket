@@ -159,8 +159,10 @@ Deno.serve(async (req) => {
     return text("Erreur d'enregistrement.", 500); // Meta renvoie la notification plus tard.
   }
   // Le client vient d'écrire : ses cartes en attente partent maintenant (fenêtre de 24 heures ouverte).
-  await Promise.allSettled(
-    [...writers].map((phone) =>
+  // Sugu Eden : les avis de commande en attente aussi (sugu_worker_kick réveille sugu-worker par pg_net s'il y a
+  // quelque chose à envoyer, sinon ne fait rien ; sa tâche de chaque minute prend le relais en cas d'échec).
+  await Promise.allSettled([
+    ...[...writers].map((phone) =>
       fetch(`${SUPABASE_URL}/functions/v1/gm-cartes`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -168,6 +170,7 @@ Deno.serve(async (req) => {
         signal: AbortSignal.timeout(8000),
       }).then((r) => r.body?.cancel())
     ),
-  );
+    ...(writers.size ? [rpc("sugu_worker_kick", {})] : []),
+  ]);
   return text("ok");
 });
