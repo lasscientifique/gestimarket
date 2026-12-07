@@ -101,6 +101,22 @@ export const PAGE_HELP: Record<string, PageHelp> = {
     steps: [tl("Créez le client (nom, téléphone)."), tl("Un gérant fixe son plafond de crédit (0 = crédit interdit)."), tl("Encaissez ses règlements avec le bouton « main avec pièces ».")],
     tips: [tl("Le relevé de compte liste tous les achats et règlements.")],
   },
+  orders: {
+    title: tl("Commandes à l'avance"),
+    purpose: tl("Noter une commande à retirer plus tard (gâteau, plateau traiteur, repas de fête) : client, date et heure de retrait, modèle, acompte. Le jour venu, la caisse la retire et encaisse le reste."),
+    steps: [
+      tl("« Nouvelle commande » : choisissez le client, la date et l'heure de retrait, puis les produits ou un article sur mesure avec son prix. Ajoutez la description, une photo du modèle et l'acompte reçu."),
+      tl("En caisse, le bouton « Mettre en commande » (calendrier, à côté de « Attente ») transforme le panier en commande."),
+      tl("Imprimez le bon pour le client et la fiche de préparation (sans les prix) pour le laboratoire ou la cuisine. Marquez la commande « Prête » quand elle est faite ; « Prévenir » ouvre WhatsApp avec un message prêt à envoyer."),
+      tl("Au retrait, le caissier ouvre « Commandes » en caisse, choisit « Retrait » et encaisse le reste : la vente reprend les prix de la commande et l'acompte déjà payé."),
+    ],
+    tips: [
+      tl("L'acompte entre dans la caisse et le rapport Z du jour où il est reçu ; il reste réservé à la commande et ne rembourse aucune dette."),
+      tl("Le prix est figé à la commande : un changement de prix du produit avant le retrait ne la change pas."),
+      tl("Commande annulée avec un acompte : il reste sur le compte du client (il le dépense en caisse), il lui est rendu, ou la boutique le garde. Rendre ou garder demande le PIN d'un gestionnaire."),
+      tl("Le tableau de bord rappelle les commandes du jour, de demain et en retard ; en caisse, le bouton « Commandes » montre le nombre de commandes à retirer aujourd'hui ou en retard."),
+    ],
+  },
   products: {
     title: tl("Produits"),
     purpose: tl("Gérer le catalogue : code-barres obligatoire, photos, catégories, marque, référence, prix, conditionnements (carton, sac…), stock, emplacement et péremption."),

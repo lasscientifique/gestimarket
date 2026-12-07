@@ -9,6 +9,7 @@ import { dateTime, fromMinor, money, qty } from "../lib/format";
 import type { CashierStats } from "../types";
 import { locale, tl } from "../lib/i18n";
 import { every } from "../lib/visibility";
+import { OrdersBanner } from "./Orders";
 
 /** Tableau de bord du caissier : statistiques de sa session de caisse. */
 export default function CashierDashboardPage() {
@@ -49,6 +50,8 @@ export default function CashierDashboardPage() {
           </>
         }
       />
+
+      <OrdersBanner />
 
       {!s ? (
         <div className="card">

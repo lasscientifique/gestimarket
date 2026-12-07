@@ -62,6 +62,19 @@ pub async fn open_contact(app: AppHandle, kind: String, number: Option<String>) 
             }
             url
         }
+        // Commande prête (0.40) : message prérempli au client, « numéro|texte » ; la boutique l'envoie elle-même.
+        "whatsapp_to" => {
+            let raw = number.unwrap_or_default();
+            let (to, text) = raw.split_once('|').unwrap_or(("", ""));
+            let digits: String = to.chars().filter(char::is_ascii_digit).collect();
+            if !(8..=15).contains(&digits.len()) {
+                return invalid("Numéro WhatsApp du client invalide.");
+            }
+            if text.trim().is_empty() || text.chars().count() > 1000 || text.chars().any(|c| c.is_control() && c != '\n') {
+                return invalid("Message à partager invalide.");
+            }
+            format!("https://wa.me/{digits}?text={}", percent_encode(text))
+        }
         "whatsapp_gm" => {
             let digits: String = number.unwrap_or_default().chars().filter(char::is_ascii_digit).collect();
             if !(8..=15).contains(&digits.len()) {

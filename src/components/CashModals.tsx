@@ -198,6 +198,7 @@ export function SessionSummary({ session }: { session: CashSession }) {
         {session.credit_note_sales > 0 && <div className="kv"><span>{tl("Payé par avoir")}</span><span>{money(session.credit_note_sales)}</span></div>}
         {session.account_sales > 0 && <div className="kv"><span>{tl("Payé avec les fonds des clients")}</span><span>{money(session.account_sales)}</span></div>}
         {session.loyalty_sales > 0 && <div className="kv"><span>{tl("Payé avec le bonus fidélité")}</span><span>{money(session.loyalty_sales)}</span></div>}
+        {session.deposit_sales > 0 && <div className="kv"><span>{tl("Payé avec des acomptes de commande")}</span><span>{money(session.deposit_sales)}</span></div>}
         <div className="kv kv-strong"><span>{tl("Total ventes")}</span><span>{money(session.sales_total)}</span></div>
         {session.returns_count > 0 && (
           <div className="kv"><span>{tl("Retours ({0})", [session.returns_count])}</span><span>-{money(session.returns_total)}</span></div>

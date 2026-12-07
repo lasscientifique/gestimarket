@@ -56,3 +56,19 @@ The “Other tills” button shows colleagues' tickets live. A customer can be *
 ## Returns and credit notes
 
 Sales history or Returns & credit notes: choose the sale, the returned items, then the refund: cash, **credit note** (numbered voucher, payable at the till) or on the customer's account. A damaged item is not put back in stock.
+
+## Advance orders
+
+Birthday cake, catering platter, party meal: the customer orders today and picks up later. Menu **Advance orders**, or at the till the **Make it an order** button (calendar, next to “Hold”), which takes over the cart.
+- Choose the **customer** (or create them with their WhatsApp phone), the **pickup date and time**, and delivery with the address if needed.
+- Add the **products**, or a **custom item** with a typed price. Each line can have a note (“write Happy birthday”, “no chili”). Add the **description** and a **photo of the model**.
+- The **price is fixed** when ordering: if it changes before pickup, the order keeps its price.
+- The **deposit** (cash or mobile payment) goes into the till and the Z report of the day it is received. It stays reserved for the order: it does not pay off a customer's debt. A deposit can also be added later.
+
+Print the **order form** for the customer and the **preparation sheet** (without prices, with the photo) for the bakehouse or kitchen; **Preparation list** adds up the quantities of the orders shown. When the order is done, mark it **Ready**; **Notify** opens WhatsApp with a message ready for the customer.
+
+The Today, Tomorrow, Upcoming, Late and Ready tabs sort the orders. The dashboard reminds you of them, and at the till the **Orders** button shows how many are to be picked up today or are late.
+
+**Pickup**: at the till, **Orders** button, then **Pick up** on the order. The sale uses the order's prices, deducts the deposit, and the cashier collects the rest (cash with change, mobile payment, or on the customer's account). If the deposit is more than the total, the surplus stays as funds on the customer's account. Cancelling that sale puts the order back to “Ready”.
+
+**Cancellation**: the reason is required. If there is a deposit, choose: **left on the customer's account** (they spend it at the till), **refunded** (cash from the till or mobile payment) or **kept by the shop** (compensation counted in sales). Refunding or keeping needs the PIN of a manager or the administrator.

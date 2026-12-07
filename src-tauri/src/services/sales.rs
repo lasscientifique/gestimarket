@@ -112,6 +112,18 @@ pub struct SaleItemInput {
     /// Article libre : code-barres scanné, inconnu du catalogue (repris dans « À enregistrer »).
     #[serde(default)]
     pub free_code: Option<String>,
+    /// Prix figé par une commande à l'avance (rempli par `orders::collect`, jamais reçu de l'écran).
+    #[serde(skip)]
+    pub order_price: Option<i64>,
+}
+
+/// Retrait d'une commande à l'avance (rempli par `orders::collect`, jamais reçu de l'écran) :
+/// son acompte paie d'abord la vente, et la commande passe à « retirée » dans la même transaction.
+#[derive(Debug, Clone)]
+pub struct OrderLink {
+    pub id: i64,
+    pub number: String,
+    pub deposit: i64,
 }
 
 /// Prix maximal d'un article libre (unités mineures de la devise) : protège des fautes de frappe énormes.
@@ -146,6 +158,9 @@ pub struct SaleInput {
     /// Code PIN qui valide les articles libres quand le réglage « free_item_level » l'exige, vérifié par `rpc`.
     #[serde(default)]
     pub free_pin: Option<String>,
+    /// Retrait d'une commande à l'avance (jamais reçu de l'écran).
+    #[serde(skip)]
+    pub order: Option<OrderLink>,
 }
 
 #[derive(Debug, Serialize)]
@@ -753,7 +768,8 @@ pub fn create_sale_approved(
                 track_stock: false,
                 base_quantity: qty,
                 packaging_id: None,
-                price_kind: "free",
+                // Ligne d'une commande : prix et article libre déjà validés à la prise de commande.
+                price_kind: if item.order_price.is_some() { "order" } else { "free" },
                 regular_price: None,
                 promotion_id: None,
                 variant_id: None,
@@ -766,13 +782,20 @@ pub fn create_sale_approved(
             [item.product_id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
         )?;
-        if !active {
+        // Ligne d'une commande à l'avance : prix figé à la commande, même si le produit a été archivé depuis.
+        let ordered = item.order_price.is_some();
+        if !active && !ordered {
             return invalid(format!("Le produit « {name} » est archivé."));
         }
         // Prix normal, de gros ou promotion du jour (le plus bas), relu en base.
         // Conditionnement : prix du carton / sac, stock décompté en unités de base.
-        let variant = variants::check_line(&tx, item.product_id, item.variant_id, true)?;
-        let priced = price_line(&tx, item.product_id, item.packaging_id, item.variant_id, qty, wholesale_customer, &today)?;
+        let variant = variants::check_line(&tx, item.product_id, item.variant_id, !ordered)?;
+        let mut priced = price_line(&tx, item.product_id, item.packaging_id, item.variant_id, qty, wholesale_customer, &today)?;
+        if let Some(p) = item.order_price {
+            priced.unit_price = p;
+            priced.kind = "order";
+            priced.promotion_id = None;
+        }
         // « Robe wax (Rouge, M) — Lot de 3 »
         let full = match &variant {
             Some(v) => format!("{name} ({})", v.label),
@@ -815,7 +838,7 @@ pub fn create_sale_approved(
             base_quantity: base_qty,
             packaging_id: item.packaging_id,
             price_kind: priced.kind,
-            regular_price: (priced.kind != "retail").then_some(priced.regular_price),
+            regular_price: (priced.kind != "retail" && priced.kind != "order").then_some(priced.regular_price),
             promotion_id: priced.promotion_id,
             variant_id: item.variant_id,
             free_code: None,
@@ -847,7 +870,8 @@ pub fn create_sale_approved(
     let all_discount: i64 = lines.iter().map(|l| l.discount).sum::<i64>() + discount;
     let mut discount_approved_by: Option<i64> = None;
     let mut discount_note = String::new();
-    if all_discount > 0 && all_discount * 100 > free_percent * gross_total {
+    // Retrait d'une commande : ses remises ont été validées à la prise de commande.
+    if input.order.is_none() && all_discount > 0 && all_discount * 100 > free_percent * gross_total {
         let level_ok = |u: &SessionUser| crate::state::role_level(&u.role) >= discount_level;
         let approved = if level_ok(user) { Some(user) } else { approver.filter(|a| level_ok(a)) };
         let Some(a) = approved else {
@@ -905,7 +929,12 @@ pub fn create_sale_approved(
     if (account_explicit > 0 || loyalty_amount > 0) && input.customer_id.is_none() {
         return invalid("Choisissez le client pour payer avec son compte ou son bonus fidélité.");
     }
-    let non_cash: i64 = payments.iter().filter(|p| p.method != "cash").map(|p| p.amount).sum::<i64>() + account_explicit + loyalty_amount;
+    // Retrait d'une commande : son acompte (déjà encaissé, réservé à la commande) paie d'abord.
+    // S'il dépasse le montant de la vente, le surplus devient des fonds sur le compte du client.
+    let deposit_paid = input.order.as_ref().map_or(0, |o| o.deposit.clamp(0, total));
+    let deposit_extra = input.order.as_ref().map_or(0, |o| (o.deposit - deposit_paid).max(0));
+    let non_cash: i64 =
+        payments.iter().filter(|p| p.method != "cash").map(|p| p.amount).sum::<i64>() + account_explicit + loyalty_amount + deposit_paid;
     if non_cash > total {
         return invalid("Les paiements électroniques dépassent le montant à payer (la monnaie ne se rend qu'en espèces).");
     }
@@ -974,7 +1003,7 @@ pub fn create_sale_approved(
             methods.push(p.method.as_str());
         }
     }
-    for (method, amount) in [("account", funds_used), ("loyalty", loyalty_amount)] {
+    for (method, amount) in [("account", funds_used), ("loyalty", loyalty_amount), ("deposit", deposit_paid)] {
         if amount > 0 {
             methods.push(method);
         }
@@ -1049,6 +1078,30 @@ pub fn create_sale_approved(
             )?;
         }
     }
+    if let Some(o) = &input.order {
+        if deposit_paid > 0 {
+            tx.execute(
+                "INSERT INTO sale_payments (sale_id, method, amount, tendered, reference, created_at) VALUES (?1, 'deposit', ?2, ?2, ?3, ?4)",
+                params![sale_id, deposit_paid, o.number, now],
+            )?;
+        }
+        let done = tx.execute(
+            "UPDATE orders SET status = 'collected', sale_id = ?1, collected_at = ?2, updated_at = ?2,
+                    deposit_outcome = CASE WHEN ?3 > 0 THEN 'funds' ELSE deposit_outcome END,
+                    deposit_outcome_amount = deposit_outcome_amount + ?3
+             WHERE id = ?4 AND status IN ('todo', 'ready')",
+            params![sale_id, now, deposit_extra, o.id],
+        )?;
+        if done != 1 {
+            return invalid("Cette commande est déjà retirée ou annulée.");
+        }
+        if deposit_extra > 0 {
+            if let Some(customer_id) = input.customer_id {
+                tx.execute("UPDATE customers SET balance = balance - ?1 WHERE id = ?2", params![deposit_extra, customer_id])?;
+            }
+        }
+        audit::log(&tx, user, "Retrait de commande", "order", Some(o.id), format!("{} : vente {number}", o.number))?;
+    }
     for p in payments.iter().filter(|p| p.method != "cash") {
         tx.execute(
             "INSERT INTO sale_payments (sale_id, method, amount, tendered, reference, phone, created_at)
@@ -1113,7 +1166,34 @@ pub fn cancel_sale(conn: &mut Connection, user: &SessionUser, id: i64, reason: &
     if sale.returned_total > 0 || sale.items.iter().any(|i| i.returned_quantity > 0.0) {
         return invalid("Des articles de cette vente ont déjà été retournés : elle ne peut plus être annulée.");
     }
+    // Commande liée : retirée (elle redevient « prête », son acompte lui revient) ou annulée avec
+    // l'acompte conservé (cette vente garde l'acompte : elle ne s'annule pas).
+    let order: Option<(i64, String, String, Option<String>, i64)> = conn
+        .query_row(
+            "SELECT id, number, status, deposit_outcome, deposit_outcome_amount FROM orders WHERE sale_id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .optional()?;
+    if order.as_ref().is_some_and(|o| o.2 == "cancelled") {
+        return invalid("Cette vente garde l'acompte d'une commande annulée : elle ne peut pas être annulée.");
+    }
     let tx = conn.transaction()?;
+    if let Some((order_id, order_number, _, outcome, extra)) = &order {
+        tx.execute(
+            "UPDATE orders SET status = 'ready', sale_id = NULL, collected_at = NULL, updated_at = ?1,
+                    deposit_outcome = NULL, deposit_outcome_amount = 0
+             WHERE id = ?2",
+            params![db::now(), order_id],
+        )?;
+        // Surplus d'acompte mis en fonds au retrait : il revient à la commande.
+        if outcome.as_deref() == Some("funds") && *extra > 0 {
+            if let Some(customer_id) = sale.customer_id {
+                tx.execute("UPDATE customers SET balance = balance + ?1 WHERE id = ?2", params![extra, customer_id])?;
+            }
+        }
+        audit::log(&tx, user, "Commande à retirer de nouveau", "order", Some(*order_id), format!("{order_number} : vente {} annulée", sale.number))?;
+    }
     for p in sale.payments.iter().filter(|p| p.method == "credit_note") {
         tx.execute(
             "UPDATE credit_notes SET balance = balance + ?1, status = CASE WHEN status = 'used' THEN 'active' ELSE status END WHERE code = ?2",
@@ -1240,9 +1320,11 @@ pub fn list_electronic(conn: &Connection, f: &ElectronicFilter) -> AppResult<Vec
             SELECT sp.created_at AS d, 'sale' AS src, s.id, s.number, sp.method, sp.amount, sp.reference, sp.phone, c.name, u.full_name
               FROM sale_payments sp JOIN sales s ON s.id = sp.sale_id
               JOIN users u ON u.id = s.user_id LEFT JOIN customers c ON c.id = s.customer_id
-             WHERE s.status = 'completed' AND sp.method NOT IN ('cash', 'credit_note', 'account', 'loyalty')
+             WHERE s.status = 'completed' AND sp.method NOT IN ('cash', 'credit_note', 'account', 'loyalty', 'deposit')
             UNION ALL
-            SELECT cp.created_at, 'customer_payment', NULL, 'Règlement client', cp.method, cp.amount, cp.reference, cp.phone, c.name, u.full_name
+            SELECT cp.created_at, 'customer_payment', NULL,
+                   CASE WHEN cp.kind IN ('deposit', 'deposit_refund') THEN 'Acompte de commande' ELSE 'Règlement client' END,
+                   cp.method, cp.amount, cp.reference, cp.phone, c.name, u.full_name
               FROM customer_payments cp JOIN customers c ON c.id = cp.customer_id LEFT JOIN users u ON u.id = cp.user_id
              WHERE cp.method <> 'cash'
          )

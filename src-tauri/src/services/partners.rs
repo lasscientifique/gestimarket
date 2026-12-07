@@ -274,6 +274,11 @@ pub fn archive_customer(conn: &Connection, user: &SessionUser, id: i64) -> AppRe
     if balance < 0 {
         return invalid("Ce client a encore des fonds sur son compte : rendez-les ou laissez-le les dépenser avant de l'archiver.");
     }
+    let open_orders: i64 =
+        conn.query_row("SELECT COUNT(*) FROM orders WHERE customer_id = ?1 AND status IN ('todo', 'ready')", [id], |r| r.get(0))?;
+    if open_orders > 0 {
+        return invalid("Ce client a une commande en cours : retirez-la ou annulez-la avant de l'archiver.");
+    }
     conn.execute("UPDATE customers SET active = 0 WHERE id = ?1", [id])?;
     audit::log(conn, user, "Archivage de client", "customer", Some(id), name)?;
     Ok(())
@@ -391,7 +396,10 @@ pub fn refund_funds(conn: &mut Connection, user: &SessionUser, approver: &Sessio
 #[derive(Debug, Serialize)]
 pub struct StatementLine {
     pub date: String,
-    pub kind: String, // "sale" | "payment" (versement) | "refund" (fonds rendus) | "return" (retour sur le compte)
+    /// "sale" | "payment" (versement) | "refund" (fonds rendus) | "return" (retour sur le compte)
+    /// | "deposit" (acompte d'une commande, réservé : sans effet sur le solde) | "deposit_refund" (acompte rendu)
+    /// | "deposit_funds" (acompte laissé en fonds sur le compte).
+    pub kind: String,
     pub reference: String,
     pub sale_id: Option<i64>,
     pub total: i64,
@@ -406,9 +414,16 @@ pub fn statement(conn: &Connection, customer_id: i64) -> AppResult<Vec<Statement
         "SELECT created_at, 'sale', number, id, total, credit_amount + account_amount, payment_method
            FROM sales WHERE customer_id = ?1 AND status = 'completed'
          UNION ALL
-         SELECT created_at, CASE WHEN kind = 'refund' THEN 'refund' ELSE 'payment' END,
-                CASE WHEN kind = 'refund' THEN 'Fonds rendus' ELSE 'Versement' END, NULL, ABS(amount), -amount, method
-           FROM customer_payments WHERE customer_id = ?1
+         SELECT cp.created_at,
+                CASE WHEN cp.kind IN ('refund', 'deposit', 'deposit_refund') THEN cp.kind ELSE 'payment' END,
+                CASE WHEN cp.kind IN ('deposit', 'deposit_refund') THEN COALESCE(o.number, '')
+                     WHEN cp.kind = 'refund' THEN 'Fonds rendus' ELSE 'Versement' END,
+                NULL, ABS(cp.amount), CASE WHEN cp.kind IN ('deposit', 'deposit_refund') THEN 0 ELSE -cp.amount END, cp.method
+           FROM customer_payments cp LEFT JOIN orders o ON o.id = cp.order_id WHERE cp.customer_id = ?1
+         UNION ALL
+         SELECT COALESCE(o.cancelled_at, o.collected_at, o.updated_at, o.created_at), 'deposit_funds', o.number, o.sale_id,
+                o.deposit_outcome_amount, -o.deposit_outcome_amount, NULL
+           FROM orders o WHERE o.customer_id = ?1 AND o.deposit_outcome = 'funds' AND o.deposit_outcome_amount > 0
          UNION ALL
          SELECT r.created_at, 'return', r.number, r.sale_id, r.total, -(r.total - r.loyalty_refund), r.refund_method
            FROM returns r WHERE r.customer_id = ?1 AND r.refund_method = 'debt'

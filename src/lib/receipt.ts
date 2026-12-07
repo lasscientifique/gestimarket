@@ -1,4 +1,4 @@
-import type { CreditNote, Sale, SaleReturn, Settings, ZData } from "../types";
+import type { CreditNote, Order, Sale, SaleReturn, Settings, ZData } from "../types";
 import { barcodeSvg } from "../components/LabelsModal";
 import { customerLines, dateTime, money, paymentLabelShop, qty } from "./format";
 import { inAppWebView, notify } from "./device";
@@ -241,4 +241,86 @@ export function zReportHtml(d: ZData, kind: "X" | "Z", settings: Settings): stri
 
 export function printZReport(d: ZData, kind: "X" | "Z", settings: Settings, a4 = false) {
   printHtml(zReportHtml(d, kind, settings), a4 ? undefined : Number(settings.receipt_width || 80));
+}
+
+// ───────────── Commandes à l'avance (0.40) ─────────────
+
+/** Bon de commande (remis au client, avec les prix) ou fiche de préparation (`lab` : sans les prix,
+ *  description et photo en grand, pour le laboratoire ou la cuisine). */
+export function orderHtml(o: Order, settings: Settings, lab: boolean): string {
+  const lines = o.items
+    .map(
+      (i) => `
+      <div class="r-item">
+        <div class="r-name">${lab ? `<strong>${qty(i.quantity)} × </strong>` : ""}${esc(i.name)}</div>
+        ${lab ? "" : `<div class="r-row"><span>${qty(i.quantity)} ${esc(i.unit)} × ${money(i.unit_price, false)}</span><span>${money(i.total, false)}</span></div>`}
+        ${i.note ? `<div class="r-row r-small"><span>${ts("Note :")} ${esc(i.note)}</span></div>` : ""}
+      </div>`,
+    )
+    .join("");
+  const deposits = o.payments
+    .map((p) =>
+      row(
+        (p.kind === "deposit_refund" ? ts("Acompte rendu") : ts("Acompte")) + ` (${esc(paymentLabelShop(p.method))})`,
+        (p.amount < 0 ? "-" : "") + money(Math.abs(p.amount)),
+      ),
+    )
+    .join("");
+  return `
+  <div class="receipt">
+    ${lab ? "" : shopHeader(settings)}
+    <div class="r-center r-title">${lab ? ts("FICHE DE PRÉPARATION") : ts("BON DE COMMANDE")}</div>
+    ${row(ts("Commande"), esc(o.number))}
+    ${row(o.delivery ? ts("Livraison le") : ts("Retrait le"), dateTime(o.due_at), true)}
+    ${row(ts("Client"), esc(o.customer_name))}
+    ${o.customer_phone ? row(ts("Téléphone"), esc(o.customer_phone)) : ""}
+    ${o.delivery && o.address ? `<div class="r-row r-small"><span>${ts("Adresse :")} ${esc(o.address)}</span></div>` : ""}
+    ${o.status === "cancelled" ? `<div class="r-center r-strong">*** ${ts("COMMANDE ANNULÉE")} ***</div>` : ""}
+    <div class="r-sep"></div>
+    ${lines}
+    ${o.description ? `<div class="r-sep"></div><div class="${lab ? "r-strong" : ""}">${esc(o.description).replace(/\r?\n/g, "<br />")}</div>` : ""}
+    ${lab && o.photo_id ? `<div class="r-center"><img class="r-photo" src="${mediaUrl(o.photo_id)}" alt="" /></div>` : ""}
+    ${lab && o.note ? `<div class="r-row r-small"><span>${ts("Note :")} ${esc(o.note)}</span></div>` : ""}
+    ${lab
+      ? ""
+      : `<div class="r-sep"></div>
+    ${row(ts("TOTAL"), money(o.total), true)}
+    ${deposits}
+    ${o.status === "todo" || o.status === "ready" ? row(ts("Reste à payer"), money(o.balance_due), true) : ""}
+    <div class="r-sep"></div>
+    <div class="r-center r-small">${ts("Présentez ce bon au retrait de votre commande.")}</div>
+    <div class="r-center">${esc(settings.receipt_footer)}</div>`}
+    <div class="r-center r-small">${ts("Commande prise le")} ${dateTime(o.created_at)}${o.created_by_name ? ` · ${esc(o.created_by_name)}` : ""}</div>
+  </div>`;
+}
+
+export function printOrder(o: Order, settings: Settings, lab: boolean) {
+  printHtml(orderHtml(o, settings, lab), Number(settings.receipt_width || 80));
+}
+
+/** Liste à préparer : quantités totales par article, puis chaque commande (sans les prix). */
+export function printProductionList(orders: Order[], totals: [string, number][], settings: Settings, title: string) {
+  const sum = totals.map(([name, n]) => row(esc(name), qty(n), true)).join("");
+  const each = orders
+    .map(
+      (o) => `
+      <div class="r-item">
+        <div class="r-row r-strong"><span>${dateTime(o.due_at)}</span><span>${esc(o.number)}</span></div>
+        <div class="r-small">${esc(o.customer_name)}</div>
+        ${o.items.map((i) => `<div class="r-row"><span>${qty(i.quantity)} × ${esc(i.name)}${i.note ? ` — ${esc(i.note)}` : ""}</span><span></span></div>`).join("")}
+        ${o.description ? `<div class="r-small">${esc(o.description)}</div>` : ""}
+      </div>`,
+    )
+    .join("");
+  printHtml(
+    `<div class="receipt">
+      <div class="r-center r-title">${ts("LISTE À PRÉPARER")}</div>
+      <div class="r-center">${esc(title)}</div>
+      <div class="r-sep"></div>
+      ${sum}
+      <div class="r-sep"></div>
+      ${each}
+    </div>`,
+    Number(settings.receipt_width || 80),
+  );
 }

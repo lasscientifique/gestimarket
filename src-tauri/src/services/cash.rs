@@ -37,6 +37,8 @@ pub struct CashSession {
     /// Ventes payées avec les fonds du compte client, et avec le bonus fidélité.
     pub account_sales: i64,
     pub loyalty_sales: i64,
+    /// Ventes payées avec l'acompte d'une commande (encaissé plus tôt, compté dans les règlements clients).
+    pub deposit_sales: i64,
     /// Retours de la session : nombre, montant rendu, dont espèces sorties du tiroir.
     pub returns_count: i64,
     pub returns_total: i64,
@@ -79,6 +81,7 @@ fn session_from_row(r: &Row) -> rusqlite::Result<CashSession> {
         credit_note_sales: 0,
         account_sales: 0,
         loyalty_sales: 0,
+        deposit_sales: 0,
         returns_count: 0,
         returns_total: 0,
         refunds_cash: 0,
@@ -119,14 +122,15 @@ fn fill_summary(conn: &Connection, s: &mut CashSession) -> AppResult<()> {
         [s.id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    (s.credit_note_sales, s.account_sales, s.loyalty_sales) = conn.query_row(
+    (s.credit_note_sales, s.account_sales, s.loyalty_sales, s.deposit_sales) = conn.query_row(
         "SELECT COALESCE(SUM(CASE WHEN sp.method = 'credit_note' THEN sp.amount END), 0),
                 COALESCE(SUM(CASE WHEN sp.method = 'account' THEN sp.amount END), 0),
-                COALESCE(SUM(CASE WHEN sp.method = 'loyalty' THEN sp.amount END), 0)
+                COALESCE(SUM(CASE WHEN sp.method = 'loyalty' THEN sp.amount END), 0),
+                COALESCE(SUM(CASE WHEN sp.method = 'deposit' THEN sp.amount END), 0)
          FROM sale_payments sp JOIN sales sa ON sa.id = sp.sale_id
          WHERE sa.session_id = ?1 AND sa.status = 'completed'",
         [s.id],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
     )?;
     (s.returns_count, s.returns_total, s.refunds_cash) = conn.query_row(
         "SELECT COUNT(*), COALESCE(SUM(total), 0), COALESCE(SUM(CASE WHEN refund_method = 'cash' THEN total - loyalty_refund END), 0)

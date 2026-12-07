@@ -9,6 +9,7 @@ import { dateTime, fromMinor, money, paymentLabel, percent, qty, shortDay } from
 import type { BackupStatus, Dashboard } from "../types";
 import { locale, tl } from "../lib/i18n";
 import { every } from "../lib/visibility";
+import { OrdersBanner } from "./Orders";
 
 export default function DashboardPage() {
   const { toast, user } = useApp();
@@ -45,6 +46,8 @@ export default function DashboardPage() {
             <RefreshCw size={16} />  {tl("Actualiser")}</button>
         }
       />
+
+      <OrdersBanner />
 
       {backup && (backup.stale || backup.error) && (
         <div className="alert alert-danger">

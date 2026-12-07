@@ -98,6 +98,7 @@ fn sale_input(items: Vec<(i64, f64)>, method: &str, paid: i64, customer: Option<
         client_ref: None,
         discount_pin: None,
         free_pin: None,
+        order: None,
     }
 }
 
@@ -551,7 +552,7 @@ fn migration_from_version_1_keeps_existing_data() {
     .unwrap();
     db::migrate_for_test(&conn).unwrap();
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-    assert_eq!(count("PRAGMA user_version"), 18);
+    assert_eq!(count("PRAGMA user_version"), 19);
     assert_eq!(count("SELECT COUNT(*) FROM sales"), 3);
     assert_eq!(count("SELECT COUNT(*) FROM sale_items"), 2, "pas de suppression en cascade");
     assert_eq!(count("SELECT COUNT(*) FROM sale_payments"), 2);
@@ -1125,7 +1126,7 @@ fn migration_6_turns_blocs_into_plan_fixtures() {
     .unwrap();
     db::migrate_for_test(&conn).unwrap();
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-    assert_eq!(count("PRAGMA user_version"), 18);
+    assert_eq!(count("PRAGMA user_version"), 19);
     assert_eq!(count("SELECT COUNT(*) FROM pragma_foreign_key_check"), 0);
     assert_eq!(count("SELECT COUNT(*) FROM fixtures"), 2);
     // Bloc A : 2 étages × 2 cases (la case manquante de l'étage 2 est créée).
@@ -1404,7 +1405,7 @@ fn migration_to_pin_only_staff() {
     .unwrap();
     db::migrate_for_test(&conn).unwrap();
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-    assert_eq!(count("PRAGMA user_version"), 18);
+    assert_eq!(count("PRAGMA user_version"), 19);
     // Plus de mot de passe, sauf pour l'administrateur qui n'a pas encore de PIN.
     assert_eq!(count("SELECT COUNT(*) FROM users WHERE password_hash <> ''"), 1);
     assert_eq!(count("SELECT internet_access FROM users WHERE id = 1"), 1);
@@ -2429,4 +2430,160 @@ fn free_items_are_sold_without_a_product_sheet() {
     let report = reports::sales_report(&conn, &today, &today).unwrap();
     assert_eq!((report.free_total, report.free_lines), (1000 + 250 + 600 + 500, 4));
     assert!(report.by_category.iter().any(|b| b.label == "Articles libres" && b.amount == 2350 && b.margin == 0));
+}
+
+// ───────────────────────────── Commandes à l'avance (0.40) ─────────────────────────────
+
+fn order_customer(conn: &Connection, admin: &SessionUser, name: &str) -> i64 {
+    partners::save_customer(conn, admin, None, partners::CustomerInput {
+        name: name.into(), phone: Some("70 00 00 00".into()), email: None, address: None, notes: None, credit_limit: None, wholesale: None,
+    })
+    .unwrap()
+    .id
+}
+
+fn order_input(customer_id: i64, items: Vec<orders::OrderItemInput>, deposit: i64, client_ref: Option<&str>) -> orders::OrderInput {
+    orders::OrderInput {
+        customer_id,
+        due_at: (chrono::Local::now() + chrono::Duration::days(1)).format("%Y-%m-%dT16:30").to_string(),
+        delivery: false,
+        address: None,
+        description: Some("Écrire : Joyeux anniversaire Awa".into()),
+        photo_id: None,
+        note: None,
+        discount: None,
+        items,
+        client_ref: client_ref.map(String::from),
+        deposit: (deposit > 0).then(|| orders::DepositInput { amount: deposit, method: "cash".into(), reference: None, phone: None }),
+        free_pin: None,
+        discount_pin: None,
+    }
+}
+
+fn expected_cash(conn: &Connection, user: &SessionUser) -> i64 {
+    cash::current_session(conn, user).unwrap().unwrap().expected_now
+}
+
+#[test]
+fn advance_order_deposit_is_reserved_then_pays_the_pickup_sale() {
+    let (mut conn, admin) = setup();
+    let caisse = cashier(&conn, &admin);
+    let gateau = product(&mut conn, &admin, "Gâteau chocolat", 4000, 10_000, 5.0);
+    let awa = order_customer(&conn, &admin, "Awa");
+    // Ancienne dette : l'acompte ne la rembourse pas.
+    conn.execute("UPDATE customers SET balance = 3000, credit_limit = 50000 WHERE id = ?1", [awa]).unwrap();
+    cash::open(&conn, &caisse, 0).unwrap();
+
+    let items = || vec![
+        orders::OrderItemInput { product_id: Some(gateau), quantity: 2.0, note: Some("Rose et blanc".into()), ..Default::default() },
+        orders::OrderItemInput { quantity: 1.0, free_price: Some(5000), free_name: Some("Décor et bougies".into()), ..Default::default() },
+    ];
+    let o = orders::save(&mut conn, &caisse, None, order_input(awa, items(), 10_000, Some("cmd-1")), None, None).unwrap();
+    assert!(o.number.starts_with("CMD"));
+    assert_eq!((o.status.as_str(), o.total, o.deposit, o.balance_due), ("todo", 25_000, 10_000, 15_000));
+    assert_eq!(o.items.len(), 2);
+    assert_eq!(o.items[1].product_id, None);
+    assert!(o.due_at.as_deref().unwrap().ends_with(" 16:30"));
+    // Même commande renvoyée après une coupure : enregistrée une seule fois, acompte compris.
+    let again = orders::save(&mut conn, &caisse, None, order_input(awa, items(), 10_000, Some("cmd-1")), None, None).unwrap();
+    assert_eq!(again.id, o.id);
+    let deposits: i64 = conn.query_row("SELECT COUNT(*) FROM customer_payments WHERE order_id = ?1", [o.id], |r| r.get(0)).unwrap();
+    assert_eq!(deposits, 1);
+    // L'acompte est dans le tiroir, mais le compte du client ne bouge pas (dette intacte).
+    assert_eq!(expected_cash(&conn, &caisse), 10_000);
+    assert_eq!(partners::get_customer(&conn, awa).unwrap().balance, 3000);
+    let st = partners::statement(&conn, awa).unwrap();
+    assert!(st.iter().any(|l| l.kind == "deposit" && l.debt_change == 0 && l.reference == o.number));
+    let sum = orders::summary(&conn).unwrap();
+    assert_eq!((sum.tomorrow, sum.open, sum.deposits_held), (1, 1, 10_000));
+    assert_eq!(orders::list(&conn, &orders::OrderFilter { view: Some("tomorrow".into()), ..Default::default() }).unwrap().len(), 1);
+    // Acompte au-delà du montant : refusé.
+    let too_much = orders::DepositInput { amount: 20_000, method: "cash".into(), reference: None, phone: None };
+    assert!(orders::add_deposit(&mut conn, &caisse, o.id, too_much).is_err());
+
+    // Le prix change après la commande : le prix figé reste.
+    conn.execute("UPDATE products SET sale_price = 12000 WHERE id = ?1", [gateau]).unwrap();
+    let o = orders::set_ready(&conn, &caisse, o.id, true).unwrap();
+    assert_eq!(o.status, "ready");
+
+    // Retrait : la vente est payée d'abord par l'acompte, le reste en espèces.
+    let pay = |amount: i64| vec![sales::PaymentInput { method: "cash".into(), amount, reference: None, phone: None }];
+    let collect = |payments| orders::CollectInput { payments, client_ref: Some("retrait-1".into()), note: None };
+    let sale = orders::collect(&mut conn, &caisse, o.id, collect(pay(20_000))).unwrap();
+    assert_eq!(sale.total, 25_000);
+    assert_eq!(sale.items[0].unit_price, 10_000, "prix figé à la commande");
+    assert_eq!(sale.items[0].price_kind, "order");
+    assert_eq!(sale.change_due, 5000);
+    assert_eq!(sale.credit_amount, 0);
+    let deposit_line = sale.payments.iter().find(|p| p.method == "deposit").unwrap();
+    assert_eq!(deposit_line.amount, 10_000);
+    assert_eq!(stock_of(&conn, gateau), 3.0);
+    assert_eq!(expected_cash(&conn, &caisse), 25_000, "acompte une seule fois, plus le reste");
+    assert_eq!(partners::get_customer(&conn, awa).unwrap().balance, 3000);
+    let o = orders::get(&conn, o.id).unwrap();
+    assert_eq!((o.status.as_str(), o.sale_id, o.balance_due), ("collected", Some(sale.id), 0));
+    // Même retrait renvoyé : la même vente ; un autre retrait : refusé.
+    assert_eq!(orders::collect(&mut conn, &caisse, o.id, collect(pay(20_000))).unwrap().id, sale.id);
+    assert!(orders::collect(&mut conn, &caisse, o.id, orders::CollectInput { payments: pay(20_000), client_ref: None, note: None }).is_err());
+    let session = cash::current_session(&conn, &caisse).unwrap().unwrap();
+    assert_eq!(session.deposit_sales, 10_000);
+
+    // Vente annulée : la commande redevient « prête » avec son acompte, le stock revient.
+    sales::cancel_sale(&mut conn, &admin, sale.id, "Erreur de caisse").unwrap();
+    let o = orders::get(&conn, o.id).unwrap();
+    assert_eq!((o.status.as_str(), o.sale_id, o.deposit), ("ready", None, 10_000));
+    assert_eq!(stock_of(&conn, gateau), 5.0);
+}
+
+#[test]
+fn cancelled_order_deposit_goes_to_funds_back_to_the_customer_or_to_the_shop() {
+    let (mut conn, admin) = setup();
+    let caisse = cashier(&conn, &admin);
+    let pain = product(&mut conn, &admin, "Pain de mie", 500, 2000, 50.0);
+    let ali = order_customer(&conn, &admin, "Ali");
+    cash::open(&conn, &caisse, 10_000).unwrap();
+    let items = || vec![orders::OrderItemInput { product_id: Some(pain), quantity: 5.0, ..Default::default() }];
+    let new_order = |conn: &mut Connection, deposit: i64| orders::save(conn, &caisse, None, order_input(ali, items(), deposit, None), None, None).unwrap();
+    let cancel = |outcome: &str| orders::CancelInput {
+        reason: "Fête reportée".into(), outcome: Some(outcome.into()), method: Some("cash".into()), reference: None, phone: None,
+    };
+
+    // Date passée ou commande sans ligne : refusées.
+    let mut past = order_input(ali, items(), 0, None);
+    past.due_at = "2020-01-01 10:00".into();
+    assert!(orders::save(&mut conn, &caisse, None, past, None, None).is_err());
+    assert!(orders::save(&mut conn, &caisse, None, order_input(ali, vec![], 0, None), None, None).is_err());
+
+    // 1. Laissé en fonds sur le compte du client.
+    let a = new_order(&mut conn, 3000);
+    let a = orders::cancel(&mut conn, &caisse, None, a.id, cancel("funds")).unwrap();
+    assert_eq!((a.status.as_str(), a.deposit_outcome.as_deref(), a.deposit_outcome_amount), ("cancelled", Some("funds"), 3000));
+    assert_eq!(partners::get_customer(&conn, ali).unwrap().balance, -3000);
+    assert!(partners::statement(&conn, ali).unwrap().iter().any(|l| l.kind == "deposit_funds" && l.debt_change == -3000));
+
+    // 2. Rendu : validation d'un responsable, espèces sorties du tiroir.
+    let b = new_order(&mut conn, 2000);
+    let before = expected_cash(&conn, &caisse);
+    assert!(orders::cancel(&mut conn, &caisse, None, b.id, cancel("refund")).is_err(), "sans validation");
+    let b = orders::cancel(&mut conn, &caisse, Some(&admin), b.id, cancel("refund")).unwrap();
+    assert_eq!((b.deposit, b.deposit_outcome.as_deref()), (0, Some("refund")));
+    assert_eq!(expected_cash(&conn, &caisse), before - 2000);
+    assert_eq!(partners::get_customer(&conn, ali).unwrap().balance, -3000);
+
+    // 3. Gardé par la boutique : vente « Acompte conservé », qui ne s'annule pas.
+    let c = new_order(&mut conn, 1000);
+    let c = orders::cancel(&mut conn, &caisse, Some(&admin), c.id, cancel("kept")).unwrap();
+    assert_eq!(c.deposit_outcome.as_deref(), Some("kept"));
+    let kept = sales::get_sale(&conn, c.sale_id.unwrap()).unwrap();
+    assert_eq!((kept.total, kept.cost_total, kept.payment_method.as_str()), (1000, 0, "deposit"));
+    assert!(sales::cancel_sale(&mut conn, &admin, kept.id, "Erreur").is_err());
+    assert!(orders::cancel(&mut conn, &caisse, None, c.id, cancel("funds")).is_err(), "déjà annulée");
+
+    // Sans acompte : annulée sans autre choix ; un client avec une commande en cours ne s'archive pas.
+    let d = new_order(&mut conn, 0);
+    assert!(partners::archive_customer(&conn, &admin, ali).is_err());
+    let d = orders::cancel(&mut conn, &caisse, None, d.id, orders::CancelInput {
+        reason: "Erreur".into(), outcome: None, method: None, reference: None, phone: None,
+    }).unwrap();
+    assert_eq!((d.status.as_str(), d.deposit_outcome), ("cancelled", None));
 }

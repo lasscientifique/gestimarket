@@ -33,6 +33,7 @@ import {
   Ticket,
   Gift,
   PackagePlus,
+  CalendarClock,
 } from "lucide-react";
 import { api } from "../api";
 import { useApp } from "../context/AppContext";
@@ -49,6 +50,7 @@ import { openCustomerDisplay } from "../components/CustomerDisplayPanel";
 import { posteId } from "../lib/presence";
 import { locationText, currencyDecimals, currencySymbol, minorToInput, money, parseNumber, paymentLabel, qty, toMinor } from "../lib/format";
 import { printReceipt } from "../lib/receipt";
+import { OrderFormModal, OrdersQuickModal, useOrderSummary, type OrderDraft } from "./Orders";
 import { afterSalePrint } from "../lib/printer";
 import { IDLE_DISPLAY, publishDisplay, type DisplayLine } from "../lib/display";
 import { isMobileApp, isTauri, posteName } from "../lib/transport";
@@ -229,7 +231,12 @@ export default function PosPage() {
   const loyalty = useLoyaltyActive();
   const [discount, setDiscount] = useState(0);
   const [held, setHeld] = useState<HeldTicket[]>(() => loadHeld(heldKey));
-  const [modal, setModal] = useState<null | "open" | "customer" | "pay" | "discount" | "held" | { line: number }>(null);
+  const [modal, setModal] = useState<null | "open" | "customer" | "pay" | "discount" | "held" | "orders" | "order" | { line: number }>(null);
+  /** Commandes à l'avance : à retirer aujourd'hui ou en retard (pastille du bouton « Commandes »). */
+  const [ordersTick, setOrdersTick] = useState(0);
+  const orderSummary = useOrderSummary(ordersTick);
+  /** Panier transformé en commande à l'avance (« Mettre en commande »). */
+  const [orderDraft, setOrderDraft] = useState<OrderDraft | null>(null);
   const [lastSale, setLastSale] = useState<Sale | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   /** PIN du responsable qui a validé la remise du ticket en cours (envoyé avec la vente), et jusqu'à quel montant. */
@@ -573,6 +580,26 @@ export default function PosPage() {
     searchRef.current?.focus();
   };
 
+  // ───── Commandes à l'avance ─────
+  const toOrder = () => {
+    if (!cart.length) return;
+    if (discount > 0) toast.info(tl("La remise du ticket n'est pas reprise dans la commande."));
+    setOrderDraft({
+      customer,
+      lines: cart.map((l) => ({
+        product_id: l.free ? null : l.product.id,
+        packaging_id: l.free ? null : l.packaging?.id ?? null,
+        variant_id: l.free ? null : l.variant?.id ?? null,
+        name: l.free ? l.free.name || tl("Article divers") : lineName(l),
+        unit: lineUnit(l),
+        price: linePrice(l),
+        quantity: l.quantity,
+        discount: l.discount,
+      })),
+    });
+    setModal("order");
+  };
+
   // ───── Tickets en attente ─────
   const holdCurrent = () => {
     if (!cart.length) return;
@@ -711,6 +738,10 @@ export default function PosPage() {
             <button className="btn btn-square" onClick={() => setModal("held")} title={tl("Tickets en attente (F8)")}>
               <History size={19} />
               {held.length > 0 && <span className="count-pill">{held.length}</span>}
+            </button>
+            <button className="btn btn-square" onClick={() => setModal("orders")} title={tl("Commandes à l'avance : retirer une commande, encaisser le reste")}>
+              <CalendarClock size={19} />
+              {(orderSummary?.due ?? 0) > 0 && <span className="count-pill">{orderSummary?.due}</span>}
             </button>
             <button className="btn btn-square" onClick={() => setOthersOpen(true)} title={tl("Autres caisses : suivre un collègue et reprendre son client")}>
               <Users size={19} />
@@ -947,6 +978,9 @@ export default function PosPage() {
             </button>
             <button className="btn" onClick={holdCurrent} disabled={!cart.length} title={tl("Mettre en attente (le client a oublié quelque chose…)")}>
               <PauseCircle size={16} />  {tl("Attente")}</button>
+            <button className="btn" onClick={toOrder} disabled={!cart.length} title={tl("Mettre en commande : à retirer plus tard (date, acompte, modèle)")}>
+              <CalendarClock size={16} />
+            </button>
             <button className="btn btn-primary btn-lg" disabled={!cart.length || sessionMissing} onClick={() => setModal("pay")}>
               {tl("Encaisser")} <kbd className="kbd light">F9</kbd>
             </button>
@@ -1112,6 +1146,26 @@ export default function PosPage() {
             }
             setCart((c) => c.map((l, i) => (i === modal.line ? { ...l, quantity, discount: lineDiscount } : l)));
             setModal(null);
+          }}
+        />
+      )}
+      {modal === "orders" && (
+        <OrdersQuickModal
+          onClose={() => {
+            setModal(null);
+            setOrdersTick((t) => t + 1);
+          }}
+        />
+      )}
+      {modal === "order" && orderDraft && (
+        <OrderFormModal
+          draft={orderDraft}
+          onClose={() => setModal(null)}
+          onSaved={() => {
+            setModal(null);
+            setOrderDraft(null);
+            setOrdersTick((t) => t + 1);
+            resetSale();
           }}
         />
       )}

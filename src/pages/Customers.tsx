@@ -182,6 +182,9 @@ function lineLabel(kind: StatementLine["kind"]): string {
     payment: tl("Versement"),
     refund: tl("Fonds rendus"),
     return: tl("Retour sur le compte"),
+    deposit: tl("Acompte de commande"),
+    deposit_refund: tl("Acompte rendu"),
+    deposit_funds: tl("Acompte de commande annulée laissé en fonds"),
   };
   return labels[kind] ?? kind;
 }
@@ -230,7 +233,7 @@ function StatementModal({ customer, loyalty, onClose }: { customer: Customer; lo
                   {l.kind === "sale" ? (
                     <button className="link-btn" onClick={() => open(l.sale_id)}>{tl("Achat")} {l.reference}</button>
                   ) : (
-                    <>{lineLabel(l.kind)}{l.kind === "return" && <span className="mono">  {l.reference}</span>}</>
+                    <>{lineLabel(l.kind)}{(l.kind === "return" || l.kind.startsWith("deposit")) && l.reference && <span className="mono">  {l.reference}</span>}</>
                   )}
                 </td>
                 <td>{paymentLabel(l.method)}</td>

@@ -12,8 +12,8 @@ use serde_json::{json, Value};
 
 use crate::error::{invalid, AppError, AppResult};
 use crate::services::{
-    audit, auth, backup, cash, catalog, devices, locations, loyalty, media, partners, plan, plan_versions, promotions, purchases, reports, returns, sales,
-    settings, stock, templates, terms, users, variants, zreport,
+    audit, auth, backup, cash, catalog, devices, locations, loyalty, media, orders, partners, plan, plan_versions, promotions, purchases, reports, returns,
+    sales, settings, stock, templates, terms, users, variants, zreport,
 };
 use crate::state::{Access, AppState, Origin};
 
@@ -687,6 +687,44 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
         "sale_quote" => run(Any, &|c, _| {
             let items: Vec<sales::QuoteItem> = arg(&a, "items")?;
             out(sales::quote(c, &items, arg(&a, "customer_id")?)?)
+        }),
+
+        // ───── Commandes à l'avance (gâteaux, traiteur) ─────
+        "list_orders" => run(Any, &|c, _| out(orders::list(c, &arg::<Option<orders::OrderFilter>>(&a, "filter")?.unwrap_or_default())?)),
+        "get_order" => run(Any, &|c, _| out(orders::get(c, arg(&a, "id")?)?)),
+        "orders_summary" => run(Any, &|c, _| out(orders::summary(c)?)),
+        // Articles libres et remises au-delà du seuil : mêmes codes PIN qu'en caisse.
+        "save_order" => run(Any, &|c, u| {
+            let input: orders::OrderInput = arg(&a, "input")?;
+            let free_approver = match input.free_pin.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+                Some(pin) => {
+                    let level = level_of(&settings::get(c, "free_item_level")?).max(2);
+                    Some(approve_pin(state, c, u, pin, level, None)?)
+                }
+                None => None,
+            };
+            let discount_approver = match input.discount_pin.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+                Some(pin) => {
+                    let level = level_of(&settings::get(c, "pin_discount_level")?);
+                    Some(approve_pin(state, c, u, pin, level, None)?)
+                }
+                None => None,
+            };
+            out(orders::save(c, u, arg(&a, "id")?, input, free_approver.as_ref(), discount_approver.as_ref())?)
+        }),
+        "order_add_deposit" => run(Any, &|c, u| out(orders::add_deposit(c, u, arg(&a, "id")?, arg(&a, "input")?)?)),
+        "order_set_ready" => run(Any, &|c, u| out(orders::set_ready(c, u, arg(&a, "id")?, arg(&a, "ready")?)?)),
+        // Retrait : une vente (caissier, caisse ouverte selon les réglages), payée d'abord par l'acompte.
+        "order_collect" => run(Any, &|c, u| out(orders::collect(c, u, arg(&a, "id")?, arg(&a, "input")?)?)),
+        // Acompte rendu ou gardé par la boutique : PIN d'un gestionnaire ou de l'administrateur.
+        "order_cancel" => run(Any, &|c, u| {
+            let input: orders::CancelInput = arg(&a, "input")?;
+            let approver = if orders::needs_approval(&input) {
+                Some(confirm_pin(state, c, u, &a, 2, "Commande annulée : acompte rendu ou conservé")?)
+            } else {
+                None
+            };
+            out(orders::cancel(c, u, approver.as_ref(), arg(&a, "id")?, input)?)
         }),
 
         // ───── Retours et avoirs ─────

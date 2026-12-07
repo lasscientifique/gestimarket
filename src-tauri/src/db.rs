@@ -25,6 +25,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/016_article_libre.sql"),
     include_str!("../migrations/017_versions_plan.sql"),
     include_str!("../migrations/018_restaurant.sql"),
+    include_str!("../migrations/019_commandes.sql"),
 ];
 
 pub fn open(path: &Path) -> AppResult<Connection> {

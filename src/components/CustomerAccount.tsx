@@ -53,7 +53,7 @@ export function balanceText(balance: number): string {
   return tl("Compte à zéro");
 }
 
-function MethodSelect({ value, onChange }: { value: string; onChange: (m: string) => void }) {
+export function MethodSelect({ value, onChange }: { value: string; onChange: (m: string) => void }) {
   return (
     <select value={value} onChange={(e) => onChange(e.target.value)}>
       <option value="cash">{tl("Espèces")}</option>

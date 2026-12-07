@@ -27,6 +27,12 @@ import type {
   CloudStatus,
   Customer,
   Dashboard,
+  Order,
+  OrderCancelInput,
+  OrderInput,
+  OrderPaymentInput,
+  OrderSummary,
+  OrderView,
   ElectronicPayment,
   Fixture,
   FixtureContents,
@@ -305,6 +311,17 @@ export const api = {
   cancelSale: (id: number, reason: string, pin: string) => call<Sale>("cancel_sale", { id, reason, pin }),
   saleQuote: (items: { product_id: number; quantity: number; packaging_id: number | null; variant_id: number | null }[], customer_id: number | null) =>
     call<QuoteLine[]>("sale_quote", { items, customer_id }),
+  // Commandes à l'avance (gâteaux, traiteur) : acompte sur le compte client, retrait = vente
+  listOrders: (filter: { view?: OrderView; search?: string; customer_id?: number; limit?: number } = {}) =>
+    call<Order[]>("list_orders", { filter }),
+  getOrder: (id: number) => call<Order>("get_order", { id }),
+  ordersSummary: () => call<OrderSummary>("orders_summary"),
+  saveOrder: (id: number | null, input: OrderInput) => call<Order>("save_order", { id, input }),
+  orderAddDeposit: (id: number, input: OrderPaymentInput) => call<Order>("order_add_deposit", { id, input }),
+  orderSetReady: (id: number, ready: boolean) => call<Order>("order_set_ready", { id, ready }),
+  orderCollect: (id: number, input: { payments: { method: string; amount: number; reference: string | null; phone: string | null }[]; client_ref: string; note?: string | null }) =>
+    call<Sale>("order_collect", { id, input }),
+  orderCancel: (id: number, input: OrderCancelInput, pin?: string) => call<Order>("order_cancel", { id, input, pin }),
   // Retours et avoirs (validés par le PIN d'un gestionnaire ou de l'administrateur)
   createReturn: (input: ReturnInput, pin: string) => call<SaleReturn>("create_return", { input, pin }),
   listReturns: (filter?: { from?: string; to?: string; sale_id?: number; session_id?: number }) => call<SaleReturn[]>("list_returns", { filter }),

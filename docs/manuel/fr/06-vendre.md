@@ -56,3 +56,19 @@ Le bouton « Autres caisses » montre en direct les tickets des collègues. Un c
 ## Retours et avoirs
 
 Historique des ventes ou Retours & avoirs : choisissez la vente, les articles rendus, puis le remboursement : espèces, **avoir** (bon numéroté, payable en caisse) ou sur le compte du client. Un article abîmé n'est pas remis en stock.
+
+## Commandes à l'avance
+
+Gâteau d'anniversaire, plateau traiteur, repas de fête : le client commande aujourd'hui et retire plus tard. Menu **Commandes à l'avance**, ou en caisse le bouton **Mettre en commande** (calendrier, à côté de « Attente ») qui reprend le panier.
+- Choisissez le **client** (ou créez-le avec son téléphone WhatsApp), la **date et l'heure de retrait**, et la livraison avec l'adresse s'il y en a une.
+- Ajoutez les **produits**, ou un **article sur mesure** avec son prix tapé. Chaque ligne peut avoir une note (« écrire Joyeux anniversaire », « sans piment »). Ajoutez la **description** et une **photo du modèle**.
+- Le **prix est figé** à la commande : s'il change avant le retrait, la commande garde son prix.
+- L'**acompte** (espèces ou paiement mobile) entre dans la caisse et le rapport Z du jour où il est reçu. Il reste réservé à la commande : il ne rembourse pas une dette du client. On peut ajouter un acompte plus tard.
+
+Imprimez le **bon de commande** pour le client et la **fiche de préparation** (sans les prix, avec la photo) pour le laboratoire ou la cuisine ; **Liste à préparer** additionne les quantités des commandes affichées. Quand la commande est faite, marquez-la **Prête** ; **Prévenir** ouvre WhatsApp avec un message prêt pour le client.
+
+Les onglets Aujourd'hui, Demain, À venir, En retard et Prêtes trient les commandes. Le tableau de bord les rappelle, et en caisse le bouton **Commandes** montre combien sont à retirer aujourd'hui ou en retard.
+
+**Retrait** : en caisse, bouton **Commandes**, puis **Retrait** sur la commande. La vente reprend les prix de la commande, déduit l'acompte, et le caissier encaisse le reste (espèces avec la monnaie à rendre, paiement mobile, ou sur le compte du client). Si l'acompte dépasse le total, le surplus reste en fonds sur le compte du client. Annuler cette vente remet la commande « Prête ».
+
+**Annulation** : le motif est obligatoire. S'il y a un acompte, choisissez : **laissé sur le compte du client** (il le dépense en caisse), **rendu** (espèces de la caisse ou paiement mobile) ou **gardé par la boutique** (dédommagement compté dans les ventes). Rendre ou garder demande le code PIN d'un gestionnaire ou de l'administrateur.

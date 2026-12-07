@@ -671,8 +671,9 @@ export interface LoyaltyMove {
 
 export interface StatementLine {
   date: string;
-  /** Achat, versement, fonds rendus, retour remis sur le compte. */
-  kind: "sale" | "payment" | "refund" | "return";
+  /** Achat, versement, fonds rendus, retour remis sur le compte ; acompte de commande (réservé, sans effet
+   *  sur le solde), acompte rendu, acompte laissé en fonds sur le compte. */
+  kind: "sale" | "payment" | "refund" | "return" | "deposit" | "deposit_refund" | "deposit_funds";
   reference: string;
   sale_id: number | null;
   total: number;
@@ -704,7 +705,7 @@ export interface SaleItem {
 }
 
 /** « free » : article libre, vendu en caisse sans fiche produit (prix tapé, pas de stock). */
-export type PriceKind = "retail" | "wholesale" | "promo" | "free";
+export type PriceKind = "retail" | "wholesale" | "promo" | "free" | "order";
 
 /** Prix d'une ligne du panier calculé par le serveur (gros, promotion du jour). */
 export interface QuoteLine {
@@ -975,6 +976,8 @@ export interface CashSession {
   /** Ventes payées avec les fonds du compte client, et avec le bonus fidélité. */
   account_sales: number;
   loyalty_sales: number;
+  /** Ventes payées avec l'acompte d'une commande (encaissé plus tôt). */
+  deposit_sales: number;
   returns_count: number;
   returns_total: number;
   refunds_cash: number;
@@ -1448,4 +1451,127 @@ export interface ApkWifiStatus {
   lan_url: string | null;
   /** Même version sur Internet (GitHub). */
   internet_url: string;
+}
+
+// ───────────── Commandes à l'avance (0.40) ─────────────
+
+export type OrderStatus = "todo" | "ready" | "collected" | "cancelled";
+export type OrderView = "today" | "tomorrow" | "upcoming" | "late" | "ready" | "open" | "collected" | "cancelled" | "all";
+
+export interface OrderItem {
+  id: number;
+  /** Vide : article libre (gâteau sur mesure…). */
+  product_id: number | null;
+  variant_id: number | null;
+  packaging_id: number | null;
+  name: string;
+  unit: string;
+  quantity: number;
+  /** Prix figé à la commande. */
+  unit_price: number;
+  discount: number;
+  total: number;
+  note: string | null;
+}
+
+export interface OrderPayment {
+  id: number;
+  kind: "deposit" | "deposit_refund";
+  amount: number;
+  method: string;
+  reference: string | null;
+  user_name: string | null;
+  created_at: string;
+}
+
+export interface Order {
+  id: number;
+  number: string;
+  kind: "advance" | "table" | "takeaway";
+  customer_id: number | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  status: OrderStatus;
+  /** « AAAA-MM-JJ HH:MM » */
+  due_at: string | null;
+  delivery: boolean;
+  address: string | null;
+  description: string | null;
+  photo_id: number | null;
+  note: string | null;
+  subtotal: number;
+  discount: number;
+  total: number;
+  /** Acomptes reçus, moins les acomptes rendus. */
+  deposit: number;
+  /** Reste à payer au retrait. */
+  balance_due: number;
+  sale_id: number | null;
+  sale_number: string | null;
+  created_by: number;
+  created_by_name: string;
+  created_at: string;
+  ready_at: string | null;
+  collected_at: string | null;
+  cancelled_at: string | null;
+  cancel_reason: string | null;
+  deposit_outcome: "funds" | "refund" | "kept" | null;
+  deposit_outcome_amount: number;
+  items: OrderItem[];
+  payments: OrderPayment[];
+}
+
+export interface OrderSummary {
+  /** À retirer aujourd'hui ou déjà en retard. */
+  due: number;
+  today: number;
+  tomorrow: number;
+  late: number;
+  ready: number;
+  open: number;
+  deposits_held: number;
+}
+
+export interface OrderItemInput {
+  /** Ligne déjà enregistrée : elle garde son prix figé. */
+  id?: number | null;
+  product_id?: number | null;
+  quantity: number;
+  packaging_id?: number | null;
+  variant_id?: number | null;
+  discount?: number | null;
+  free_price?: number | null;
+  free_name?: string | null;
+  note?: string | null;
+}
+
+export interface OrderPaymentInput {
+  amount: number;
+  method: string;
+  reference?: string | null;
+  phone?: string | null;
+}
+
+export interface OrderInput {
+  customer_id: number;
+  due_at: string;
+  delivery: boolean;
+  address: string | null;
+  description: string | null;
+  photo_id: number | null;
+  note: string | null;
+  discount: number | null;
+  items: OrderItemInput[];
+  client_ref?: string | null;
+  deposit?: OrderPaymentInput | null;
+  free_pin?: string | null;
+  discount_pin?: string | null;
+}
+
+export interface OrderCancelInput {
+  reason: string;
+  outcome: "funds" | "refund" | "kept" | null;
+  method?: string | null;
+  reference?: string | null;
+  phone?: string | null;
 }

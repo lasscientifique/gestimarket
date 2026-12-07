@@ -126,6 +126,7 @@ const PAYMENT_SOURCE: Record<string, string> = {
   account: "Compte client",
   loyalty: "Bonus fidélité",
   debt: "Sur le compte du client",
+  deposit: "Acompte de commande",
 };
 /** Libellés choisis par la boutique (opérateurs de mobile money…) : affichés tels quels. */
 let customPayments: Record<string, string> = {};

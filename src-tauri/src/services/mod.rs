@@ -7,6 +7,7 @@ pub mod devices;
 pub mod locations;
 pub mod loyalty;
 pub mod media;
+pub mod orders;
 pub mod partners;
 pub mod plan;
 pub mod plan_versions;
