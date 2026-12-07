@@ -1159,13 +1159,13 @@ fn plan_3d_heights_models_and_layout_wizard() {
     // Meuble personnalisé : forme 3D au choix ; forme inconnue refusée.
     let custom = plan::save_type(&conn, &admin, None, plan::TypeInput {
         name: "Frigo Coca".into(), category: "froid".into(), prefix: "FC".into(), color: "#dc2626".into(),
-        width: 0.6, depth: 0.6, levels: 4, sections: 1, model: Some("congelateur_armoire".into()), height: Some(1.9),
+        width: 0.6, depth: 0.6, levels: 4, sections: 1, model: Some("congelateur_armoire".into()), height: Some(1.9), seats: None,
     }).unwrap();
     let t = plan::get(&conn).unwrap().types.into_iter().find(|t| t.id == custom).unwrap();
     assert_eq!((t.model.as_str(), t.height), ("congelateur_armoire", 1.9));
     assert!(plan::save_type(&conn, &admin, None, plan::TypeInput {
         name: "X".into(), category: "rayon".into(), prefix: "X".into(), color: "#000000".into(),
-        width: 1.0, depth: 1.0, levels: 1, sections: 1, model: Some("soucoupe".into()), height: None,
+        width: 1.0, depth: 1.0, levels: 1, sections: 1, model: Some("soucoupe".into()), height: None, seats: None,
     }).is_err());
     // Murs et sol d'un niveau.
     let first = plan0.floors[0].id;
