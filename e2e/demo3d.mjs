@@ -91,6 +91,10 @@ async function capturerTelephone(fichier) {
   try {
     await tel.goto(`${SRV}/#/dashboard`);
     await tel.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {});
+    // Le tableau de bord ne se recharge pas seul : le gérant touche « Actualiser » (sinon la capture « après » garde les chiffres d'avant).
+    const actualiser = tel.getByRole("button", { name: "Actualiser" });
+    await actualiser.first().waitFor({ timeout: 30_000 });
+    await actualiser.first().click();
     await tel.waitForTimeout(3500);
     await tel.screenshot({ path: `${OUT}/${fichier}` });
     console.log("capture", fichier);
@@ -354,7 +358,7 @@ const COMMENTAIRE = [
   "Et même le chemin, depuis l'entrée.",
   "À la caisse, la vente est enregistrée,",
   "et le stock baisse tout de suite.",
-  "Sur le téléphone du gérant, la vente est déjà là : tout passe par le Wi-Fi de la boutique, même sans Internet.",
+  "Le gérant actualise son téléphone : la vente est déjà là. Tout passe par le Wi-Fi de la boutique, même sans Internet.",
   "GestiMarket, par Eden Dev. Demandez votre démonstration sur WhatsApp, au quatre-vingt-dix-sept, douze, soixante-deux, zéro deux.",
 ];
 fs.writeFileSync(`${OUT}/commentaire.json`, JSON.stringify(COMMENTAIRE, null, 2));
