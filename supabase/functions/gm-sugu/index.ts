@@ -13,9 +13,15 @@
 //                  0.32 : axis (size, shoe, age, storage, volume, model), variants: [{ color, size, price, in_stock,
 //                  stock, photo }] (120 au plus ; photo = clé d'une des photos du produit) et videos: [liens https
 //                  TikTok, YouTube, Facebook, Instagram] (3 au plus). Absents : aucun.
+//                  Décembre 2026 : compare_at_price (prix barré), promo_ends_at, sku, details [{ label, value }].
+//                  Les champs sont vérifiés par la base (sugu__product_row), la même règle que pour l'app Sugu Eden.
 //   - "off"      : la boutique et ses produits quittent Sugu Eden (photos effacées).
+// Vitrine ouverte depuis l'app Sugu Eden (sugu_shops.source = 'app') : la première publication de l'appareil la
+// reprend (sugu__takeover_pc : produits créés dans l'app effacés, leurs photos mises dans la file d'effacement).
 // Photo : { mime: "image/jpeg" | "image/png" | "image/webp", data: base64 } (700 Ko au plus), déposée dans le
 // bucket public « sugu ». photo_key change quand la photo change ; absente, la photo déjà publiée reste.
+// Sans appareil : { action: "purge" } (pg_cron, toutes les 10 minutes) efface les fichiers de la file
+// gm_storage_trash et les dépôts abandonnés de l'app ; la base ne rend que des fichiers dont plus rien ne se sert.
 // Réponse : toujours HTTP 200, { status: "ok", … } ou { status: "error", message } (message en français).
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -29,58 +35,12 @@ const MAX_PHOTO_BYTES = 700 * 1024;
 const MAX_PRODUCTS = 5000;
 const MIMES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
 const MAX_PRODUCT_PHOTOS = 8;
-const CONDITIONS = ["new", "used", "refurbished"];
-const AUDIENCES = ["women", "men", "unisex", "kids"];
-const AXES = ["size", "shoe", "age", "storage", "volume", "model"];
-const MAX_VARIANTS = 120;
-const VIDEO_HOSTS = ["youtube.com", "youtu.be", "tiktok.com", "facebook.com", "fb.watch", "instagram.com"];
+// Champs d'un produit transmis à la base (sugu__product_row) ; les photos y vont sous forme { key, path }.
+const PRODUCT_FIELDS = [
+  "name", "description", "category", "brand", "unit", "price", "in_stock", "stock", "code", "condition", "audience",
+  "keywords", "axis", "variants", "videos", "compare_at_price", "promo_ends_at", "sku", "details",
+];
 type Photo = { key: string; path: string };
-type Variant = { color: string | null; size: string | null; price: number | null; in_stock: boolean; stock: number | null; photo: string | null };
-
-/** Couleurs et tailles reçues : codes de couleur, tailles courtes, prix entiers ; la photo devient son chemin. */
-function variantsOf(raw: unknown, gallery: Photo[]): Variant[] {
-  if (!Array.isArray(raw)) return [];
-  const out: Variant[] = [];
-  for (const r of raw.slice(0, MAX_VARIANTS) as Record<string, unknown>[]) {
-    const color = text(r?.color, 30).toLowerCase();
-    const size = text(r?.size, 40);
-    if (color && !/^[a-z][a-z-]{1,29}$/.test(color)) continue;
-    if (!color && !size) continue;
-    const price = r.price === null || r.price === undefined ? null : Number(r.price);
-    const stock = r.stock === null || r.stock === undefined || r.stock === "" ? null : Number(r.stock);
-    const photo = text(r.photo, 40);
-    out.push({
-      color: color || null,
-      size: size || null,
-      price: price !== null && Number.isSafeInteger(price) && price > 0 ? price : null,
-      in_stock: r.in_stock !== false,
-      stock: stock !== null && Number.isFinite(stock) ? Math.max(0, stock) : null,
-      photo: gallery.find((g) => g.key === photo)?.path ?? null,
-    });
-  }
-  return out;
-}
-
-/** Liens de vidéos : https, sites acceptés, 3 au plus. */
-function videosOf(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  const out: string[] = [];
-  for (const v of raw) {
-    const link = String(v ?? "").trim();
-    if (link.length > 300 || /[\s"<>]/.test(link)) continue;
-    let host = "";
-    try {
-      const u = new URL(link);
-      if (u.protocol !== "https:") continue;
-      host = u.hostname.toLowerCase();
-    } catch {
-      continue;
-    }
-    if (VIDEO_HOSTS.some((h) => host === h || host.endsWith(`.${h}`)) && !out.includes(link)) out.push(link);
-    if (out.length === 3) break;
-  }
-  return out;
-}
 
 function json(body: unknown) {
   return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -161,14 +121,24 @@ async function countProducts(storeId: string) {
   return count ?? 0;
 }
 
+type Current = { slug: string; products: number; logo_path: string | null; source: "pc" | "app" };
+
 async function current(storeId: string) {
-  const { data } = await sb.from("sugu_shops").select("slug, products, logo_path").eq("store_id", storeId).maybeSingle();
-  return data as { slug: string; products: number; logo_path: string | null } | null;
+  const { data } = await sb.from("sugu_shops").select("slug, products, logo_path, source").eq("store_id", storeId).maybeSingle();
+  return data as Current | null;
+}
+
+/** Vitrine ouverte depuis l'app Sugu Eden : l'appareil la reprend (produits créés dans l'app effacés). */
+async function takeOver(storeId: string, shop: Current) {
+  const { error } = await sb.rpc("sugu__takeover_pc", { p_store: storeId });
+  if (error) throw error;
+  return (await current(storeId)) ?? shop;
 }
 
 async function saveShop(store: Store, body: Record<string, unknown>) {
   const shop = (body.shop ?? {}) as Record<string, unknown>;
-  const before = await current(store.store_id);
+  let before = await current(store.store_id);
+  if (before?.source === "app") before = await takeOver(store.store_id, before);
   const slug = before?.slug ?? slugOf(store.name, store.code);
   const decimals = Math.max(0, Math.min(3, Number(shop.decimals ?? 0) | 0));
   const row: Record<string, unknown> = {
@@ -186,6 +156,7 @@ async function saveShop(store: Store, body: Record<string, unknown>) {
     decimals,
     active: true,
     visible_until: store.visible_until ?? new Date().toISOString(),
+    source: "pc",
     updated_at: new Date().toISOString(),
   };
   const logoKey = text(shop.logo_key, 40);
@@ -205,10 +176,11 @@ async function saveShop(store: Store, body: Record<string, unknown>) {
 }
 
 async function saveProducts(store: Store, body: Record<string, unknown>) {
-  const shop = await current(store.store_id);
+  let shop = await current(store.store_id);
   if (!shop) throw new UserError("Publiez d'abord la fiche de la boutique.");
+  if (shop.source === "app") shop = await takeOver(store.store_id, shop);
   // Abonnement prolongé : la boutique reste visible jusqu'à la nouvelle fin.
-  await sb.from("sugu_shops").update({ visible_until: store.visible_until, active: true }).eq("store_id", store.store_id);
+  await sb.from("sugu_shops").update({ visible_until: store.visible_until, active: true, source: "pc" }).eq("store_id", store.store_id);
 
   const upsert = Array.isArray(body.upsert) ? body.upsert : [];
   const remove = (Array.isArray(body.remove) ? body.remove : []).map((v) => Number(v)).filter((n) => Number.isSafeInteger(n));
@@ -221,10 +193,6 @@ async function saveProducts(store: Store, body: Record<string, unknown>) {
   const { data: existing } = localIds.length
     ? await sb.from("sugu_products").select("local_id, photo_path, photo_key, photos").eq("store_id", store.store_id).in("local_id", localIds)
     : { data: [] as { local_id: number; photo_path: string | null; photo_key: string; photos: Photo[] }[] };
-  // Codes du classement reçus : seuls ceux qui existent sont gardés.
-  const wanted = [...new Set(upsert.map((u) => text((u as Record<string, unknown>).code, 200)).filter(Boolean))];
-  const { data: codes } = wanted.length ? await sb.from("sugu_taxonomy").select("code").in("code", wanted) : { data: [] as { code: string }[] };
-  const validCodes = new Set(((codes ?? []) as { code: string }[]).map((c) => c.code));
   type Known = { local_id: number; photo_path: string | null; photo_key: string; photos: Photo[] | null };
   const known = new Map(((existing ?? []) as Known[]).map((e) => [Number(e.local_id), e]));
   const rows: Record<string, unknown>[] = [];
@@ -278,38 +246,14 @@ async function saveProducts(store: Store, body: Record<string, unknown>) {
       }
       gallery = photoPath ? [{ key: photoKey, path: photoPath }] : [];
     }
-    const code = text(u.code, 200);
-    const condition = text(u.condition, 20);
-    const audience = text(u.audience, 20);
-    const variants = variantsOf(u.variants, gallery);
-    const axis = text(u.axis, 20);
-    const stock = u.stock === null || u.stock === undefined || u.stock === "" ? null : Number(u.stock);
-    rows.push({
-      store_id: store.store_id,
-      local_id: localId,
-      name,
-      description: longText(u.description, 1500),
-      category: text(u.category, 120),
-      brand: text(u.brand, 80),
-      unit: text(u.unit, 20),
-      price,
-      in_stock: u.in_stock !== false,
-      stock_shown: stock !== null && Number.isFinite(stock) ? Math.max(0, stock) : null,
-      photo_path: photoPath,
-      photo_key: photoPath ? photoKey : "",
-      photos: gallery,
-      code: validCodes.has(code) ? code : null,
-      condition: CONDITIONS.includes(condition) ? condition : "new",
-      audience: AUDIENCES.includes(audience) ? audience : null,
-      keywords: text(u.keywords, 200),
-      variants,
-      axis: variants.length && AXES.includes(axis) ? axis : null,
-      videos: videosOf(u.videos),
-    });
+    // Le reste est vérifié par la base (mêmes limites que l'app Sugu Eden).
+    const row: Record<string, unknown> = { local_id: localId, photos: gallery };
+    for (const f of PRODUCT_FIELDS) if (u[f] !== undefined) row[f] = u[f];
+    rows.push(row);
   }
   if (rows.length) {
-    const { error } = await sb.from("sugu_products").upsert(rows, { onConflict: "store_id,local_id" });
-    if (error) throw error;
+    const { error } = await sb.rpc("sugu__products_put_pc", { p_store: store.store_id, p_items: rows });
+    if (error) throw error.code === "P0001" ? new UserError(error.message) : error;
   }
   if (remove.length) {
     const { data: gone } = await sb.from("sugu_products").select("photo_path, photos").eq("store_id", store.store_id).in("local_id", remove);
@@ -333,6 +277,24 @@ async function off(store: Store) {
   if (error) throw error;
 }
 
+/** File d'effacement : la base ne rend que des fichiers du bucket « sugu » dont plus rien ne se sert. */
+async function purge() {
+  let removed = 0;
+  for (let round = 0; round < 5; round++) {
+    const { data, error } = await sb.rpc("gm_storage_trash_claim", { p_limit: 100 });
+    if (error) throw error;
+    const paths = ((data ?? []) as string[]).filter((p) => /^(a|s|p)\/[^/]+\/[^/]+$/.test(p) && !p.includes(".."));
+    if (!paths.length) break;
+    const r = await sb.storage.from("sugu").remove(paths);
+    if (r.error) throw r.error;
+    const done = await sb.rpc("gm_storage_trash_done", { p_paths: paths });
+    if (done.error) throw done.error;
+    removed += paths.length;
+    if (paths.length < 100) break;
+  }
+  return removed;
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return fail("Méthode POST attendue.");
   let body: Record<string, unknown> = {};
@@ -340,6 +302,14 @@ Deno.serve(async (req) => {
     body = await req.json();
   } catch {
     return fail("Demande illisible.");
+  }
+  if (body.action === "purge") {
+    try {
+      return json({ status: "ok", removed: await purge() });
+    } catch (e) {
+      console.error(e);
+      return fail("Effacement impossible pour l'instant.");
+    }
   }
   try {
     const { data, error } = await sb.rpc("sugu_pc_store", { p_pc_id: String(body.pc_id ?? ""), p_token: String(body.device_token ?? "") });
@@ -357,7 +327,9 @@ Deno.serve(async (req) => {
       });
     }
     if (action === "status") {
-      const shop = await current(store.store_id);
+      // Vitrine de l'app Sugu Eden : pas encore publiée par cet appareil.
+      const found = await current(store.store_id);
+      const shop = found?.source === "pc" ? found : null;
       return json({
         status: "ok", allowed: true, visible_until: store.visible_until, published: !!shop,
         products: shop?.products ?? 0, shop_url: shop ? shopUrl(store, shop.slug) : null,
