@@ -195,6 +195,9 @@ async function poserEtGlisser(palette, x, y, dims) {
   await sleep(2200);
   const code = (await codes()).find((c) => c && !avant.has(c));
   if (!code) throw new Error("meuble posé introuvable");
+  // Le plan entier à l'écran (sinon le bas du niveau est sous le bord de la fenêtre).
+  await page.locator(".map-floor").first().evaluate((e) => e.ownerSVGElement?.scrollIntoView({ block: "center", behavior: "smooth" })).catch(() => {});
+  await sleep(1000);
   const g = await page.locator(`.map-fixture[data-code="${code}"] rect`).first().boundingBox();
   const sol = await page.locator(".map-floor").first().boundingBox();
   if (!g || !sol) return code;
@@ -297,7 +300,8 @@ try {
     await sleep(2800);
     repere("plan-importe-meubles");
     await poserEtGlisser({ hasText: /^\s*Gondole/ }, 4.2, 6.3, EXT);
-    await poserEtGlisser({ has: page.getByText("Caisse", { exact: true }) }, 9.9, 7.4, EXT);
+    // Nom du meuble suivi de ses dimensions (« Caisse1,2 m × 0,7 m ») dans la palette.
+    await poserEtGlisser({ hasText: /^\s*Caisse\s*\d/ }, 9.9, 7.4, EXT);
     await sleep(1500);
   });
 
