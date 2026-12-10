@@ -1,7 +1,8 @@
 // Tournage de la démo 3D (décembre 2026) : 60 à 90 s sur le plan de la boutique, vrai logiciel, boutique d'exemple.
-// Découpage : la boutique en 3D → dessinée par l'assistant → un meuble posé puis déplacé → un produit rangé dans sa case
-// → recherche du produit (3D, chemin, visite) → vente à la caisse → stock qui baisse → le téléphone du gérant voit la vente
-// par le Wi-Fi de la boutique.
+// Découpage : la boutique en 3D → dessinée par l'assistant → le plan de la boutique (PDF d'exemple) importé, recalé par
+// une mesure, des meubles posés dessus → un meuble posé puis déplacé → un produit rangé dans sa case → recherche du
+// produit (3D, chemin, visite) → vente à la caisse → stock qui baisse → le téléphone du gérant voit la vente par le Wi-Fi
+// de la boutique.
 //
 // Prérequis (voir .github/workflows/demo-3d.yml) : GestiMarket en mode serveur sur :7878 (base vide), écran virtuel Xvfb
 // 1920x1080 ($PUB_DISPLAY), ffmpeg ; Piper (facultatif) pour la voix provisoire.
@@ -13,6 +14,7 @@
 //   - commentaire.json et voix-NN.wav : le commentaire (voix de synthèse provisoire).
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { seedShop } from "./boutique-exemple.mjs";
 
@@ -20,6 +22,9 @@ const SRV = "http://127.0.0.1:7878";
 const OUT = "pub/out";
 const DISPLAY = process.env.PUB_DISPLAY ?? ":100";
 const PRODUIT = "Sucre en poudre 1 kg";
+// Plan d'exemple (e2e/plan-exemple.py) : page de 14 x 10 m à l'échelle 1/50, mur du haut de 12 m à 1 m des bords.
+const PLAN_PDF = fileURLToPath(new URL("./plan-exemple.pdf", import.meta.url));
+const EXT = { largeur: 14, profondeur: 10 };
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -70,6 +75,9 @@ function filmer(display, fichier) {
 
 // ───────────── 1. Boutique d'exemple (plan « Magasin » garni, « Rez-de-chaussée » vide) ─────────────
 const shop = await seedShop((cmd, args, token) => rpc(cmd, args, token));
+// Niveau « Extension », vide, de la taille de la page du plan d'exemple : on y importe le dessin pendant le tournage.
+await rpc("plan_save_floor", { id: null, input: { name: "Extension", width: EXT.largeur, depth: EXT.profondeur, wall_height: 3.2 } }, shop.admin)
+  .catch((e) => console.log("niveau Extension :", e.message));
 // La vente est faite par la caissière (seuls les comptes caissier encaissent) : sa session de caisse est ouverte par seedShop.
 console.log("boutique d'exemple prête");
 
@@ -179,6 +187,25 @@ async function tourner3d(sens = 1, etapes = 60) {
   await aller(c.x + c.width * b, y + 25, etapes);
   await page.mouse.up();
 }
+// Prend un meuble dans la palette (posé au centre de la vue), puis le glisse au point (x, y) du niveau, en mètres.
+async function poserEtGlisser(palette, x, y, dims) {
+  const codes = () => page.locator(".map-fixture").evaluateAll((els) => els.map((e) => e.getAttribute("data-code")));
+  const avant = new Set(await codes());
+  await cliquer(page.locator(".palette-item").filter(palette));
+  await sleep(2200);
+  const code = (await codes()).find((c) => c && !avant.has(c));
+  if (!code) throw new Error("meuble posé introuvable");
+  const g = await page.locator(`.map-fixture[data-code="${code}"] rect`).first().boundingBox();
+  const sol = await page.locator(".map-floor").first().boundingBox();
+  if (!g || !sol) return code;
+  await aller(g.x + g.width / 2, g.y + g.height / 2);
+  await sleep(300);
+  await page.mouse.down();
+  await aller(sol.x + (x / dims.largeur) * sol.width, sol.y + (y / dims.profondeur) * sol.height, 40);
+  await page.mouse.up();
+  await sleep(1600);
+  return code;
+}
 const niveau = (nom) => page.locator(".plan-floors button.chip").filter({ hasText: new RegExp(`^\\s*${nom}\\s*$`) });
 const vues = page.locator(".plan-views button");
 
@@ -225,9 +252,60 @@ try {
     await sleep(1200);
   });
 
-  // 3. Placer : un meuble posé d'un clic (vue de dessus), puis glissé à sa place.
+  // 3. Le plan de la boutique : le PDF d'exemple importé en fond du niveau « Extension », recalé par une mesure (le mur
+  //    du haut, 12 m), enregistré ; puis une gondole et une caisse posées et glissées sur le dessin.
+  await sequence("plan-importe", async () => {
+    await cliquer(niveau("Extension"));
+    await sleep(900);
+    await cliquer(vues.first());
+    await sleep(1600);
+    await cliquer(page.getByRole("button", { name: "Dessin du bâtiment" }));
+    const modal = page.locator(".modal").filter({ hasText: "Dessin du bâtiment" });
+    const importer = modal.getByRole("button", { name: "Importer une photo ou un PDF" });
+    await importer.waitFor({ timeout: 60_000 });
+    await sleep(1500);
+    const choix = page.waitForEvent("filechooser", { timeout: 60_000 });
+    await cliquer(importer);
+    await (await choix).setFiles(PLAN_PDF);
+    // Le PDF est lu par pdf.js (première page en image), envoyé, puis posé à la taille du niveau.
+    const mesure = modal.getByRole("button", { name: "Recaler par une mesure" });
+    await mesure.waitFor({ timeout: 120_000 });
+    await sleep(3000);
+    repere("plan-importe-mesure");
+    await cliquer(mesure);
+    const img = modal.locator(".backdrop-measure-img img");
+    await img.waitFor({ timeout: 30_000 });
+    await img.scrollIntoViewIfNeeded().catch(() => {});
+    await sleep(1200);
+    const b = await img.boundingBox();
+    // Les deux coins du mur du haut (cote « 12,00 ») : à 1 m des bords d'une page de 14 m, à 1 m du haut sur 10 m.
+    for (const fx of [1 / EXT.largeur, 1 - 1 / EXT.largeur]) {
+      await aller(b.x + b.width * fx, b.y + b.height * (1 / EXT.profondeur), 18);
+      await sleep(400);
+      await page.mouse.down();
+      await sleep(70);
+      await page.mouse.up();
+      await sleep(800);
+    }
+    await taper(modal.getByPlaceholder("Longueur réelle (m)"), "12", 160);
+    await sleep(600);
+    await cliquer(modal.getByRole("button", { name: "Recaler", exact: true }));
+    await sleep(2800);
+    repere("plan-importe-enregistrer");
+    await cliquer(modal.getByRole("button", { name: "Enregistrer", exact: true }));
+    await modal.waitFor({ state: "detached", timeout: 60_000 });
+    await sleep(2800);
+    repere("plan-importe-meubles");
+    await poserEtGlisser({ hasText: /^\s*Gondole/ }, 4.2, 6.3, EXT);
+    await poserEtGlisser({ has: page.getByText("Caisse", { exact: true }) }, 9.9, 7.4, EXT);
+    await sleep(1500);
+  });
+
+  // 4. Placer : un meuble posé d'un clic (vue de dessus), puis glissé à sa place.
   let gondole = null;
   await sequence("placer", async () => {
+    await cliquer(niveau("Rez-de-chaussée"));
+    await sleep(1200);
     await cliquer(vues.first());
     await sleep(1800);
     const avant = new Set(await page.locator(".map-fixture").evaluateAll((els) => els.map((e) => e.getAttribute("data-code"))));
@@ -249,7 +327,7 @@ try {
     await sleep(1800);
   });
 
-  // 4. Relier un produit : le sucre rangé dans une case de la nouvelle gondole.
+  // 5. Relier un produit : le sucre rangé dans une case de la nouvelle gondole.
   await sequence("ranger", async () => {
     if (gondole) await cliquer(page.locator(`.map-fixture[data-code="${gondole}"] rect`));
     await sleep(900);
@@ -273,7 +351,7 @@ try {
     await sleep(800);
   });
 
-  // 5. Rechercher : le produit sur le plan, en 3D, avec le chemin, puis la visite.
+  // 6. Rechercher : le produit sur le plan, en 3D, avec le chemin, puis la visite.
   async function chercher(repereStock) {
     await allerA("#/finder", 2000);
     await taper(page.locator(".finder-search input"), "Sucre", 130);
@@ -297,7 +375,7 @@ try {
     }
   });
 
-  // 6. Vendre : la caissière encaisse deux paquets de sucre, payés en espèces (la caisse est réservée aux comptes caissier).
+  // 7. Vendre : la caissière encaisse deux paquets de sucre, payés en espèces (la caisse est réservée aux comptes caissier).
   await sequence("vendre", async () => {
     await page.evaluate((t) => sessionStorage.setItem("gm-token", t), shop.caissiere);
     await page.goto(`${SRV}/#/pos`);
@@ -325,13 +403,13 @@ try {
     await sleep(2200);
   });
 
-  // 7. Le stock a baissé tout de suite.
+  // 8. Le stock a baissé tout de suite.
   await sequence("stock", async () => {
     await chercher("stock-apres");
     await sleep(2500);
   });
 
-  // 8. Le téléphone du gérant (capture prise maintenant ; posée au montage).
+  // 9. Le téléphone du gérant (capture prise maintenant ; posée au montage).
   await sequence("telephone", async () => {
     await capturerTelephone("telephone-apres.png");
   });
@@ -352,6 +430,8 @@ console.log("tournage terminé :", reperes.length, "repères");
 const COMMENTAIRE = [
   "Voici votre boutique, en trois D, avec ses rayons et ses produits.",
   "Pour la dessiner, donnez simplement ses dimensions : GestiMarket propose un plan complet.",
+  "Vous avez déjà un plan de la boutique ? Importez sa photo ou son PDF.",
+  "Recalez-le avec une mesure connue : il se met à la bonne échelle.",
   "Ajoutez un meuble d'un clic, puis glissez-le à sa place.",
   "Rangez chaque produit dans sa case : il est relié au plan.",
   "Un client cherche du sucre ? Tapez son nom : GestiMarket montre le rayon, l'étage et la case, en trois D.",
