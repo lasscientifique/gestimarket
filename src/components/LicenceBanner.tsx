@@ -5,6 +5,7 @@ import { api } from "../api";
 import { useApp } from "../context/AppContext";
 import { useLicense } from "../lib/license";
 import { tl, tm } from "../lib/i18n";
+import { deviceUpdateStatus } from "../lib/version";
 
 /** Bandeau d'abonnement : J-7, J-3, J-1, jour J, lecture seule, horloge du PC faussée. */
 export function LicenceBanner() {
@@ -63,7 +64,9 @@ export function UpdateBanner() {
     const t = setTimeout(() => {
       api
         .updateStatus()
-        .then((r) => {
+        .then((s) => {
+          // Appareil relié au poste serveur : comparé à SA version, pas à celle du poste serveur.
+          const r = deviceUpdateStatus(s);
           checked = r;
           setInfo(r);
         })

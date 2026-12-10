@@ -8,13 +8,13 @@ import { tl } from "../lib/i18n";
 import { dateTime } from "../lib/format";
 import { Badge } from "./ui";
 import { AndroidAppCard } from "./AndroidAppCard";
+import { deviceUpdateStatus, olderVersion as older, type UpdateStatus as Status } from "../lib/version";
 import type { PosteInfo } from "../types";
 
 /** Mise à jour en un clic : seulement dans la fenêtre GestiMarket d'un PC (pas un navigateur, ni un téléphone). */
 const desktopApp = isTauri && !isMobileApp;
 const androidApp = isMobileApp && typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent);
 
-type Status = { current: string; latest: string | null; newer: boolean; url: string };
 /** Mise à jour trouvée par le module de mise à jour (version signée par Eden Dev). */
 type Found = {
   version: string;
@@ -23,18 +23,13 @@ type Found = {
   downloadAndInstall: (cb?: (e: { event: string; data?: { contentLength?: number; chunkLength?: number } }) => void) => Promise<void>;
 };
 
-const parse = (v: string) => v.split(".").map((n) => Number(n) || 0);
-const older = (a: string, b: string) => {
-  const [x, y] = [parse(a), parse(b)];
-  for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) < (y[i] ?? 0);
-  return false;
-};
-
 /**
  * Paramètres → Mise à jour : version installée, dernière version et ses nouveautés. Sur le PC (fenêtre
  * GestiMarket, administrateur) : « Mettre à jour maintenant » = sauvegarde, téléchargement, vérification de la
  * signature d'Eden Dev, installation sans question, redémarrage. Téléphone Android : téléchargement de l'APK.
  * Poste serveur : les appareils connectés restés sur une version plus ancienne.
+ * Un PC client, un téléphone ou une tablette relié au poste serveur montre SA version et SA mise à jour
+ * (deviceUpdateStatus), pas celles du poste serveur.
  */
 export function UpdateTab() {
   const { toast, confirm, user, isManager } = useApp();
@@ -45,14 +40,15 @@ export function UpdateTab() {
   const [error, setError] = useState<string | null>(null);
   const [postes, setPostes] = useState<PosteInfo[]>([]);
   const admin = user?.role === "admin";
-  const local = desktopApp && !isRemote();
+  // Fenêtre GestiMarket d'un PC, poste serveur, poste unique ou PC client : il se met à jour lui-même.
+  const local = desktopApp;
   const server = getNetwork()?.config.mode === "server";
 
   const check = async (force: boolean) => {
     setChecking(true);
     setError(null);
     try {
-      setStatus(await api.updateStatus(force));
+      setStatus(deviceUpdateStatus(await api.updateStatus(force)));
       if (local) {
         const { check: checkUpdate } = await import("@tauri-apps/plugin-updater");
         setFound((await checkUpdate()) as unknown as Found | null);
