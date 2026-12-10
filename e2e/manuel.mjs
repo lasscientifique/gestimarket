@@ -123,7 +123,8 @@ function html({ lang, version, chapters: chs, screens, annexes = [] }) {
   body { font-family: "Inter", "Segoe UI", "DejaVu Sans", "Liberation Sans", Arial, sans-serif; color: #0f172a; font-size: 10.5pt; line-height: 1.5; }
   .cover { height: 250mm; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 6mm; padding: 0 10mm; }
   .cover img { width: 34mm; height: 34mm; border-radius: 8mm; }
-  .cover h1 { font-size: 34pt; margin: 0; color: #0b1a24; border: 0; }
+  /* Pas de saut de page avant le titre de la page de garde (la règle h1 plus bas en met un avant chaque chapitre). */
+  .cover h1 { font-size: 34pt; margin: 0; color: #0b1a24; border: 0; padding: 0; break-before: auto; }
   .cover .sub { font-size: 18pt; color: #0f766e; font-weight: 600; }
   .cover .meta { color: #64748b; font-size: 11pt; }
   .toc { break-before: page; }
