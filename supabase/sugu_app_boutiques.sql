@@ -733,3 +733,30 @@ grant execute on function public.sugu_search(text, text, text, text, text, integ
 -- ───────────────────────────── Tâche : vider la file toutes les 10 minutes ─────────────────────────────
 select cron.unschedule(jobid) from cron.job where jobname = 'gm-storage-purge';
 select cron.schedule('gm-storage-purge', '*/10 * * * *', 'select public.gm_storage_purge_ping()');
+
+-- ───────────────────────────── Ajout du 10 décembre 2026 (migration gm_store_json_id) ─────────────────────────────
+-- Identifiant de la boutique dans la réponse (gm_register_store, gm_my_stores, gm_update_store, gm_register_pc),
+-- pour l'app Sugu Eden (sugu_shop_publish_app). Appels réservés à la propriétaire connectée.
+create or replace function public.gm_store_json(p_store_id uuid)
+ returns jsonb
+ language sql
+ stable
+ set search_path to 'public'
+as $function$
+  select jsonb_build_object(
+    'id', s.id,
+    'code', s.code, 'name', s.name, 'owner_name', s.owner_name, 'email', s.email, 'phone', s.phone,
+    'country', s.country, 'city', s.city, 'address', s.address, 'shop_type', s.shop_type, 'status', s.status,
+    'currency', (select c.currency from public.gm_countries c where c.code = s.country),
+    'plan', cur.plan_code, 'plan_label', p.label, 'ends_at', cur.ends_at, 'trial', cur.source = 'trial',
+    'pcs', (select count(*) from public.gm_store_pcs pc where pc.store_id = s.id)
+  )
+  from public.gm_stores s
+  left join lateral (
+    select * from public.gm_subscriptions x
+    where x.store_id = s.id and x.status = 'active' and x.starts_at <= now() and x.ends_at > now()
+    order by x.starts_at desc limit 1
+  ) cur on true
+  left join public.gm_plans p on p.code = cur.plan_code
+  where s.id = p_store_id
+$function$;
