@@ -7,25 +7,40 @@ import { openManualExternal } from "./Help";
 import { Modal } from "./ui";
 
 /**
+ * Édition d'un manuel : sa date de fabrication (« AAAAMMJJhhmmss », dans les premiers octets du PDF fait par
+ * Chrome), vide si elle est introuvable.
+ */
+function manualEdition(buf: ArrayBuffer): string {
+  const head = new TextDecoder("latin1").decode(new Uint8Array(buf.slice(0, 4096)));
+  return /\/CreationDate\s*\(D:(\d{14})/.exec(head)?.[1] ?? "";
+}
+
+/**
  * Lecteur du manuel d'utilisation (PDF) dans GestiMarket, page par page, sans Internet : le manuel est rangé
- * dans l'application (dossier « manuel »), sinon dans l'aide hors ligne de ce poste ou du poste serveur.
- * À défaut, il s'ouvre en ligne dans le lecteur PDF de l'appareil.
+ * dans l'application (dossier « manuel ») et peut aussi être dans l'aide hors ligne de ce poste ou du poste
+ * serveur. La copie la plus récente est lue : une aide téléchargée avant une mise à jour ne cache pas le manuel
+ * de la nouvelle version, et une aide téléchargée après une correction ne reste pas cachée par une copie plus
+ * ancienne rangée dans l'application. À défaut, il s'ouvre en ligne dans le lecteur PDF de l'appareil.
  */
 async function loadManual(lang: Lang): Promise<ArrayBuffer | null> {
   const file = manualFile(lang);
-  for (const url of [`/manuel/${file}`, helpUrl(file)]) {
-    if (/^https:\/\/github\.com\//.test(url)) continue; // en ligne : bouton « Ouvrir dans un lecteur PDF »
-    try {
-      const r = await fetch(url);
-      if (!r.ok) continue;
-      const buf = await r.arrayBuffer();
-      // Fichier absent : le serveur peut répondre par la page de l'application.
-      if (new TextDecoder().decode(new Uint8Array(buf.slice(0, 5))) === "%PDF-") return buf;
-    } catch {
-      /* source suivante */
-    }
-  }
-  return null;
+  const urls = [`/manuel/${file}`, helpUrl(file)].filter((url) => !/^https:\/\/github\.com\//.test(url)); // en ligne : bouton « Ouvrir dans un lecteur PDF »
+  const copies = await Promise.all(
+    urls.map(async (url) => {
+      try {
+        const r = await fetch(url);
+        if (!r.ok) return null;
+        const buf = await r.arrayBuffer();
+        // Fichier absent : le serveur peut répondre par la page de l'application.
+        return new TextDecoder().decode(new Uint8Array(buf.slice(0, 5))) === "%PDF-" ? buf : null;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  let best: ArrayBuffer | null = null;
+  for (const buf of copies) if (buf && (!best || manualEdition(buf) > manualEdition(best))) best = buf;
+  return best;
 }
 
 /** pdf.js (version compatible avec les anciens Android et iOS) et son « worker », propre à ce lecteur. */
