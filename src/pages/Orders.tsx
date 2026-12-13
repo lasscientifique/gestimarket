@@ -16,7 +16,7 @@ import { useApp } from "../context/AppContext";
 import { Badge, Empty, Field, ImageField, Modal, PageHeader, Thumb } from "../components/ui";
 import { ProductPicker } from "../components/ProductPicker";
 import { MethodSelect } from "../components/CustomerAccount";
-import { currencySymbol, dateOnly, dateTime, isoDate, minorToInput, money, paymentLabel, qty, toMinor } from "../lib/format";
+import { currencySymbol, dateOnly, dateTime, isoDate, minorToInput, money, operatorMethods, paymentLabel, qty, toMinor } from "../lib/format";
 import { printOrder, printProductionList, printReceipt } from "../lib/receipt";
 import { dialFor, toE164 } from "../lib/phone";
 import { isTauri } from "../lib/transport";
@@ -511,6 +511,10 @@ export function CollectModal({ order, onClose, onDone }: { order: Order; onClose
             <select value={method} onChange={(e) => setMethod(e.target.value)}>
               <option value="cash">{tl("Espèces")}</option>
               <option value="orange_money">{paymentLabel("orange_money")}</option>
+              {/* Opérateurs de la boutique (Wave, Moov, PI-SPI…), comme en caisse. */}
+              {operatorMethods().map((m) => (
+                <option key={m} value={m}>{paymentLabel(m)}</option>
+              ))}
               <option value="mobile_money">{paymentLabel("mobile_money")}</option>
               <option value="card">{tl("Carte bancaire")}</option>
               <option value="other">{tl("Autre")}</option>

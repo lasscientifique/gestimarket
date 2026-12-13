@@ -654,6 +654,11 @@ pub fn save(
                  WHERE id = ?12",
                 params![input.customer_id, due, input.delivery, address, description, photo_id, note, subtotal, discount, total, now, oid],
             )?;
+            // Client corrigé : l'acompte déjà reçu suit la commande (relevé du bon client, fonds au bon compte).
+            tx.execute(
+                "UPDATE customer_payments SET customer_id = ?1 WHERE order_id = ?2 AND customer_id <> ?1",
+                params![input.customer_id, oid],
+            )?;
             let paid: i64 =
                 tx.query_row("SELECT COALESCE(SUM(amount), 0) FROM customer_payments WHERE order_id = ?1", [oid], |r| r.get(0))?;
             if paid > total {

@@ -2536,6 +2536,36 @@ fn advance_order_deposit_is_reserved_then_pays_the_pickup_sale() {
 }
 
 #[test]
+fn advance_order_deposit_follows_a_corrected_customer() {
+    let (mut conn, admin) = setup();
+    let caisse = cashier(&conn, &admin);
+    let gateau = product(&mut conn, &admin, "Gâteau vanille", 4000, 10_000, 5.0);
+    let awa = order_customer(&conn, &admin, "Awa");
+    let binta = order_customer(&conn, &admin, "Binta");
+    cash::open(&conn, &caisse, 0).unwrap();
+    let items = || vec![orders::OrderItemInput { product_id: Some(gateau), quantity: 1.0, ..Default::default() }];
+    let o = orders::save(&mut conn, &caisse, None, order_input(awa, items(), 4000, None), None, None).unwrap();
+    // Mauvais client choisi : on le corrige, et l'acompte déjà reçu suit la commande.
+    let o = orders::save(&mut conn, &caisse, Some(o.id), order_input(binta, items(), 0, None), None, None).unwrap();
+    assert_eq!((o.customer_id, o.deposit), (Some(binta), 4000));
+    let owner: i64 = conn.query_row("SELECT customer_id FROM customer_payments WHERE order_id = ?1", [o.id], |r| r.get(0)).unwrap();
+    assert_eq!(owner, binta);
+    assert!(partners::statement(&conn, binta).unwrap().iter().any(|l| l.kind == "deposit" && l.reference == o.number));
+    assert!(!partners::statement(&conn, awa).unwrap().iter().any(|l| l.kind == "deposit"));
+    // Commande annulée, acompte laissé en fonds : sur le compte de Binta, pas sur celui d'Awa.
+    let cancel = orders::CancelInput {
+        reason: "Le client a changé d'avis".into(),
+        outcome: Some("funds".into()),
+        method: None,
+        reference: None,
+        phone: None,
+    };
+    orders::cancel(&mut conn, &caisse, None, o.id, cancel).unwrap();
+    assert_eq!(partners::get_customer(&conn, binta).unwrap().balance, -4000);
+    assert_eq!(partners::get_customer(&conn, awa).unwrap().balance, 0);
+}
+
+#[test]
 fn cancelled_order_deposit_goes_to_funds_back_to_the_customer_or_to_the_shop() {
     let (mut conn, admin) = setup();
     let caisse = cashier(&conn, &admin);
