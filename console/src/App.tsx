@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BadgeCheck, Bell, CreditCard, FileKey2, FileSearch, LayoutDashboard, LogOut, Menu, ScrollText, Settings as SettingsIcon, ShieldAlert, Store, Ticket,
-  Users, X, Download, Link2,
+  Users, X, Download, Link2, Wallet, Gavel,
 } from "lucide-react";
 import { APP_VERSION, deviceLabel, deviceToken, errText, isAndroid, isDesktopApp, platform, rpc, sb } from "./lib/sb";
 import { autoUpdate, checkUpdate, idleMs, installUpdate, type UpdateInfo } from "./lib/update";
@@ -21,6 +21,10 @@ import { Alerts } from "./pages/Alerts";
 import { ShopJournal } from "./pages/ShopJournal";
 import { Liens } from "./pages/Liens";
 import { AlertsProvider, useAlerts } from "./lib/alerts";
+import { SuguDashboard } from "./pages/sugu/SuguDashboard";
+import { SuguMoney } from "./pages/sugu/SuguMoney";
+import { SuguDisputes } from "./pages/sugu/SuguDisputes";
+import { SuguShops } from "./pages/sugu/SuguShops";
 
 export type Me = {
   admin: boolean;
@@ -35,7 +39,10 @@ export type Me = {
   disabled?: boolean;
 };
 
-export type Page = "dashboard" | "alerts" | "shops" | "stores" | "payments" | "cards" | "links" | "licences" | "team" | "settings" | "journal";
+export type Page =
+  | "dashboard" | "alerts" | "shops" | "stores" | "payments" | "cards" | "links" | "licences" | "team" | "settings" | "journal"
+  | "sugu-dashboard" | "sugu-money" | "sugu-disputes" | "sugu-shops";
+type AppKey = "gestimarket" | "sugu";
 export type Nav = (page: Page, arg?: string) => void;
 
 type Stage =
@@ -164,7 +171,10 @@ export default function App() {
   }
 }
 
-const NAV: { page: Page; label: string; icon: typeof Store; roles?: Me["role"][] }[] = [
+const APPS: [AppKey, string][] = [["gestimarket", "GestiMarket"], ["sugu", "Sugu Eden"]];
+const APP_KEY = "console-eden-dev-app";
+
+const NAV: { page: Page; label: string; icon: typeof Store; roles?: Me["role"][]; app?: AppKey }[] = [
   { page: "dashboard", label: "Tableau de bord", icon: LayoutDashboard },
   { page: "alerts", label: "Alertes", icon: Bell },
   { page: "shops", label: "Journal des boutiques", icon: FileSearch },
@@ -176,16 +186,33 @@ const NAV: { page: Page; label: string; icon: typeof Store; roles?: Me["role"][]
   { page: "team", label: "Équipe et appareils", icon: Users },
   { page: "settings", label: "Réglages", icon: SettingsIcon },
   { page: "journal", label: "Journal", icon: ScrollText },
+  { page: "sugu-dashboard", label: "Tableau de bord", icon: LayoutDashboard, app: "sugu" },
+  { page: "sugu-money", label: "Argent", icon: Wallet, roles: ["direction", "paiements"], app: "sugu" },
+  { page: "sugu-disputes", label: "Litiges", icon: Gavel, roles: ["direction", "assistance"], app: "sugu" },
+  { page: "sugu-shops", label: "Boutiques", icon: Store, app: "sugu" },
 ];
+const appOf = (p: Page): AppKey => NAV.find((n) => n.page === p)?.app ?? "gestimarket";
 
 function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
-  const [page, setPage] = useState<Page>("dashboard");
+  const [page, setPage] = useState<Page>(() => {
+    try {
+      return localStorage.getItem(APP_KEY) === "sugu" ? "sugu-dashboard" : "dashboard";
+    } catch {
+      return "dashboard";
+    }
+  });
+  const app = appOf(page);
   const [arg, setArg] = useState<string | undefined>();
   const [menu, setMenu] = useState(false);
   const alerts = useAlerts();
   const critical = alerts.open.filter((a) => a.level === "critique");
   const warnings = alerts.open.filter((a) => a.level !== "info").length;
   const nav: Nav = useCallback((p, a) => {
+    try {
+      localStorage.setItem(APP_KEY, appOf(p));
+    } catch {
+      /* stockage indisponible */
+    }
     setPage(p);
     setArg(a);
     setMenu(false);
@@ -199,14 +226,22 @@ function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           <Logo size={34} />
           <div>
             <strong>Console Eden Dev</strong>
-            <span>GestiMarket</span>
+            <span>{APPS.find(([k]) => k === app)?.[1]}</span>
           </div>
           <button className="icon-btn side-close" aria-label="Fermer le menu" onClick={() => setMenu(false)}>
             <X size={20} />
           </button>
         </div>
+        <div className="app-switch" role="tablist" aria-label="Application">
+          {APPS.map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={app === k} className={app === k ? "active" : ""}
+              onClick={() => app !== k && nav(k === "sugu" ? "sugu-dashboard" : "dashboard")}>
+              {label}
+            </button>
+          ))}
+        </div>
         <nav>
-          {NAV.filter((n) => !n.roles || n.roles.includes(me.role)).map(({ page: p, label, icon: Icon }) => (
+          {NAV.filter((n) => (n.app ?? "gestimarket") === app && (!n.roles || n.roles.includes(me.role))).map(({ page: p, label, icon: Icon }) => (
             <button key={p} className={page === p ? "active" : ""} onClick={() => nav(p)}>
               <Icon size={18} />
               <span>{label}</span>
@@ -269,6 +304,10 @@ function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           {page === "team" && <Team me={me} />}
           {page === "settings" && <Settings me={me} tab={arg} />}
           {page === "journal" && <Journal me={me} />}
+          {page === "sugu-dashboard" && <SuguDashboard me={me} nav={nav} />}
+          {page === "sugu-money" && <SuguMoney me={me} nav={nav} tab={arg} />}
+          {page === "sugu-disputes" && <SuguDisputes me={me} nav={nav} id={arg} />}
+          {page === "sugu-shops" && <SuguShops me={me} nav={nav} arg={arg} />}
         </div>
       </main>
     </div>
