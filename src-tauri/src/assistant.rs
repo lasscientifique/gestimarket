@@ -646,7 +646,7 @@ mod tests {
         base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
     }
 
-    fn pair() -> (EcdsaKeyPair, Value) {
+    fn new_pair() -> (EcdsaKeyPair, Value) {
         let rng = SystemRandom::new();
         let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
         let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).unwrap();
@@ -670,7 +670,7 @@ mod tests {
 
     #[test]
     fn jeton_de_l_assistant_verifie_hors_ligne() {
-        let (pair, jwks) = pair();
+        let (pair, jwks) = new_pair();
         let keys = parse_jwks(&jwks);
         assert_eq!(keys.len(), 1);
         let now = 1_800_000_000;
@@ -690,7 +690,7 @@ mod tests {
         assert!(matches!(verify(&token(&pair, "cle-1", claims(now - 3600)), &keys, ISS, now), Err(TokenError::Expired(_))));
 
         // Signature d'une autre clé, ou contenu modifié après signature.
-        let (pirate, _) = pair();
+        let (pirate, _) = new_pair();
         assert_eq!(verify(&token(&pirate, "cle-1", claims(now + 3600)), &keys, ISS, now), Err(TokenError::BadSignature));
         let good = token(&pair, "cle-1", claims(now + 3600));
         let parts: Vec<&str> = good.split('.').collect();
