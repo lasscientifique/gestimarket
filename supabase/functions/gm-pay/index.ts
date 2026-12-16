@@ -47,6 +47,21 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 }
 
+/** Jeton remis à une application tierce (assistant IA : connexion OAuth, claim « client_id ») : refusé ici.
+ *  GET /auth/v1/user l'accepte encore ; ces jetons ne servent qu'à lire la boutique (0.41, gm-mcp). */
+function fromAssistant(req: Request): boolean {
+  const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  try {
+    const part = (jwt.split(".")[1] ?? "").replace(/-/g, "+").replace(/_/g, "/");
+    const claims = part ? JSON.parse(atob(part)) : null;
+    return typeof claims?.client_id === "string" && claims.client_id !== "";
+  } catch {
+    return false;
+  }
+}
+
+const ASSISTANT_REFUSED = "Les assistants IA (Claude, ChatGPT…) peuvent seulement lire la boutique : cette action se fait dans GestiMarket.";
+
 function text(body: string, status = 200) {
   return new Response(body, { status, headers: { "Content-Type": "text/plain; charset=utf-8" } });
 }
@@ -178,6 +193,7 @@ async function notify(req: Request): Promise<Response> {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ status: "error", message: "Méthode POST attendue." }, 405);
+  if (fromAssistant(req)) return json({ status: "error", message: ASSISTANT_REFUSED }, 403);
   const type = req.headers.get("content-type") ?? "";
   try {
     if (type.includes("application/x-www-form-urlencoded") || type.includes("multipart/form-data")) return await notify(req);

@@ -36,6 +36,21 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 }
 
+/** Jeton remis à une application tierce (assistant IA : connexion OAuth, claim « client_id ») : refusé ici.
+ *  GET /auth/v1/user l'accepte encore ; ces jetons ne servent qu'à lire la boutique (0.41, gm-mcp). */
+function fromAssistant(req: Request): boolean {
+  const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  try {
+    const part = (jwt.split(".")[1] ?? "").replace(/-/g, "+").replace(/_/g, "/");
+    const claims = part ? JSON.parse(atob(part)) : null;
+    return typeof claims?.client_id === "string" && claims.client_id !== "";
+  } catch {
+    return false;
+  }
+}
+
+const ASSISTANT_REFUSED = "Les assistants IA (Claude, ChatGPT…) peuvent seulement lire la boutique : cette action se fait dans GestiMarket.";
+
 class Refused extends Error {}
 
 /** Fonction de la base : avec la clé de service, ou au nom de la personne connectée (console). */
@@ -228,6 +243,7 @@ async function saleLink(body: any, jwt: string) {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return new Response("GestiMarket · CinetPay", { headers: { ...CORS, "Content-Type": "text/plain; charset=utf-8" } });
+  if (fromAssistant(req)) return json({ status: "error", message: ASSISTANT_REFUSED }, 403);
   const raw = await req.text();
   // deno-lint-ignore no-explicit-any
   let body: any = {};

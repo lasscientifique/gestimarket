@@ -29,6 +29,21 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
+/** Jeton remis à une application tierce (assistant IA : connexion OAuth, claim « client_id ») : refusé ici.
+ *  GET /auth/v1/user l'accepte encore ; ces jetons ne servent qu'à lire la boutique (0.41, gm-mcp). */
+function fromAssistant(req: Request): boolean {
+  const jwt = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "");
+  try {
+    const part = (jwt.split(".")[1] ?? "").replace(/-/g, "+").replace(/_/g, "/");
+    const claims = part ? JSON.parse(atob(part)) : null;
+    return typeof claims?.client_id === "string" && claims.client_id !== "";
+  } catch {
+    return false;
+  }
+}
+
+const ASSISTANT_REFUSED = "Les assistants IA (Claude, ChatGPT…) peuvent seulement lire la boutique : cette action se fait dans GestiMarket.";
+
 /** Appel de l'API Cloudflare : renvoie « result », ou lève une erreur lisible. */
 async function cf(path: string, init: RequestInit = {}) {
   const r = await fetch(CF + path, {
@@ -122,6 +137,7 @@ async function pointDns(hostname: string, id: string, code: string) {
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ status: "error", message: "Méthode POST attendue." }, 405);
+  if (fromAssistant(req)) return json({ status: "error", message: ASSISTANT_REFUSED }, 403);
   if (!readToken()) return json({ status: "error", message: NOT_OPEN }, 503);
   try {
     let body: { store_code?: unknown; port?: unknown; pc_id?: unknown; device_token?: unknown } = {};
