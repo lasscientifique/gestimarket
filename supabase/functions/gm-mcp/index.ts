@@ -214,6 +214,14 @@ function pickStore(stores: Store[], wanted: unknown): Store | string {
   return found ?? `Boutique « ${wanted} » introuvable sur ce compte : ${stores.map((s) => `${s.name} (${s.code})`).join(", ")}.`;
 }
 
+/** Poste injoignable : allumé (il a donné signe de vie depuis moins de 90 s) mais tunnel coupé, ou vraiment éteint. */
+function unreachable(store: Store) {
+  return store.online
+    ? `Le poste serveur de la boutique ${store.name} est allumé, mais son « Accès depuis Internet » ne répond pas : ` +
+      "sur ce poste, ouvrez Paramètres → Réseau & mobile et remettez « Accès depuis Internet » en marche, puis réessayez."
+    : `Le poste serveur de la boutique ${store.name} est éteint ou sans Internet : l'assistant pourra le lire dès qu'il sera rallumé et connecté.`;
+}
+
 /** Question relayée au poste serveur de la boutique ; il revérifie le jeton et les réglages. */
 async function askShop(store: Store, tool: string, args: Record<string, unknown>, token: string) {
   if (store.status !== "active") return text(`La boutique ${store.name} est suspendue : contactez Eden Dev.`, true);
@@ -227,7 +235,7 @@ async function askShop(store: Store, tool: string, args: Record<string, unknown>
       true,
     );
   }
-  const offline = `Le poste serveur de la boutique ${store.name} est éteint ou sans Internet : l'assistant ne peut pas le lire pour l'instant.`;
+  const offline = unreachable(store);
   let r: Response;
   try {
     r = await fetch(`https://${store.hostname}/assistant/${tool}`, {
@@ -252,7 +260,8 @@ async function askShop(store: Store, tool: string, args: Record<string, unknown>
 async function listShops(account: Account, token: string) {
   const shops = await Promise.all(account.stores.map(async (s) => {
     const base = { name: s.name, code: s.code, plan_includes_assistant: s.internet, server_online: s.online };
-    if (!s.online || !s.internet || !s.hostname || s.status !== "active") return base;
+    // Poste sans signe de vie récent : inutile de l'attendre 20 s, on dit pourquoi l'assistant ne le lit pas.
+    if (!s.online && s.status === "active" && s.internet && s.hostname) return { ...base, assistant: unreachable(s) };
     const info = await askShop(s, "shop_info", {}, token);
     return info.isError
       ? { ...base, assistant: (info.content[0] as { text: string }).text }
@@ -271,20 +280,84 @@ const DEMO_PRODUCTS = [
   { name: "Yaourt nature", barcode: "6111245590050", unit: "pot", sale_price: 350, purchase_price: 250, stock: 24, min_stock: 12, category_name: "Frais", places_in_shop: [{ fixture_code: "F1", fixture_name: "Frigo 1", floor_name: "Rez-de-chaussée", etage: "3", primary: true }] },
 ];
 
+const DAY = 86_400_000;
+const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+
+/** Période de la démo : même règle que le poste serveur (assistant.rs, fn period). */
+function demoPeriod(args: Record<string, unknown>, today: Date): { from: Date; to: Date } | string {
+  const back = (n: number) => new Date(today.getTime() - n * DAY);
+  const firstOf = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+  const day = (k: string) => {
+    const v = String(args[k] ?? "").trim();
+    const d = new Date(`${v}T00:00:00Z`);
+    return /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(d.getTime()) && isoDay(d) === v ? d : null;
+  };
+  switch (String(args.period ?? "today")) {
+    case "today": return { from: today, to: today };
+    case "yesterday": return { from: back(1), to: back(1) };
+    case "last_7_days": return { from: back(6), to: today };
+    case "last_30_days": return { from: back(29), to: today };
+    case "this_month": return { from: firstOf(today), to: today };
+    case "last_month": {
+      const end = new Date(firstOf(today).getTime() - DAY);
+      return { from: firstOf(end), to: end };
+    }
+    case "custom": {
+      const from = day("from"), to = day("to");
+      if (!from) return "Date « from » attendue au format AAAA-MM-JJ.";
+      if (!to) return "Date « to » attendue au format AAAA-MM-JJ.";
+      if (from > to) return "La date de début doit précéder la date de fin.";
+      if ((to.getTime() - from.getTime()) / DAY > 366) return "Période trop longue : un an au plus.";
+      return { from, to };
+    }
+    default: return `Période inconnue : ${args.period}.`;
+  }
+}
+
+/** Jours de la période, du plus récent au plus ancien, avec un léger écart d'un jour à l'autre (aujourd'hui : 1). */
+function demoDays(from: Date, to: Date) {
+  const swing = [0, 2, -1, 1, -2];
+  const days: { date: string; f: number }[] = [];
+  for (let t = to.getTime(), i = 0; t >= from.getTime(); t -= DAY, i++) {
+    days.push({ date: isoDay(new Date(t)), f: 1 + swing[i % 5] * 0.04 });
+  }
+  return days;
+}
+
 function demo(tool: string, args: Record<string, unknown>) {
-  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const todayDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const today = isoDay(todayDate);
   const common = { shop: "Boutique de démonstration (Bamako)", currency: "XOF", demo: true };
+  // Ventes, meilleurs produits et caisses suivent la période demandée (chiffres du jour type × jours).
+  let span: { from: string; to: string; days: { date: string; f: number }[]; k: number } | null = null;
+  if (tool === "get_sales_summary" || tool === "get_top_products" || tool === "get_cash_status") {
+    const p = demoPeriod(args, todayDate);
+    if (typeof p === "string") return text(p, true);
+    const days = demoDays(p.from, p.to);
+    span = { from: isoDay(p.from), to: isoDay(p.to), days, k: days.reduce((s, d) => s + d.f, 0) };
+  }
+  const x = (v: number, step = 50) => Math.round((v * (span?.k ?? 1)) / step) * step;
+  const n = (v: number) => Math.round(v * (span?.k ?? 1));
   switch (tool) {
     case "list_shops":
       return data({ shops: [{ name: common.shop, code: "GM-DEMO", plan_includes_assistant: true, server_online: true, assistant: "on", categories_allowed: ["sales", "stock", "customers", "orders", "cash"] }], count: 1, demo: true });
-    case "get_sales_summary":
-      return data({ ...common, from: today, to: today, revenue: 187500, sales_count: 64, margin: 31200, discount_total: 1500, credit_total: 12000, cancelled_count: 1, cancelled_total: 2250, customer_payments_total: 8000, purchases_total: 0,
-        by_payment_method: [{ label: "Espèces", count: 41, amount: 102500 }, { label: "Orange Money", count: 17, amount: 61000 }, { label: "Wave", count: 4, amount: 12000 }, { label: "Crédit", count: 2, amount: 12000 }] });
+    case "get_sales_summary": {
+      const s = span!;
+      const byDay = s.days.slice(0, 62).map((d) => ({ date: d.date, revenue: Math.round((187500 * d.f) / 50) * 50, count: Math.round(64 * d.f) }));
+      const revenue = s.days.length <= 62 ? byDay.reduce((t, d) => t + d.revenue, 0) : x(187500);
+      const om = x(61000), wave = x(12000), credit = x(12000);
+      return data({ ...common, from: s.from, to: s.to, revenue, sales_count: n(64), margin: x(31200), discount_total: x(1500), credit_total: credit,
+        cancelled_count: n(1), cancelled_total: x(2250), customer_payments_total: x(8000), purchases_total: s.days.length > 1 ? x(95000) : 0,
+        by_payment_method: [{ label: "Espèces", count: n(41), amount: revenue - om - wave - credit }, { label: "Orange Money", count: n(17), amount: om },
+          { label: "Wave", count: n(4), amount: wave }, { label: "Crédit", count: n(2), amount: credit }],
+        ...(s.days.length > 1 ? { by_day: byDay.slice().reverse() } : {}) });
+    }
     case "get_top_products":
-      return data({ ...common, from: today, to: today, products: [
-        { name: "Lait Bonnet Rouge 400 g", unit: "boîte", quantity: 22, revenue: 49500, margin: 7700 },
-        { name: "Riz parfumé 5 kg", unit: "sac", quantity: 9, revenue: 40500, margin: 5400 },
-        { name: "Yaourt nature", unit: "pot", quantity: 48, revenue: 16800, margin: 4800 },
+      return data({ ...common, from: span!.from, to: span!.to, products: [
+        { name: "Lait Bonnet Rouge 400 g", unit: "boîte", quantity: n(22), revenue: x(49500), margin: x(7700) },
+        { name: "Riz parfumé 5 kg", unit: "sac", quantity: n(9), revenue: x(40500), margin: x(5400) },
+        { name: "Yaourt nature", unit: "pot", quantity: n(48), revenue: x(16800), margin: x(4800) },
       ] });
     case "get_stock_alerts":
       return data({ ...common, summary: { product_count: 412, value_cost: 6350000, value_sale: 7480000, low_stock_count: 1, out_of_stock_count: 1 },
@@ -318,10 +391,20 @@ function demo(tool: string, args: Record<string, unknown>) {
           { number: "C-0012", kind: "pickup", customer_name: "Mariam Coulibaly", status: "ready", due_at: `${today} 17:00`, delivery: false, description: "Gâteau d'anniversaire, 20 parts", total: 25000, deposit: 10000, balance_due: 15000 },
           { number: "C-0013", kind: "pickup", customer_name: "Ibrahim Sangaré", status: "todo", due_at: `${today} 18:30`, delivery: true, description: "10 sacs de riz 5 kg", total: 45000, deposit: 5000, balance_due: 40000 },
         ] });
-    case "get_cash_status":
-      return data({ ...common, from: today, to: today, open_sessions: 1, sessions: [
-        { user_name: "Kadiatou (caisse 1)", status: "open", opened_at: `${today} 07:58:00`, opening_amount: 20000, sales_count: 64, sales_total: 187500, cash_sales: 102500, orange_money_sales: 61000, mobile_money_sales: 12000, card_sales: 0 },
-      ] });
+    case "get_cash_status": {
+      // Une caisse par jour : celle d'aujourd'hui encore ouverte, les autres clôturées (un petit écart un jour sur cinq).
+      const sessions = span!.days.slice(0, 31).map((d, i) => {
+        const total = Math.round((187500 * d.f) / 50) * 50, om = Math.round((61000 * d.f) / 50) * 50, wave = Math.round((12000 * d.f) / 50) * 50;
+        const cash = total - om - wave - 12000;
+        const base = { user_name: "Kadiatou (caisse 1)", opened_at: `${d.date} 07:58:00`, opening_amount: 20000, sales_count: Math.round(64 * d.f),
+          sales_total: total, cash_sales: cash, orange_money_sales: om, mobile_money_sales: wave, card_sales: 0 };
+        if (d.date === today) return { ...base, status: "open" };
+        const gap = i % 5 === 3 ? -500 : 0;
+        return { ...base, status: "closed", closed_at: `${d.date} 20:15:00`, expected_amount: 20000 + cash, counted_amount: 20000 + cash + gap, difference: gap };
+      });
+      return data({ ...common, from: span!.from, to: span!.to, open_sessions: sessions.filter((s) => s.status === "open").length, sessions,
+        notes: "difference : écart entre l'argent compté et l'attendu à la clôture (négatif : il manque de l'argent)." });
+    }
     default:
       return text(`Outil inconnu : ${tool}.`, true);
   }
