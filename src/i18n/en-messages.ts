@@ -242,6 +242,7 @@ export const EN_MESSAGES: Record<string, string> = {
   "Le symbole de la devise est obligatoire.": "The currency symbol is required.",
   "Le taux de TVA doit être compris entre 0 et 100 %.": "The VAT rate must be between 0 and 100%.",
   "Lecture seule : {}. Les ventes et les modifications sont bloquées ; vos données restent consultables. Un administrateur peut activer ou renouveler l'abonnement dans « Abonnement & licence ».": "Read-only: {}. Sales and changes are blocked; your data can still be viewed. An administrator can activate or renew the subscription in “Subscription & licence”.",
+  "Les assistants IA ne peuvent que lire la boutique, par le connecteur GestiMarket.": "AI assistants can only read the shop, through the GestiMarket connector.",
   "Les coûts ne peuvent pas être négatifs.": "Costs cannot be negative.",
   "Les inscriptions sont fermées pour le moment : contactez Eden Dev.": "Sign-ups are closed for now: contact Eden Dev.",
   "Les meubles de base ne se modifient pas : créez un meuble personnalisé.": "Basic fixtures cannot be changed: create a custom fixture.",
