@@ -2617,3 +2617,73 @@ fn cancelled_order_deposit_goes_to_funds_back_to_the_customer_or_to_the_shop() {
     }).unwrap();
     assert_eq!((d.status.as_str(), d.deposit_outcome), ("cancelled", None));
 }
+
+/// Assistant IA (0.41) : les lectures donnent les bons chiffres, sans téléphone ni adresse des clients,
+/// et ne changent rien (stock, ventes).
+#[test]
+fn assistant_ia_lit_sans_rien_changer() {
+    let (mut conn, admin) = setup();
+    let caisse = cashier(&conn, &admin);
+    let lait = product(&mut conn, &admin, "Lait Bonnet Rouge", 400, 600, 50.0);
+    product(&mut conn, &admin, "Riz 5 kg", 2500, 3000, 1.0); // sous le minimum (2)
+    product(&mut conn, &admin, "Sucre", 500, 700, 0.0); // rupture
+    cash::open(&conn, &caisse, 0).unwrap();
+    let awa = partners::save_customer(
+        &conn,
+        &admin,
+        None,
+        partners::CustomerInput {
+            name: "Awa Traoré".into(), phone: Some("+22370000000".into()), email: None, address: Some("Hamdallaye ACI".into()),
+            notes: None, credit_limit: Some(50000), wholesale: None,
+        },
+    )
+    .unwrap();
+    sales::create_sale(&mut conn, &caisse, sale_input(vec![(lait, 5.0)], "cash", 1000, Some(awa.id))).unwrap();
+    sales::create_sale(&mut conn, &caisse, sale_input(vec![(lait, 2.0)], "cash", 1200, None)).unwrap();
+    let stock_before = stock_of(&conn, lait);
+    let run = |tool: &str, a: serde_json::Value| crate::assistant::run(&conn, tool, &a);
+
+    let sales = run("get_sales_summary", serde_json::json!({})).unwrap();
+    assert_eq!(sales["revenue"], 4200);
+    assert_eq!(sales["sales_count"], 2);
+    assert_eq!(sales["credit_total"], 2000);
+    assert_eq!(sales["currency"], "XOF");
+    assert!(!sales["by_payment_method"].as_array().unwrap().is_empty());
+
+    let top = run("get_top_products", serde_json::json!({ "period": "last_7_days" })).unwrap();
+    assert_eq!(top["products"][0]["name"], "Lait Bonnet Rouge");
+    assert_eq!(top["products"][0]["quantity"], 7.0);
+
+    let alerts = run("get_stock_alerts", serde_json::json!({})).unwrap();
+    assert_eq!(alerts["out_of_stock"][0]["name"], "Sucre");
+    assert_eq!(alerts["low_stock"][0]["name"], "Riz 5 kg");
+
+    let found = run("search_products", serde_json::json!({ "query": "lait" })).unwrap();
+    assert_eq!(found["products"][0]["sale_price"], 600);
+    assert_eq!(found["products"][0]["stock"], 43.0);
+
+    let debts = run("list_customer_debts", serde_json::json!({})).unwrap();
+    assert_eq!(debts["total_debt"], 2000);
+    assert_eq!(debts["customers"][0]["name"], "Awa Traoré");
+    let statement = run("get_customer_statement", serde_json::json!({ "name": "awa" })).unwrap();
+    assert_eq!(statement["found"], true);
+    assert_eq!(statement["balance"], 2000);
+    for v in [&debts, &statement] {
+        let text = v.to_string();
+        assert!(!text.contains("22370000000") && !text.contains("Hamdallaye"), "{text}");
+    }
+
+    assert_eq!(run("list_pickup_orders", serde_json::json!({})).unwrap()["counts"]["open"], 0);
+    assert_eq!(run("get_cash_status", serde_json::json!({})).unwrap()["open_sessions"], 1);
+
+    assert!(run("search_products", serde_json::json!({ "query": "l" })).is_err());
+    assert!(run("get_sales_summary", serde_json::json!({ "period": "demain" })).is_err());
+    assert!(run("list_pickup_orders", serde_json::json!({ "view": "toutes" })).is_err());
+    assert!(run("delete_product", serde_json::json!({})).is_err());
+    assert_eq!(stock_of(&conn, lait), stock_before);
+
+    // Réglages : catégories connues seulement ; activation réservée aux formules avec l'accès Internet.
+    let mut values = std::collections::BTreeMap::new();
+    values.insert("assistant_scopes".to_string(), "sales,mots_de_passe".to_string());
+    assert!(settings::update(&mut conn, &admin, values).is_err());
+}

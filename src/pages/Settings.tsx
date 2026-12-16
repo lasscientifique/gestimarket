@@ -16,11 +16,11 @@ import { Link, useLocation } from "react-router-dom";
 import QRCode from "qrcode";
 import { Badge } from "../components/ui";
 import { activitiesOf, BusinessTypeGrid, featuresOf, FeatureToggles, useBusinessProfiles } from "../components/BusinessType";
-import { Building2, Code2, Copy, FileText, Mail, MessageCircle, Phone, Rocket, Star } from "lucide-react";
+import { Bot, Building2, Code2, Copy, FileText, Mail, MessageCircle, Phone, Rocket, Star } from "lucide-react";
 import { currencyDecimals, currencySymbol, dateTime, isoDate, minorToInput, money, toMinor } from "../lib/format";
 import { useLicense } from "../lib/license";
 import { Stars } from "../components/CustomerAccount";
-import type { BackupStatus, CloudStatus, Settings, TunnelStatus } from "../types";
+import type { AssistantStatus, BackupStatus, CloudStatus, Settings, TunnelStatus } from "../types";
 import { PrinterSettings } from "../components/PrinterSettings";
 import { LANGS, tl, tm } from "../lib/i18n";
 import { loginId } from "../lib/phone";
@@ -378,6 +378,7 @@ export default function SettingsPage() {
             <>
               <MobileAppSettings />
               <InternetAddressSettings />
+              <AssistantSettings f={f} setF={setF} />
             </>
           )}
         </>
@@ -934,6 +935,101 @@ function InternetAddressSettings() {
         </>
       )}
       {isRemote() && <p className="muted small">{tl("À régler sur le PC serveur de la boutique.")}</p>}
+    </div>
+  );
+}
+
+/** Catégories que l'assistant IA peut lire (réglage « assistant_scopes »). */
+const ASSISTANT_SCOPES: { id: string; label: string; hint: string }[] = [
+  { id: "sales", label: tl("Ventes"), hint: tl("chiffre d'affaires, marges, moyens de paiement, meilleures ventes") },
+  { id: "stock", label: tl("Stock et produits"), hint: tl("ruptures, stock bas, péremptions, prix et place dans le magasin") },
+  { id: "customers", label: tl("Clients"), hint: tl("dettes et relevés, sans téléphone ni adresse") },
+  { id: "orders", label: tl("Commandes"), hint: tl("commandes à retirer et acomptes") },
+  { id: "cash", label: tl("Caisses"), hint: tl("caisses ouvertes, clôtures et écarts") },
+];
+const ASSISTANT_DEFAULT_SCOPES = "sales,stock,customers,orders,cash";
+
+/** Paramètres → Réseau & mobile : assistant IA (0.41). Claude, ChatGPT… lisent la boutique pour la propriétaire,
+ *  en lecture seule, avec son compte GestiMarket. Formules PRO et BUSINESS, désactivé par défaut. */
+function AssistantSettings({ f, setF }: { f: Settings; setF: (s: Settings) => void }) {
+  const { toast } = useApp();
+  const [st, setSt] = useState<AssistantStatus | null>(null);
+  useEffect(() => {
+    api.assistantStatus().then(setSt).catch(() => undefined);
+  }, []);
+  const allowed = st ? st.allowed : true;
+  const on = f.assistant_enabled === "1";
+  const scopes = String(f.assistant_scopes ?? ASSISTANT_DEFAULT_SCOPES).split(",").map((s) => s.trim()).filter(Boolean);
+  const setScope = (id: string, checked: boolean) => {
+    const next = ASSISTANT_SCOPES.map((s) => s.id).filter((s) => (s === id ? checked : scopes.includes(s)));
+    setF({ ...f, assistant_scopes: next.join(",") });
+  };
+  const url = st?.mcp_url || "https://mcp.gestimarket.shop/mcp";
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success(tl("Adresse copiée."));
+    } catch {
+      toast.error(tl("Copie impossible : recopiez l'adresse à la main."));
+    }
+  };
+  const openHelp = async (e: React.MouseEvent) => {
+    if (!isTauri) return;
+    e.preventDefault();
+    try {
+      await invoke("open_contact", { kind: "assistant_help" });
+    } catch (err) {
+      toast.error(err);
+    }
+  };
+  return (
+    <div className="card">
+      <h3 className="card-title"><Bot size={18} />  {tl("Assistant IA (Claude, ChatGPT)")}</h3>
+      <p className="muted">{tl("Posez vos questions à votre assistant IA : « Combien j'ai vendu aujourd'hui ? », « Qui me doit de l'argent ? ». Il lit la boutique au moment de la question, avec votre compte GestiMarket. Il ne peut rien vendre, rien modifier, rien effacer. Inclus dans les formules PRO et BUSINESS.")}</p>
+      {st && !st.allowed && <div className="alert alert-info small">{tl("Disponible avec la formule PRO ou BUSINESS : voir « Abonnement & licence ».")}</div>}
+      {st && st.allowed && !st.linked && (
+        <div className="alert alert-warning small">{tl("Cet appareil n'est relié à aucun compte GestiMarket : reliez-le dans « Abonnement & licence ».")}</div>
+      )}
+      <label className="check" style={{ margin: "8px 0 12px" }}>
+        <input type="checkbox" checked={on} disabled={!allowed && !on} onChange={(e) => setF({ ...f, assistant_enabled: e.target.checked ? "1" : "0" })} />
+        {tl("Autoriser un assistant IA à lire la boutique")}
+      </label>
+      {on && (
+        <>
+          <p className="small" style={{ margin: "0 0 6px" }}>{tl("Ce que l'assistant peut voir :")}</p>
+          {ASSISTANT_SCOPES.map((s) => (
+            <label key={s.id} className="check">
+              <input type="checkbox" checked={scopes.includes(s.id)} onChange={(e) => setScope(s.id, e.target.checked)} />
+              <span><strong>{s.label}</strong> <span className="muted small">— {s.hint}</span></span>
+            </label>
+          ))}
+          <div className="kv" style={{ marginTop: 12 }}>
+            <span>{tl("Adresse du connecteur")}</span>
+            <span>
+              <strong className="mono">{url}</strong>{" "}
+              <button type="button" className="btn" onClick={copy}><Copy size={14} /> {tl("Copier")}</button>
+            </span>
+          </div>
+          <ol className="small" style={{ margin: "8px 0", paddingLeft: 20 }}>
+            <li>{tl("Dans Claude : Connecteurs → Ajouter un connecteur personnalisé, puis collez cette adresse. Pour ChatGPT et les autres assistants, suivez le mode d'emploi.")}</li>
+            <li>{tl("Connectez-vous avec le compte GestiMarket de la boutique, puis cliquez « Autoriser ».")}</li>
+            <li>{tl("Le poste serveur de la boutique doit rester allumé, avec l'accès depuis Internet en marche.")}</li>
+          </ol>
+          <p className="muted small">
+            {tl("Les chiffres demandés partent chez l'assistant que vous avez choisi (Anthropic pour Claude, OpenAI pour ChatGPT). Eden Dev ne les garde pas. Chaque question est notée dans le journal d'activité. Pour couper l'accès, décochez la case et enregistrez.")}{" "}
+            <a href="https://gestimarket.shop/assistant-ia/" target="_blank" rel="noreferrer" onClick={openHelp}>{tl("Mode d'emploi")}</a>
+          </p>
+          {st && st.questions_30_days > 0 && (
+            <div className="kv">
+              <span>{tl("Questions des 30 derniers jours")}</span>
+              <span>
+                {st.questions_30_days}
+                {st.last_question ? ` · ${tl("dernière : {0}, {1}", [st.last_question.what, dateTime(st.last_question.at)])}` : ""}
+              </span>
+            </div>
+          )}
+        </>
+      )}
     </div>
   );
 }

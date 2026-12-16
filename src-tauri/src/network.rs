@@ -282,7 +282,9 @@ pub fn start_server(app: AppHandle, port: u16) {
             .route("/media/{id}", get(media_handler))
             .route("/aide/{file}", get(aide_handler))
             .route("/app/android", get(apk_handler))
-            .route("/api/ping", get(ping_handler));
+            .route("/api/ping", get(ping_handler))
+            // Assistant IA (0.41) : lectures demandées par Claude, ChatGPT… via la passerelle d'Eden Dev.
+            .route("/assistant/{tool}", post(assistant_handler));
         // Tests d'interface : commandes propres à l'appareil (restauration, Espace propriétaire).
         // Absent des compilations publiées.
         #[cfg(debug_assertions)]
@@ -550,6 +552,35 @@ async fn rpc_handler(
     match result {
         Ok(Ok(v)) => Json(json!({ "ok": v })).into_response(),
         Ok(Err(e)) => Json(json!({ "error": e.to_string() })).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))).into_response(),
+    }
+}
+
+/// Assistant IA (0.41) : une lecture demandée par Claude, ChatGPT… au nom de la propriétaire, par la
+/// passerelle d'Eden Dev. Tous les contrôles (jeton, compte, formule, activation, catégories) sont dans
+/// assistant.rs : la passerelle n'est pas crue sur parole.
+async fn assistant_handler(State(app): State<App>, Path(tool): Path<String>, headers: HeaderMap, body: Bytes) -> Response {
+    let token = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.strip_prefix("Bearer "))
+        .map(String::from);
+    let args: Value = if body.iter().all(|b| b.is_ascii_whitespace()) {
+        json!({})
+    } else {
+        match serde_json::from_slice::<Value>(&body) {
+            Ok(v @ Value::Object(_)) => v,
+            _ => return (StatusCode::BAD_REQUEST, Json(json!({ "error": "Requête invalide : paramètres JSON attendus." }))).into_response(),
+        }
+    };
+    let result = tokio::task::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        crate::assistant::handle(&state, token.as_deref(), &tool, &args)
+    })
+    .await;
+    match result {
+        Ok(Ok(v)) => Json(json!({ "ok": v })).into_response(),
+        Ok(Err(r)) => (StatusCode::from_u16(r.status).unwrap_or(StatusCode::FORBIDDEN), Json(json!({ "error": r.message }))).into_response(),
         Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))).into_response(),
     }
 }

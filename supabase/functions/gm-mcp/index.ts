@@ -1,0 +1,446 @@
+// GestiMarket — passerelle de l'assistant IA (0.41) : connecteur MCP « GestiMarket » pour Claude, ChatGPT…
+//
+// Adresse publique : https://mcp.gestimarket.shop/mcp (relais Cloudflare vers cette fonction).
+// Protocole : MCP en HTTP (JSON-RPC 2.0, réponses JSON, sans session ni flux SSE).
+// Connexion : OAuth 2.1 du compte GestiMarket (serveur OAuth de Supabase Auth). Sans jeton valable, réponse 401
+// avec « WWW-Authenticate: Bearer resource_metadata=… » : l'assistant ouvre la page d'accord gestimarket.shop/autoriser/.
+//
+// Chaque outil est une LECTURE relayée vers le poste serveur de la boutique (https://<tunnel>/assistant/<outil>),
+// avec le jeton de la propriétaire : la boutique revérifie tout elle-même (signature, compte, activation, catégories).
+// Rien n'est gardé ici : ni les questions, ni les réponses. Seule l'heure des questions sert à limiter le débit.
+// Comptes de démonstration (gm_mcp_demo) : données d'exemple fixes, pour les vérificateurs de Claude et ChatGPT.
+//
+// Réglages (facultatifs) : MCP_PUBLIC_URL (défaut https://mcp.gestimarket.shop) ; gm_config.openai_apps_challenge
+// (jeton de vérification du domaine demandé par OpenAI).
+import { createClient } from "npm:@supabase/supabase-js@2";
+import { createRemoteJWKSet, jwtVerify } from "npm:jose@5";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const sb = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
+const PUBLIC = (Deno.env.get("MCP_PUBLIC_URL") ?? "https://mcp.gestimarket.shop").replace(/\/+$/, "");
+const RESOURCE = `${PUBLIC}/mcp`;
+const METADATA = `${PUBLIC}/.well-known/oauth-protected-resource/mcp`;
+const ISSUER = `${SUPABASE_URL}/auth/v1`;
+const JWKS = createRemoteJWKSet(new URL(`${ISSUER}/.well-known/jwks.json`));
+const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
+const PER_HOUR = 120;
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Authorization, Content-Type, Mcp-Protocol-Version, Mcp-Session-Id, Last-Event-ID",
+  "Access-Control-Expose-Headers": "WWW-Authenticate, Mcp-Session-Id",
+};
+
+function json(body: unknown, status = 200, extra: Record<string, string> = {}) {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", ...CORS, ...extra } });
+}
+
+function unauthorized(why: string) {
+  return json({ error: "invalid_token", error_description: why }, 401, {
+    "WWW-Authenticate": `Bearer resource_metadata="${METADATA}", error="invalid_token", error_description="${why}"`,
+  });
+}
+
+// ───────────────────────────── Outils (lecture seule) ─────────────────────────────
+
+const SHOP = {
+  type: "string",
+  description: "Shop code (e.g. GM-000123) or name. Needed only when the owner has several shops (see list_shops).",
+};
+const PERIOD = {
+  type: "string",
+  enum: ["today", "yesterday", "last_7_days", "last_30_days", "this_month", "last_month", "custom"],
+  description: "Period of the figures (default today). With custom, give from and to.",
+};
+const DATE = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "Date YYYY-MM-DD (period custom only)." };
+
+type Tool = { name: string; title: string; description: string; inputSchema: Record<string, unknown> };
+
+const TOOLS: Tool[] = [
+  {
+    name: "list_shops",
+    title: "List my shops",
+    description:
+      "List the GestiMarket shops of the signed-in owner: name, code, whether the shop's server device is online, " +
+      "and which data the owner allows the assistant to read. Use it first when the owner has several shops.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "get_sales_summary",
+    title: "Sales summary",
+    description:
+      "Sales figures of a GestiMarket shop for a period: revenue, number of sales, gross margin, discounts, part sold on " +
+      "credit, cancelled sales, debt repayments by customers, purchases from suppliers, totals by payment method (cash, " +
+      "Orange Money, Wave, card…) and by day. Amounts are in the shop's currency (field currency).",
+    inputSchema: { type: "object", properties: { shop: SHOP, period: PERIOD, from: DATE, to: DATE }, additionalProperties: false },
+  },
+  {
+    name: "get_top_products",
+    title: "Best-selling products",
+    description: "Best-selling products of a GestiMarket shop over a period: quantity sold, revenue and margin.",
+    inputSchema: {
+      type: "object",
+      properties: { shop: SHOP, period: PERIOD, from: DATE, to: DATE, limit: { type: "integer", minimum: 1, maximum: 30, description: "Number of products (default 10)." } },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_stock_alerts",
+    title: "Stock alerts",
+    description:
+      "Stock alerts of a GestiMarket shop: products out of stock, products at or below their minimum stock, products " +
+      "expiring soon, and the value of the stock.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        shop: SHOP,
+        expiry_days: { type: "integer", minimum: 0, maximum: 365, description: "Expiry window in days (default: the shop's setting)." },
+        limit: { type: "integer", minimum: 1, maximum: 100, description: "Products per list (default 30)." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "search_products",
+    title: "Find a product",
+    description:
+      "Find products of a GestiMarket shop by name or barcode: sale price, purchase price, stock, category, supplier and " +
+      "where the product is placed in the shop (fixture, floor, shelf).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        shop: SHOP,
+        query: { type: "string", minLength: 2, description: "Product name or barcode." },
+        limit: { type: "integer", minimum: 1, maximum: 10, description: "Number of products (default 5)." },
+      },
+      required: ["query"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_customer_debts",
+    title: "Customer debts",
+    description:
+      "Customers who owe money to a GestiMarket shop (credit sales), largest debts first, with the total; also the funds " +
+      "customers deposited with the shop. Names and amounts only: no phone numbers or addresses.",
+    inputSchema: {
+      type: "object",
+      properties: { shop: SHOP, limit: { type: "integer", minimum: 1, maximum: 100, description: "Number of customers (default 30)." } },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_customer_statement",
+    title: "Customer statement",
+    description: "Account statement of one customer of a GestiMarket shop, found by name: credit purchases, payments and current balance.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        shop: SHOP,
+        name: { type: "string", minLength: 2, description: "Customer name (full or partial)." },
+        limit: { type: "integer", minimum: 1, maximum: 50, description: "Number of recent lines (default 20)." },
+      },
+      required: ["name"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "list_pickup_orders",
+    title: "Orders to collect",
+    description:
+      "Advance orders of a GestiMarket shop (cakes, special orders…): to collect today, tomorrow, late, ready, upcoming or all " +
+      "open ones, with deposit and remaining balance, plus the count of each list.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        shop: SHOP,
+        view: { type: "string", enum: ["open", "today", "tomorrow", "late", "ready", "upcoming"], description: "List to show (default open)." },
+        limit: { type: "integer", minimum: 1, maximum: 50, description: "Number of orders (default 20)." },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "get_cash_status",
+    title: "Tills and closings",
+    description:
+      "Tills (cash sessions) of a GestiMarket shop over a period: open or closed, cashier, sales by payment method, expected " +
+      "and counted cash, and the difference found at closing.",
+    inputSchema: { type: "object", properties: { shop: SHOP, period: PERIOD, from: DATE, to: DATE }, additionalProperties: false },
+  },
+];
+
+const LISTED = TOOLS.map((t) => ({
+  ...t,
+  annotations: { title: t.title, readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+}));
+
+const INSTRUCTIONS =
+  "GestiMarket is a point-of-sale, stock and shop-layout app used by shops in West Africa. These tools read the " +
+  "signed-in owner's shop data live from the shop's own server device; they are all read-only and change nothing. " +
+  "Amounts are in the shop's currency (field currency, usually XOF = FCFA, without decimals). If a tool says the shop's " +
+  "server is offline or the assistant is turned off, tell the owner what to do in plain words.";
+
+// ───────────────────────────── Boutiques du compte ─────────────────────────────
+
+type Store = { code: string; name: string; status: string; internet: boolean; hostname: string | null; online: boolean };
+type Account = { demo: boolean; stores: Store[] };
+
+function text(t: string, isError = false) {
+  return { content: [{ type: "text", text: t }], isError };
+}
+
+function data(value: unknown) {
+  return {
+    content: [{ type: "text", text: JSON.stringify(value) }],
+    structuredContent: value && typeof value === "object" && !Array.isArray(value) ? value : { result: value },
+    isError: false,
+  };
+}
+
+function pickStore(stores: Store[], wanted: unknown): Store | string {
+  if (!stores.length) {
+    return "Aucune boutique GestiMarket sur ce compte. / No GestiMarket shop on this account.";
+  }
+  const w = typeof wanted === "string" ? wanted.trim().toLowerCase() : "";
+  if (!w) {
+    if (stores.length === 1) return stores[0];
+    return `Plusieurs boutiques sur ce compte : précisez « shop » parmi ${stores.map((s) => `${s.name} (${s.code})`).join(", ")}.`;
+  }
+  const found = stores.find((s) => s.code.toLowerCase() === w) ??
+    stores.find((s) => s.name.toLowerCase() === w) ??
+    stores.find((s) => s.name.toLowerCase().includes(w));
+  return found ?? `Boutique « ${wanted} » introuvable sur ce compte : ${stores.map((s) => `${s.name} (${s.code})`).join(", ")}.`;
+}
+
+/** Question relayée au poste serveur de la boutique ; il revérifie le jeton et les réglages. */
+async function askShop(store: Store, tool: string, args: Record<string, unknown>, token: string) {
+  if (store.status !== "active") return text(`La boutique ${store.name} est suspendue : contactez Eden Dev.`, true);
+  if (!store.internet) {
+    return text(`L'assistant IA demande la formule PRO ou BUSINESS pour la boutique ${store.name} (accès depuis Internet).`, true);
+  }
+  if (!store.hostname) {
+    return text(
+      `La boutique ${store.name} n'a pas encore d'adresse Internet : activez « Accès depuis Internet » sur son poste serveur ` +
+        "(Paramètres → Réseau & mobile).",
+      true,
+    );
+  }
+  const offline = `Le poste serveur de la boutique ${store.name} est éteint ou sans Internet : l'assistant ne peut pas le lire pour l'instant.`;
+  let r: Response;
+  try {
+    r = await fetch(`https://${store.hostname}/assistant/${tool}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(args),
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch {
+    return text(offline, true);
+  }
+  const body = await r.json().catch(() => null) as { ok?: unknown; error?: string } | null;
+  if (r.ok && body && "ok" in body) return data({ shop: store.name, ...(body.ok as Record<string, unknown>) });
+  if (body?.error) return text(body.error, true);
+  // Tunnel sans poste derrière (502, 530…), ou ancienne version de GestiMarket sans assistant (page de l'application).
+  if (r.status === 404 || r.status === 405 || (r.ok && !body)) {
+    return text(`La boutique ${store.name} doit installer GestiMarket 0.41 ou plus récent pour l'assistant IA.`, true);
+  }
+  return text(offline, true);
+}
+
+async function listShops(account: Account, token: string) {
+  const shops = await Promise.all(account.stores.map(async (s) => {
+    const base = { name: s.name, code: s.code, plan_includes_assistant: s.internet, server_online: s.online };
+    if (!s.online || !s.internet || !s.hostname || s.status !== "active") return base;
+    const info = await askShop(s, "shop_info", {}, token);
+    return info.isError
+      ? { ...base, assistant: (info.content[0] as { text: string }).text }
+      : { ...base, assistant: "on", ...(("structuredContent" in info ? info.structuredContent : {}) as Record<string, unknown>) };
+  }));
+  return data({ shops, count: shops.length });
+}
+
+// ───────────────────────────── Boutique de démonstration ─────────────────────────────
+
+const DEMO_PRODUCTS = [
+  { name: "Lait Bonnet Rouge 400 g", barcode: "6111245590012", unit: "boîte", sale_price: 2250, purchase_price: 1900, stock: 46, min_stock: 10, category_name: "Épicerie", places_in_shop: [{ fixture_code: "G3", fixture_name: "Gondole 3", floor_name: "Rez-de-chaussée", etage: "2", primary: true }] },
+  { name: "Riz parfumé 5 kg", barcode: "6111245590029", unit: "sac", sale_price: 4500, purchase_price: 3900, stock: 3, min_stock: 8, category_name: "Céréales", places_in_shop: [{ fixture_code: "P1", fixture_name: "Palette 1", floor_name: "Rez-de-chaussée", primary: true }] },
+  { name: "Huile Dinor 1 L", barcode: "6111245590036", unit: "bouteille", sale_price: 1500, purchase_price: 1250, stock: 0, min_stock: 12, category_name: "Épicerie", places_in_shop: [{ fixture_code: "G2", fixture_name: "Gondole 2", floor_name: "Rez-de-chaussée", etage: "1", primary: true }] },
+  { name: "Sucre en morceaux 1 kg", barcode: "6111245590043", unit: "paquet", sale_price: 900, purchase_price: 750, stock: 31, min_stock: 10, category_name: "Épicerie", places_in_shop: [] },
+  { name: "Yaourt nature", barcode: "6111245590050", unit: "pot", sale_price: 350, purchase_price: 250, stock: 24, min_stock: 12, category_name: "Frais", places_in_shop: [{ fixture_code: "F1", fixture_name: "Frigo 1", floor_name: "Rez-de-chaussée", etage: "3", primary: true }] },
+];
+
+function demo(tool: string, args: Record<string, unknown>) {
+  const today = new Date().toISOString().slice(0, 10);
+  const common = { shop: "Boutique de démonstration (Bamako)", currency: "XOF", demo: true };
+  switch (tool) {
+    case "list_shops":
+      return data({ shops: [{ name: common.shop, code: "GM-DEMO", plan_includes_assistant: true, server_online: true, assistant: "on", categories_allowed: ["sales", "stock", "customers", "orders", "cash"] }], count: 1, demo: true });
+    case "get_sales_summary":
+      return data({ ...common, from: today, to: today, revenue: 187500, sales_count: 64, margin: 31200, discount_total: 1500, credit_total: 12000, cancelled_count: 1, cancelled_total: 2250, customer_payments_total: 8000, purchases_total: 0,
+        by_payment_method: [{ label: "Espèces", count: 41, amount: 102500 }, { label: "Orange Money", count: 17, amount: 61000 }, { label: "Wave", count: 4, amount: 12000 }, { label: "Crédit", count: 2, amount: 12000 }] });
+    case "get_top_products":
+      return data({ ...common, from: today, to: today, products: [
+        { name: "Lait Bonnet Rouge 400 g", unit: "boîte", quantity: 22, revenue: 49500, margin: 7700 },
+        { name: "Riz parfumé 5 kg", unit: "sac", quantity: 9, revenue: 40500, margin: 5400 },
+        { name: "Yaourt nature", unit: "pot", quantity: 48, revenue: 16800, margin: 4800 },
+      ] });
+    case "get_stock_alerts":
+      return data({ ...common, summary: { product_count: 412, value_cost: 6350000, value_sale: 7480000, low_stock_count: 1, out_of_stock_count: 1 },
+        out_of_stock: [{ name: "Huile Dinor 1 L", unit: "bouteille", stock: 0, min_stock: 12 }],
+        low_stock: [{ name: "Riz parfumé 5 kg", unit: "sac", stock: 3, min_stock: 8 }],
+        expiring_within_days: 30, expiring: [{ name: "Yaourt nature", unit: "pot", stock: 24, min_stock: 12, expiry_date: today }] });
+    case "search_products": {
+      const q = String(args.query ?? "").trim().toLowerCase();
+      if (q.length < 2) return text("Indiquez « query » (2 lettres au moins).", true);
+      return data({ ...common, products: DEMO_PRODUCTS.filter((p) => p.name.toLowerCase().includes(q) || p.barcode.includes(q)) });
+    }
+    case "list_customer_debts":
+      return data({ ...common, customers_with_debt: 3, total_debt: 47500, customers: [
+        { name: "Awa Traoré", debt: 25000, credit_limit: 50000, last_purchase_at: `${today} 10:42:00` },
+        { name: "Moussa Keïta", debt: 15000, credit_limit: 30000, last_purchase_at: `${today} 09:15:00` },
+        { name: "Fatoumata Diallo", debt: 7500, credit_limit: 20000, last_purchase_at: `${today} 08:05:00` },
+      ], customers_with_deposited_funds: 1, deposited_funds_total: 10000 });
+    case "get_customer_statement": {
+      const name = String(args.name ?? "").trim().toLowerCase();
+      if (!"awa traoré".includes(name) || name.length < 2) {
+        return data({ ...common, found: false, notes: "Clients de démonstration : Awa Traoré, Moussa Keïta, Fatoumata Diallo." });
+      }
+      return data({ ...common, found: true, customer: "Awa Traoré", balance: 25000, lines: [
+        { date: `${today} 08:30:00`, kind: "sale", reference: "V-000231", total: 30000, debt_change: 30000, method: "credit" },
+        { date: `${today} 10:42:00`, kind: "payment", reference: "P-000045", total: 5000, debt_change: -5000, method: "orange_money" },
+      ] });
+    }
+    case "list_pickup_orders":
+      return data({ ...common, view: String(args.view ?? "open"), counts: { due: 2, today: 2, tomorrow: 1, late: 0, ready: 1, open: 3, deposits_held: 15000 },
+        orders: [
+          { number: "C-0012", kind: "pickup", customer_name: "Mariam Coulibaly", status: "ready", due_at: `${today} 17:00`, delivery: false, description: "Gâteau d'anniversaire, 20 parts", total: 25000, deposit: 10000, balance_due: 15000 },
+          { number: "C-0013", kind: "pickup", customer_name: "Ibrahim Sangaré", status: "todo", due_at: `${today} 18:30`, delivery: true, description: "10 sacs de riz 5 kg", total: 45000, deposit: 5000, balance_due: 40000 },
+        ] });
+    case "get_cash_status":
+      return data({ ...common, from: today, to: today, open_sessions: 1, sessions: [
+        { user_name: "Kadiatou (caisse 1)", status: "open", opened_at: `${today} 07:58:00`, opening_amount: 20000, sales_count: 64, sales_total: 187500, cash_sales: 102500, orange_money_sales: 61000, mobile_money_sales: 12000, card_sales: 0 },
+      ] });
+    default:
+      return text(`Outil inconnu : ${tool}.`, true);
+  }
+}
+
+// ───────────────────────────── MCP (JSON-RPC) ─────────────────────────────
+
+type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
+
+async function callTool(uid: string, token: string, params: Record<string, unknown>) {
+  const name = String(params.name ?? "");
+  const args = (params.arguments && typeof params.arguments === "object" ? params.arguments : {}) as Record<string, unknown>;
+  if (!TOOLS.some((t) => t.name === name)) return text(`Outil inconnu : ${name}.`, true);
+  const { data: allowed, error: hitError } = await sb.rpc("gm_mcp_hit", { p_uid: uid, p_max: PER_HOUR });
+  if (hitError) return text("Service GestiMarket indisponible : réessayez dans un instant.", true);
+  if (!allowed) return text(`Trop de questions : ${PER_HOUR} par heure au plus. Réessayez dans un moment.`, true);
+  const { data: account, error } = await sb.rpc("gm_mcp_stores", { p_uid: uid });
+  if (error || !account) return text("Service GestiMarket indisponible : réessayez dans un instant.", true);
+  const acc = account as Account;
+  if (acc.demo) return demo(name, args);
+  if (name === "list_shops") return await listShops(acc, token);
+  const store = pickStore(acc.stores, args.shop);
+  if (typeof store === "string") return text(store, true);
+  const { shop: _shop, ...rest } = args;
+  return await askShop(store, name, rest, token);
+}
+
+async function handle(msg: Rpc, uid: string, token: string): Promise<Record<string, unknown> | null> {
+  const id = msg.id ?? null;
+  const ok = (result: unknown) => ({ jsonrpc: "2.0", id, result });
+  const fail = (code: number, message: string) => ({ jsonrpc: "2.0", id, error: { code, message } });
+  if (msg.id === undefined) return null; // notification (notifications/initialized…) : pas de réponse
+  switch (msg.method) {
+    case "initialize": {
+      const asked = String(msg.params?.protocolVersion ?? "");
+      return ok({
+        protocolVersion: VERSIONS.includes(asked) ? asked : VERSIONS[0],
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: "gestimarket", title: "GestiMarket", version: "1.0.0", websiteUrl: "https://gestimarket.shop/assistant-ia/" },
+        instructions: INSTRUCTIONS,
+      });
+    }
+    case "ping":
+      return ok({});
+    case "tools/list":
+      return ok({ tools: LISTED });
+    case "tools/call":
+      return ok(await callTool(uid, token, msg.params ?? {}));
+    case "resources/list":
+      return ok({ resources: [] });
+    case "prompts/list":
+      return ok({ prompts: [] });
+    default:
+      return fail(-32601, `Method not found: ${msg.method}`);
+  }
+}
+
+async function mcp(req: Request) {
+  const token = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+  if (!token) return unauthorized("Sign in with your GestiMarket account");
+  let uid: string;
+  try {
+    const { payload } = await jwtVerify(token, JWKS, { issuer: ISSUER, algorithms: ["ES256"] });
+    if (payload.role !== "authenticated" || !payload.client_id || !payload.sub) {
+      return unauthorized("This token was not issued to an assistant");
+    }
+    uid = String(payload.sub);
+  } catch {
+    return unauthorized("Token expired or invalid");
+  }
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
+  }
+  if (Array.isArray(body)) {
+    const out = (await Promise.all(body.map((m) => handle(m as Rpc, uid, token)))).filter(Boolean);
+    return out.length ? json(out) : new Response(null, { status: 202, headers: CORS });
+  }
+  const out = await handle(body as Rpc, uid, token);
+  return out ? json(out) : new Response(null, { status: 202, headers: CORS });
+}
+
+async function challenge() {
+  const { data } = await sb.from("gm_config").select("value").eq("key", "openai_apps_challenge").maybeSingle();
+  const v = String(data?.value ?? "").trim();
+  return v ? new Response(v, { headers: { "Content-Type": "text/plain" } }) : new Response("Not found", { status: 404 });
+}
+
+Deno.serve(async (req: Request) => {
+  const path = new URL(req.url).pathname.replace(/^\/gm-mcp/, "").replace(/\/+$/, "") || "/";
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+  if (path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp") {
+    return json({
+      resource: RESOURCE,
+      authorization_servers: [ISSUER],
+      bearer_methods_supported: ["header"],
+      resource_name: "GestiMarket",
+      resource_documentation: "https://gestimarket.shop/assistant-ia/",
+    });
+  }
+  if (path.startsWith("/.well-known/oauth-authorization-server") || path.startsWith("/.well-known/openid-configuration")) {
+    // Clients plus anciens : métadonnées du serveur OAuth cherchées sur l'adresse du connecteur.
+    const r = await fetch(`${SUPABASE_URL}/.well-known/oauth-authorization-server/auth/v1`);
+    return new Response(await r.text(), { status: r.status, headers: { "Content-Type": "application/json", ...CORS } });
+  }
+  if (path === "/.well-known/openai-apps-challenge") return await challenge();
+  if (path === "/mcp") {
+    if (req.method !== "POST") return json({ error: "Use POST (MCP Streamable HTTP, JSON responses)." }, 405, { Allow: "POST" });
+    try {
+      return await mcp(req);
+    } catch (e) {
+      console.error("gm-mcp", e instanceof Error ? e.message : "erreur");
+      return json({ jsonrpc: "2.0", id: null, error: { code: -32603, message: "Internal error" } }, 500);
+    }
+  }
+  if (path === "/") {
+    return new Response(null, { status: 302, headers: { Location: "https://gestimarket.shop/assistant-ia/", ...CORS } });
+  }
+  return json({ error: "Not found" }, 404);
+});

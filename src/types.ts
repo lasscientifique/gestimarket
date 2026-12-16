@@ -1241,6 +1241,20 @@ export interface TunnelStatus {
   error: string | null;
 }
 
+/** Assistant IA (0.41) : Claude, ChatGPT… lisent la boutique pour la propriétaire. */
+export interface AssistantStatus {
+  /** La formule comprend l'accès depuis Internet (PRO, BUSINESS). */
+  allowed: boolean;
+  /** Poste relié à un compte GestiMarket. */
+  linked: boolean;
+  enabled: boolean;
+  scopes: string[];
+  /** Adresse du connecteur à ajouter dans l'assistant. */
+  mcp_url: string;
+  questions_30_days: number;
+  last_question: { at: string; what: string } | null;
+}
+
 /** Boutique de ce PC (5 au maximum, chacune dans sa fenêtre). */
 export interface BoutiqueInfo {
   slot: number;

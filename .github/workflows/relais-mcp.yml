@@ -1,0 +1,59 @@
+# Relais de l'assistant IA (0.41) : publie le Worker Cloudflare de https://mcp.gestimarket.shop.
+# Secrets du dépôt (Settings → Secrets and variables → Actions), posés par Eden Dev :
+#   CLOUDFLARE_API_TOKEN : jeton Cloudflare, modèle « Edit Cloudflare Workers », zone gestimarket.shop ;
+#   CLOUDFLARE_ACCOUNT_ID : identifiant du compte Cloudflare.
+# Sans ces secrets, le travail s'arrête sans erreur.
+name: Relais MCP
+
+on:
+  push:
+    branches: [main]
+    paths: ["relais-mcp/**", ".github/workflows/relais-mcp.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Secrets Cloudflare présents ?
+        id: secrets
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -n "$TOKEN" ] && [ -n "$ACCOUNT" ]; then
+            echo "ok=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Secrets CLOUDFLARE_API_TOKEN et CLOUDFLARE_ACCOUNT_ID absents : relais non publié."
+          fi
+      - uses: actions/setup-node@v6
+        if: steps.secrets.outputs.ok == '1'
+        with:
+          node-version: 22
+      - name: Publier le Worker
+        if: steps.secrets.outputs.ok == '1'
+        working-directory: relais-mcp
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx --yes wrangler@4 deploy
+      - name: Vérifier https://mcp.gestimarket.shop
+        if: steps.secrets.outputs.ok == '1'
+        run: |
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            if curl -fsS https://mcp.gestimarket.shop/.well-known/oauth-protected-resource/mcp; then echo; exit 0; fi
+            sleep 15
+          done
+          echo "::error::https://mcp.gestimarket.shop ne répond pas encore."
+          exit 1
+      - name: Réponse 401 attendue sans connexion
+        if: steps.secrets.outputs.ok == '1'
+        run: |
+          code=$(curl -s -o /dev/null -w "%{http_code}" -X POST https://mcp.gestimarket.shop/mcp \
+            -H "Content-Type: application/json" -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}')
+          echo "HTTP $code"
+          test "$code" = "401"

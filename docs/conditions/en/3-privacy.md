@@ -1,10 +1,10 @@
 # Personal data
 
-Version 2026-11-18 · Publisher: Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com · Translation: the French version prevails.
+Version 2026-12-16 · Publisher: Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com · Translation: the French version prevails.
 
 ## 1. Who is responsible for what
 
-- **The shop** is responsible for the data it records in GestiMarket: customers, debts, sales, staff. This data stays on its devices; Eden Dev has no access to it.
+- **The shop** is responsible for the data it records in GestiMarket: customers, debts, sales, staff. This data stays on its devices; Eden Dev has no access to it. The only exception, chosen by the owner: the AI assistant (point 8).
 - **Eden Dev** is responsible only for the data sent to its online services (point 2).
 
 ## 2. Data received by Eden Dev, and why
@@ -21,17 +21,18 @@ Version 2026-11-18 · Publisher: Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 
 | Server station address (if the mobile app or the Internet address is enabled) | Open the shop remotely |
 | Crash reports: error message, screen, device type, version, without any business data (can be turned off: Settings → Security) | Fix errors |
 | Account log: sign-up, sign-ins (date, IP address, device type, sign-in method), password and e-mail changes, codes requested, wrong passwords or codes typed in GestiMarket (never the password or code itself) | Account security: spot hacking and warn the shop, help with sign-in problems |
+| AI assistant, if turned on: time of each question asked by the assistant, for the account (never the question or the answer) | Limit the number of questions (120 per hour) |
 | Direct payment (CinetPay): amount, reference and status of the payment at CinetPay (never the card number or PIN, typed at CinetPay) | Activate the subscription automatically |
 
-Eden Dev never receives sales, products, stock, customers, debts or PIN codes.
+Eden Dev never keeps sales, products, stock, customers, debts or PIN codes. If the owner turns on the AI assistant, the figures asked for pass through Eden Dev's gateway without being kept there (point 8).
 
 ## 3. Where this data is
 
-At Supabase, in Ireland (European Union). Traffic to the shop's Internet address goes through Cloudflare; help videos and updates are downloaded from GitHub. Codes sent on WhatsApp go through Meta (WhatsApp Business Platform). Direct payment goes through CinetPay. These providers apply their own security rules.
+At Supabase, in Ireland (European Union). Traffic to the shop's Internet address goes through Cloudflare; help videos and updates are downloaded from GitHub. Codes sent on WhatsApp go through Meta (WhatsApp Business Platform). Direct payment goes through CinetPay. The AI assistant gateway (mcp.gestimarket.shop) goes through Cloudflare and Supabase. These providers apply their own security rules.
 
 ## 4. How long
 
-Account and payment data is kept while the account exists, then for the period required by law for accounting records. Crash reports are kept for 12 months. WhatsApp message records (time of the last message, messages not delivered) are erased 30 days after the last activity. The account log (sign-ins, IP addresses, devices) is kept for 6 months, then erased automatically.
+Account and payment data is kept while the account exists, then for the period required by law for accounting records. Crash reports are kept for 12 months. The time of the AI assistant's questions is erased after one hour. WhatsApp message records (time of the last message, messages not delivered) are erased 30 days after the last activity. The account log (sign-ins, IP addresses, devices) is kept for 6 months, then erased automatically.
 
 ## 5. Your rights
 
@@ -54,3 +55,14 @@ If you record your customers' names, phone numbers or debts:
 - Account sign-ins are monitored: Eden Dev is alerted to repeated password or code attempts, or to an e-mail change followed by a sign-in from a new device, and can warn you.
 
 On the shop network, use a password-protected Wi-Fi: exchanges between the tills and the shop server are not encrypted there yet.
+
+## 8. AI assistant
+
+- **Off at first**, included in the PRO and BUSINESS plans. The owner turns it on in GestiMarket (Settings → Network & mobile → AI assistant) and chooses what the assistant can see: sales, stock and products, customers, orders, tills.
+- **Connection**: the assistant (Claude, ChatGPT…) asks for consent on gestimarket.shop/autoriser/, with the shop's GestiMarket account. Only the account that owns the shop is accepted.
+- **Read-only**: the assistant cannot sell, change or delete anything.
+- **Path of a question**: the assistant → Eden Dev's gateway (mcp.gestimarket.shop) → the shop's server device, which checks the account, the setting and the categories before answering. The gateway keeps neither the questions nor the answers. The server device must be on, with Internet access running.
+- **Customers**: their name and amounts only, never their phone number or address.
+- **Assistant's publisher**: the figures asked for go to the publisher of the chosen assistant (Anthropic for Claude, OpenAI for ChatGPT…), which handles them under its own rules. Only turn on the assistant if you accept them.
+- **Record**: each question is written in the shop's activity log.
+- **Cutting access**: untick the box and save (immediate effect), then remove the connector in the assistant.

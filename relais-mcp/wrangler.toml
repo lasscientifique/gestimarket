@@ -1,0 +1,7 @@
+# Relais de l'assistant IA : https://mcp.gestimarket.shop → passerelle Supabase « gm-mcp ».
+# Déployé par .github/workflows/relais-mcp.yml (secrets CLOUDFLARE_API_TOKEN et CLOUDFLARE_ACCOUNT_ID).
+name = "gestimarket-mcp"
+main = "worker.js"
+compatibility_date = "2025-09-01"
+workers_dev = false
+routes = [{ pattern = "mcp.gestimarket.shop", custom_domain = true }]

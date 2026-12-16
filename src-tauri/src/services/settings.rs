@@ -85,6 +85,10 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     // Sauvegarde automatique
     ("auto_backup_dir", ""),
     ("auto_backup_keep", "14"),
+    // Assistant IA (0.41) : Claude, ChatGPT… lisent la boutique pour la propriétaire, en lecture seule
+    // (formules PRO et BUSINESS). Désactivé par défaut ; catégories visibles : sales, stock, customers, orders, cash.
+    ("assistant_enabled", "0"),
+    ("assistant_scopes", "sales,stock,customers,orders,cash"),
 ];
 
 /// Clés internes, non modifiables depuis l'écran des paramètres.
@@ -210,6 +214,12 @@ pub fn update(
         }
         if key == "loyalty_enabled" && value.trim() == "1" && current.get(key) != Some(value) && !crate::license::loyalty_allowed() {
             return invalid("Le programme client fidèle est inclus à partir de la formule PRO : voir « Abonnement & licence ».");
+        }
+        if key == "assistant_enabled" && value.trim() == "1" && current.get(key) != Some(value) && !crate::license::allows("internet") {
+            return invalid("L'assistant IA est inclus dans les formules PRO et BUSINESS : voir « Abonnement & licence ».");
+        }
+        if key == "assistant_scopes" && !crate::assistant::scopes_ok(value) {
+            return invalid("Catégories de l'assistant IA inconnues.");
         }
     }
     // Programme client fidèle : taux, paliers d'étoiles, achat minimum, durée du bonus.

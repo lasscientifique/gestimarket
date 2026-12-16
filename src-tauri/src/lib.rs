@@ -1,6 +1,7 @@
 mod account;
 mod aide;
 mod appmobile;
+mod assistant;
 mod boutique;
 mod cloud;
 mod commands;

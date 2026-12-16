@@ -36,6 +36,8 @@ pub async fn open_contact(app: AppHandle, kind: String, number: Option<String>) 
         "whatsapp" => "https://wa.me/22397126202".into(),
         "phone" => "tel:+22397126202".into(),
         "releases" => "https://github.com/lasscientifique/gestimarket/releases/latest".into(),
+        // Mode d'emploi de l'assistant IA (Paramètres → Réseau & mobile).
+        "assistant_help" => "https://gestimarket.shop/assistant-ia/".into(),
         // Téléphone Android (Paramètres → Mise à jour) : l'APK de la version annoncée, ouvert dans le navigateur
         // (nom fixe dans chaque version depuis la 0.37).
         "apk" => {

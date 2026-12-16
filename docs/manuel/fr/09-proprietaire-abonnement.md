@@ -36,3 +36,21 @@ Abonnement & licence montre la formule, la date de fin et les postes utilisés. 
 Sans compte, la boutique fonctionne **14 jours en essai gratuit** (formule PRO, 3 postes) : Abonnement & licence montre les jours restants et propose de créer le compte.
 
 La licence est vérifiée **sans Internet** sur le poste. Rappels 7, 3 et 1 jours avant la fin ; après la fin, GestiMarket passe en **lecture seule** : les données restent consultables, les ventes sont bloquées.
+
+## Assistant IA : Claude, ChatGPT (PRO et BUSINESS)
+
+Posez vos questions sur la boutique à votre assistant IA : « Combien j'ai vendu aujourd'hui ? », « Qu'est-ce qui est en rupture ? », « Qui me doit de l'argent ? », « Quelles commandes sont à retirer demain ? ». L'assistant **lit** la boutique au moment de la question ; il ne peut **rien vendre, rien modifier, rien effacer**.
+
+1. Sur l'appareil serveur, avec le compte administrateur : Paramètres → Réseau & mobile → **Assistant IA**. Cochez « Autoriser un assistant IA à lire la boutique », choisissez ce qu'il peut voir (**ventes**, **stock et produits**, **clients**, **commandes**, **caisses**), puis **Enregistrer** (code PIN). L'appareil doit être relié au compte de la boutique et l'**accès depuis Internet** doit être en marche.
+2. Dans **Claude** : Paramètres → Connecteurs → **Ajouter un connecteur personnalisé**, nom « GestiMarket », adresse `https://mcp.gestimarket.shop/mcp` (bouton **Copier** dans GestiMarket). Pour **ChatGPT**, l'ajout d'un connecteur par son adresse dépend de l'abonnement ChatGPT (mode développeur).
+3. L'assistant ouvre la page **gestimarket.shop/autoriser/** : connectez-vous avec le **compte GestiMarket de la boutique** (e-mail ou numéro WhatsApp, mot de passe ou code WhatsApp), puis **Autoriser**.
+
+Bon à savoir :
+
+- seul le **compte propriétaire** de la boutique est accepté ; l'appareil serveur vérifie le compte, la case et les catégories à **chaque question** ;
+- clients : **nom et montants** seulement, jamais le téléphone ni l'adresse ;
+- l'appareil serveur doit être **allumé** et relié à Internet, sinon l'assistant répond que la boutique est injoignable ;
+- chaque question est notée dans le **journal d'activité** (« Assistant IA ») ; la carte montre le nombre de questions des 30 derniers jours ;
+- les chiffres demandés partent chez l'éditeur de l'assistant (Anthropic pour Claude, OpenAI pour ChatGPT) ; la passerelle d'Eden Dev ne les garde pas ;
+- **couper l'accès** : décochez la case et enregistrez (effet immédiat), puis retirez le connecteur dans l'assistant ;
+- les réponses sont rédigées par l'assistant et peuvent contenir des erreurs : vérifiez dans GestiMarket avant une décision importante.

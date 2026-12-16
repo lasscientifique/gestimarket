@@ -1219,6 +1219,8 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
 
         // ───── Rapports, journal, système ─────
         "dashboard" => run(Admin, &|c, _| out(reports::dashboard(c)?)),
+        // Assistant IA (0.41) : état, adresse du connecteur et dernières questions (Paramètres → Réseau & mobile).
+        "assistant_status" => run(Admin, &|c, _| out(crate::assistant::status(c))),
         "sales_report" => run(Admin, &|c, _| {
             out(reports::sales_report(c, &arg::<String>(&a, "from")?, &arg::<String>(&a, "to")?)?)
         }),

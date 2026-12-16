@@ -1,10 +1,10 @@
 # Données personnelles
 
-Version 2026-11-18 · Éditeur : Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com
+Version 2026-12-16 · Éditeur : Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com
 
 ## 1. Qui est responsable de quoi
 
-- **La boutique** est responsable des données qu'elle enregistre dans GestiMarket : clients, dettes, ventes, personnel. Ces données restent sur ses appareils ; Eden Dev n'y a pas accès.
+- **La boutique** est responsable des données qu'elle enregistre dans GestiMarket : clients, dettes, ventes, personnel. Ces données restent sur ses appareils ; Eden Dev n'y a pas accès. Seule exception, choisie par le propriétaire : l'assistant IA (point 8).
 - **Eden Dev** est responsable des seules données envoyées à ses services en ligne (point 2).
 
 ## 2. Données reçues par Eden Dev, et pourquoi
@@ -21,17 +21,18 @@ Version 2026-11-18 · Éditeur : Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 
 | Adresse du poste serveur (si l'application mobile ou l'adresse Internet est activée) | Ouvrir la boutique à distance |
 | Rapports de panne : message d'erreur, écran, type d'appareil, version, sans aucune donnée commerciale (désactivable : Paramètres → Sécurité) | Corriger les erreurs |
 | Journal du compte : inscription, connexions (date, adresse IP, type d'appareil, manière de se connecter), mots de passe et e-mails changés, codes demandés, mots de passe ou codes faux tapés dans GestiMarket (jamais le mot de passe ni le code eux-mêmes) | Sécurité du compte : repérer un piratage et prévenir la boutique, aider en cas de problème de connexion |
+| Assistant IA, s'il est activé : heure de chaque question posée par l'assistant, pour le compte (jamais la question ni la réponse) | Limiter le nombre de questions (120 par heure) |
 | Paiement direct (CinetPay) : montant, référence et état du paiement chez CinetPay (jamais le numéro de carte ni le code secret, saisis chez CinetPay) | Activer l'abonnement tout seul |
 
-Eden Dev ne reçoit jamais les ventes, les produits, les stocks, les clients, les dettes ni les codes PIN.
+Eden Dev ne garde jamais les ventes, les produits, les stocks, les clients, les dettes ni les codes PIN. Si le propriétaire active l'assistant IA, les chiffres demandés passent par la passerelle d'Eden Dev sans y être gardés (point 8).
 
 ## 3. Où sont ces données
 
-Chez Supabase, en Irlande (Union européenne). Le trafic de l'adresse Internet de la boutique passe par Cloudflare ; les vidéos d'aide et les mises à jour sont téléchargées depuis GitHub. Les codes envoyés sur WhatsApp passent par Meta (WhatsApp Business Platform). Le paiement direct passe par CinetPay. Ces prestataires appliquent leurs propres règles de sécurité.
+Chez Supabase, en Irlande (Union européenne). Le trafic de l'adresse Internet de la boutique passe par Cloudflare ; les vidéos d'aide et les mises à jour sont téléchargées depuis GitHub. Les codes envoyés sur WhatsApp passent par Meta (WhatsApp Business Platform). Le paiement direct passe par CinetPay. La passerelle de l'assistant IA (mcp.gestimarket.shop) passe par Cloudflare et Supabase. Ces prestataires appliquent leurs propres règles de sécurité.
 
 ## 4. Combien de temps
 
-Les données du compte et des paiements sont gardées tant que le compte existe, puis pendant la durée exigée par la loi pour les pièces comptables. Les rapports de panne sont gardés 12 mois. Les traces des messages WhatsApp (heure du dernier message, messages non remis) sont effacées 30 jours après la dernière activité. Le journal du compte (connexions, adresses IP, appareils) est gardé 6 mois, puis effacé tout seul.
+Les données du compte et des paiements sont gardées tant que le compte existe, puis pendant la durée exigée par la loi pour les pièces comptables. Les rapports de panne sont gardés 12 mois. L'heure des questions de l'assistant IA est effacée au bout d'une heure. Les traces des messages WhatsApp (heure du dernier message, messages non remis) sont effacées 30 jours après la dernière activité. Le journal du compte (connexions, adresses IP, appareils) est gardé 6 mois, puis effacé tout seul.
 
 ## 5. Vos droits
 
@@ -54,3 +55,14 @@ Si vous enregistrez le nom, le téléphone ou les dettes de vos clients :
 - Connexions au compte surveillées : Eden Dev est alertée en cas d'essais répétés de mots de passe ou de codes, ou de changement d'e-mail suivi d'une connexion depuis un nouvel appareil, et peut vous prévenir.
 
 Sur le réseau de la boutique, utilisez un Wi-Fi protégé par un mot de passe : les échanges entre les caisses et le serveur de la boutique n'y sont pas encore chiffrés.
+
+## 8. Assistant IA
+
+- **Désactivé au départ**, inclus dans les formules PRO et BUSINESS. Le propriétaire l'active dans GestiMarket (Paramètres → Réseau & mobile → Assistant IA) et choisit ce que l'assistant peut voir : ventes, stock et produits, clients, commandes, caisses.
+- **Connexion** : l'assistant (Claude, ChatGPT…) demande l'accord sur gestimarket.shop/autoriser/, avec le compte GestiMarket de la boutique. Seul le compte propriétaire de la boutique est accepté.
+- **Lecture seule** : l'assistant ne peut rien vendre, modifier ni effacer.
+- **Chemin d'une question** : l'assistant → la passerelle d'Eden Dev (mcp.gestimarket.shop) → le poste serveur de la boutique, qui vérifie le compte, l'activation et les catégories avant de répondre. La passerelle ne garde ni les questions ni les réponses. Le poste serveur doit être allumé, avec l'accès depuis Internet en marche.
+- **Clients** : leur nom et les montants seulement, jamais leur téléphone ni leur adresse.
+- **Éditeur de l'assistant** : les chiffres demandés partent chez l'éditeur de l'assistant choisi (Anthropic pour Claude, OpenAI pour ChatGPT…), qui les traite selon ses propres règles. N'activez l'assistant que si vous les acceptez.
+- **Trace** : chaque question est notée dans le journal d'activité de la boutique.
+- **Couper l'accès** : décochez la case et enregistrez (effet immédiat), puis retirez le connecteur dans l'assistant.

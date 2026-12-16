@@ -1,6 +1,6 @@
 # Conditions générales d'utilisation
 
-Version 2026-11-18 · Éditeur : Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com
+Version 2026-12-16 · Éditeur : Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com
 
 ## 1. Objet
 
@@ -50,6 +50,7 @@ GestiMarket est un outil de gestion : il ne remplace ni un comptable, ni un logi
 ## 8. Services en ligne
 
 - Le compte, la licence, le paiement et l'adresse Internet de la boutique passent par des prestataires d'Eden Dev (Supabase, Cloudflare, GitHub).
+- L'assistant IA (formules PRO et BUSINESS, désactivé au départ) permet à un assistant choisi par le propriétaire (Claude, ChatGPT…) de lire des chiffres de la boutique, sans rien pouvoir vendre, modifier ni effacer. Le propriétaire l'active, choisit ce que l'assistant peut voir et peut le couper à tout moment. Les réponses sont rédigées par l'assistant de son éditeur (Anthropic, OpenAI…) et peuvent contenir des erreurs : vérifiez dans GestiMarket avant une décision importante.
 - Eden Dev fait de son mieux pour qu'ils restent disponibles, sans pouvoir le garantir à tout moment.
 - Sans Internet, GestiMarket continue de fonctionner sur les appareils de la boutique : la licence est vérifiée sur l'appareil.
 

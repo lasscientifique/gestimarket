@@ -36,3 +36,21 @@ Subscription & licence shows the plan, the end date and the stations in use. To 
 Without an account, the shop runs for **14 days as a free trial** (PRO plan, 3 stations): Subscription & licence shows the days left and offers to create the account.
 
 The licence is checked **without Internet** on the station. Reminders 7, 3 and 1 days before the end; after the end, GestiMarket becomes **read-only**: the data stays viewable, sales are blocked.
+
+## AI assistant: Claude, ChatGPT (PRO and BUSINESS)
+
+Ask your AI assistant about the shop: “How much did I sell today?”, “What is out of stock?”, “Who owes me money?”, “Which orders are to be collected tomorrow?”. The assistant **reads** the shop when you ask; it **cannot sell, change or delete anything**.
+
+1. On the server device, with the administrator account: Settings → Network & mobile → **AI assistant**. Tick “Allow an AI assistant to read the shop”, choose what it can see (**sales**, **stock and products**, **customers**, **orders**, **tills**), then **Save** (PIN code). The device must be linked to the shop account and **Internet access** must be running.
+2. In **Claude**: Settings → Connectors → **Add custom connector**, name “GestiMarket”, URL `https://mcp.gestimarket.shop/mcp` (**Copy** button in GestiMarket). For **ChatGPT**, adding a connector by its URL depends on the ChatGPT plan (developer mode).
+3. The assistant opens **gestimarket.shop/autoriser/**: sign in with the **shop's GestiMarket account** (e-mail or WhatsApp number, password or WhatsApp code), then **Allow**.
+
+Good to know:
+
+- only the **account that owns** the shop is accepted; the server device checks the account, the box and the categories on **every question**;
+- customers: **name and amounts** only, never phone number or address;
+- the server device must be **on** and online, otherwise the assistant answers that the shop cannot be reached;
+- each question is recorded in the **activity log** (“AI assistant”); the card shows the number of questions in the last 30 days;
+- the figures asked for go to the assistant's publisher (Anthropic for Claude, OpenAI for ChatGPT); Eden Dev's gateway does not keep them;
+- **cutting access**: untick the box and save (immediate effect), then remove the connector in the assistant;
+- answers are written by the assistant and may contain mistakes: check in GestiMarket before an important decision.
