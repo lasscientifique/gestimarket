@@ -47,6 +47,11 @@ jobs:
         run: npx tauri build --debug --no-bundle
       - name: Lancement en mode serveur sous Xvfb
         run: |
+          # Toujours le matin dans le restaurant (vers 9 h), à toute heure du tournage : les commandes du jour ne sont
+          # jamais « En retard ». Fuseau Etc/GMT±N (signe inversé : Etc/GMT-9 = UTC+9), pour l'application, Chromium et Node.
+          h=$(date -u +%-H); off=$(( (9 - h + 24) % 24 )); [ "$off" -gt 14 ] && off=$((off - 24))
+          if [ "$off" -eq 0 ]; then tz=Etc/GMT; elif [ "$off" -gt 0 ]; then tz="Etc/GMT-$off"; else tz="Etc/GMT+$((-off))"; fi
+          export TZ="$tz"; echo "TZ=$tz" >> "$GITHUB_ENV"; echo "fuseau $tz : $(date)"
           mkdir -p ~/.local/share/com.gestimarket.app
           echo '{"mode":"server","poste_name":"PC du bureau","port":7878,"server_url":""}' > ~/.local/share/com.gestimarket.app/network.json
           Xvfb :99 -screen 0 1366x850x24 > /dev/null 2>&1 &
