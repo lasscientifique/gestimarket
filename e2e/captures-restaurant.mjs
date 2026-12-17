@@ -12,6 +12,12 @@ const SRV = "http://127.0.0.1:7878";
 const OUT = "pub/out";
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Journal du script dans pub/out (publié avec les images : les journaux de la CI demandent un compte).
+const log = console.log;
+console.log = (...m) => {
+  log(...m);
+  fs.appendFileSync(`${OUT}/journal.txt`, m.map(String).join(" ") + "\n");
+};
 const GPU = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
 
 async function rpc(cmd, args = {}, token = null) {
@@ -119,7 +125,9 @@ for (const c of commandes) {
     const o = await rpc("save_order", {
       id: null,
       input: { customer_id: clients[c.client], due_at: c.due, delivery: !!c.delivery, address: c.address ?? null, description: c.description,
-        items: c.items, client_ref: crypto.randomUUID(), free_pin: PIN, deposit: c.acompte },
+        items: c.items, client_ref: crypto.randomUUID(), deposit: c.acompte,
+        // Article libre pris par la caissière : validé par l'administratrice (« numéro:PIN », comme l'écran de caisse).
+        ...(c.items.some((i) => i.free_price) ? { free_pin: `${setup.user.id}:${PIN}` } : {}) },
     }, caissiere);
     faites++;
     if (c.prete) await rpc("order_set_ready", { id: o.id, ready: true }, caissiere).catch((e) => console.log("prête :", e.message));
