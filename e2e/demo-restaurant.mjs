@@ -46,6 +46,13 @@ async function rpc(cmd, args = {}, token = null) {
 }
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const jour = (decalage) => iso(new Date(Date.now() + decalage * 86400e3));
+// Heure de retrait d'aujourd'hui, `delai` minutes après le début du tournage (arrondie au quart d'heure, au plus
+// tard à `max`) : une commande du jour ne doit pas paraître « En retard » quand on tourne le soir.
+const heure = (delai, max) => {
+  const d = new Date();
+  const m = Math.min(Math.ceil((d.getHours() * 60 + d.getMinutes() + delai) / 15) * 15, max);
+  return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+};
 // Samedi prochain (dans 1 à 7 jours).
 const samedi = (() => {
   const d = new Date();
@@ -144,10 +151,10 @@ for (const panier of midi) {
 }
 // Commandes à l'avance déjà prises : celle de Fanta (aujourd'hui, retirée pendant le tournage), deux autres.
 const commandes = [
-  { client: "Fanta Diallo", due: `${jour(0)} 17:00`, description: "Fiançailles : 2 fraisiers et le bissap",
+  { client: "Fanta Diallo", due: `${jour(0)} ${heure(90, 23 * 60 + 30)}`, description: "Fiançailles : 2 fraisiers et le bissap",
     items: [{ product_id: ids["Fraisier (10 parts)"], quantity: 2, note: "Écrire : Félicitations Fanta et Ibrahim" }, { product_id: ids["Jus de bissap 50 cl"], quantity: 6 }],
     acompte: { amount: 20000, method: "cash" } },
-  { client: "Seydou Traoré", due: `${jour(0)} 19:30`, description: "Repas d'équipe, à emporter",
+  { client: "Seydou Traoré", due: `${jour(0)} ${heure(150, 23 * 60 + 50)}`, description: "Repas d'équipe, à emporter",
     items: [{ product_id: ids["Poulet braisé et alloco"], quantity: 8 }, { product_id: ids["Soda 33 cl"], quantity: 8 }],
     acompte: { amount: 10000, method: "orange_money", reference: "MP261217.0915.C48213", phone: "66 23 45 67" } },
   { client: "Moussa Keïta", due: `${jour(1)} 08:30`, description: "Petit-déjeuner de réunion",
@@ -207,16 +214,9 @@ const curseur = `
     }, true);
   });`;
 
-// Impression : pas de fenêtre du système pendant le tournage ; la page imprimée est montrée à l'écran (média
-// « print »), posée comme une feuille sur un fond gris.
-const impression = `
-  window.print = () => { window.__imprime = Date.now(); };
-  addEventListener("DOMContentLoaded", () => {
-    const s = document.createElement("style");
-    s.textContent = "@media print { html, body { background: #e5e7eb !important; } #print-root { background: #fff; max-width: 210mm; margin: 28px auto !important;"
-      + " padding: 22px 26px; box-shadow: 0 10px 34px rgba(15,23,42,.28); border-radius: 4px; zoom: 1.25; } }";
-    document.head.appendChild(s);
-  });`;
+// Impression : pas de fenêtre du système pendant le tournage ; la page imprimée est montrée à l'écran par
+// montrerImpression, posée comme une feuille sur un fond gris.
+const impression = `window.print = () => { window.__imprime = Date.now(); };`;
 
 function filmer(display, fichier) {
   return spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "x11grab", "-video_size", "1920x1080", "-framerate", "30", "-draw_mouse", "0",
@@ -225,7 +225,9 @@ function filmer(display, fichier) {
 }
 
 // ───────────── 2. Téléphone du gérant (sur le Wi-Fi du restaurant) ─────────────
-const navTel = await chromium.launch({ args: GPU });
+// Champs date et heure du système en français (sous Linux, Chromium suit LANGUAGE, pas la langue du contexte).
+const FR = { LANG: "fr_FR.UTF-8", LANGUAGE: "fr" };
+const navTel = await chromium.launch({ args: ["--lang=fr-FR", ...GPU], env: { ...process.env, ...FR } });
 const ctxTel = await navTel.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: ANDROID, locale: "fr-FR" });
 await ctxTel.addInitScript((t) => {
   sessionStorage.setItem("gm-token", t);
@@ -256,10 +258,10 @@ async function capturerTelephone(fichier) {
 // ───────────── 3. PC du restaurant, filmé ─────────────
 const nav = await chromium.launch({
   headless: false,
-  env: { ...process.env, DISPLAY },
+  env: { ...process.env, ...FR, DISPLAY },
   // Zoom 150 % : l'interface (1280 x 720 en pixels CSS) reste lisible dans une vidéo 1920 x 1080.
   args: ["--window-position=0,0", "--window-size=1920,1080", "--force-device-scale-factor=1.5", "--hide-scrollbars",
-    "--disable-infobars", "--no-first-run", ...GPU],
+    "--disable-infobars", "--no-first-run", "--lang=fr-FR", ...GPU],
 });
 const ctx = await nav.newContext({ viewport: null, locale: "fr-FR", userAgent: WINDOWS });
 await ctx.addInitScript((t) => {
@@ -338,19 +340,33 @@ async function compte(token, hash) {
   await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {});
   await sleep(2200);
 }
-// Montre la page imprimée (appel à window.print juste avant) pendant `ms`, puis revient à l'écran.
+// Montre la page imprimée (appel à window.print juste avant) pendant `ms`, puis revient à l'écran : une copie de
+// #print-root dans un calque, à la largeur du papier (ticket) ou d'une page A4. Le média « print » émulé ne tenait
+// pas à l'écran (ticket montré une seconde au tournage 1).
 async function montrerImpression(ms, defiler = 0) {
   await page.waitForFunction(() => window.__imprime, null, { timeout: 15_000 });
-  await page.evaluate(() => { window.__imprime = 0; });
-  await page.emulateMedia({ media: "print" });
+  await page.evaluate(() => {
+    window.__imprime = 0;
+    const papier = /#print-root \{ width: ([\d.]+)mm/.exec(document.getElementById("print-page-style")?.textContent || "");
+    const calque = document.createElement("div");
+    calque.id = "demo-impression";
+    calque.style.cssText = "position:fixed;inset:0;z-index:99999;background:#e5e7eb;overflow:auto;padding:28px 0 60px;";
+    const feuille = document.createElement("div");
+    feuille.style.cssText = "background:#fff;color:#000;margin:0 auto;padding:22px 26px;box-shadow:0 10px 34px rgba(15,23,42,.28);"
+      + `border-radius:4px;zoom:1.25;max-width:210mm;width:${papier ? `${papier[1]}mm` : "210mm"};box-sizing:content-box;`;
+    feuille.innerHTML = document.getElementById("print-root")?.innerHTML || "";
+    calque.appendChild(feuille);
+    document.body.appendChild(calque);
+  });
   await sleep(defiler ? ms / 2 : ms);
   if (defiler) {
     await page.mouse.wheel(0, defiler);
     await sleep(ms / 2);
   }
-  await page.emulateMedia({ media: "screen" });
-  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.evaluate(() => document.getElementById("demo-impression")?.remove());
 }
+// Fait monter la vue du plan (boutons Dessus / 3D / Visite) en haut de l'écran : la 3D prend toute la hauteur.
+const planEnHaut = () => page.locator(".plan-views").first().evaluate((e) => e.scrollIntoView({ block: "start", behavior: "smooth" })).catch(() => {});
 // Glisser dans la vue 3D pour la faire tourner.
 async function tourner3d(sens = 1, etapes = 60) {
   const c = await page.locator(".plan3d canvas").first().boundingBox().catch(() => null);
@@ -372,6 +388,8 @@ await page.getByRole("button", { name: "Modifier le plan" }).waitFor({ timeout: 
 if (await niveau("Le Fleuve").count()) await niveau("Le Fleuve").first().click();
 await vues.nth(1).click().catch(() => {});
 await sleep(6000);
+await planEnHaut();
+await sleep(1500);
 
 const film = filmer(DISPLAY, "restaurant.mp4");
 t0 = Date.now();
@@ -387,6 +405,8 @@ try {
 
   // 2. L'assistant dessine une salle : dimensions, couverts, terrasse, bar, sièges « mixte ».
   await sequence("assistant", async () => {
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: "smooth" }));
+    await sleep(900);
     await cliquer(niveau("Rez-de-chaussée"));
     await sleep(800);
     await cliquer(page.getByRole("button", { name: "Modifier le plan" }));
@@ -409,7 +429,11 @@ try {
     if (!(await bar.isChecked())) await cliquer(bar);
     await sleep(300);
     await choisir(champ(modal, "Sièges").locator("select"), "mixte");
-    await sleep(3800);
+    await sleep(1200);
+    // Le formulaire a défilé jusqu'aux sièges : on remonte à l'aperçu, avec ses coins salon près de l'entrée.
+    await modal.locator(".proposal-preview").first().evaluate((e) => e.scrollIntoView({ block: "start", behavior: "smooth" })).catch(() => {});
+    await modal.locator(".proposal-busy").waitFor({ state: "detached", timeout: 60_000 }).catch(() => {});
+    await sleep(4500);
     repere("assistant-garder");
     await cliquer(modal.getByRole("button", { name: "Garder ce plan" }));
     await fenetre("Créer ma boutique").waitFor({ state: "detached", timeout: 90_000 });
@@ -439,6 +463,15 @@ try {
     await taper(page.locator(".palette-search input"), "canapé", 120);
     await sleep(900);
     await cliquer(page.locator(".palette-item").filter({ hasText: /Canapé 3 places/ }));
+    await sleep(2500);
+    // La salle en 3D : la table aux fauteuils club et le canapé.
+    repere("fauteuils-3d");
+    await cliquer(vues.nth(1));
+    await sleep(1200);
+    await planEnHaut();
+    await page.locator(".plan3d canvas").first().waitFor({ timeout: 60_000 }).catch(() => {});
+    await sleep(5000);
+    await tourner3d(1, 45);
     await sleep(2500);
   });
 
