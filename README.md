@@ -369,6 +369,7 @@ SQLite, migrations versionnées (`PRAGMA user_version`, clés étrangères véri
 | 017 | Versions du plan (`plan_versions`) : copies du plan (niveaux, meubles, cases, rangement), nommées ou automatiques |
 | 018 | Restaurant et pâtisserie : familles « salle » et « cuisine » (`fixture_types` reconstruite), places assises (`seats`), entrée principale (`fixtures.main_entry`), 26 meubles fournis |
 | 019 | Commandes à l'avance (`orders` avec genre advance/table/takeaway, `order_items`), acompte relié (`customer_payments.order_id`) |
+| 020 | Fauteuils : sièges d'une table (`fixtures.seat_style` : club, rotin, plastique, tabouret), 9 meubles fournis (fauteuils, canapés, pouf, chaise haute, coins salon numérotés T) |
 
 Conventions : montants en entiers (unités mineures de la devise), quantités en réels, prix de vente enregistrés TTC (même saisis HT), dates locales.
 

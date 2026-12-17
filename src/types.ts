@@ -279,6 +279,8 @@ export interface Fixture {
   custom_seats: number | null;
   /** Porte : entrée principale du niveau (départ du chemin « Localiser un produit »). */
   main_entry: boolean;
+  /** Sièges d'une table : vide = chaises ; club, rotin, plastique (fauteuils), tabouret. */
+  seat_style: string | null;
 }
 
 /** Case garnie (vue 3D) : nombre de produits, couleur de leur catégorie, photo du premier. */
@@ -366,6 +368,8 @@ export interface LayoutInput {
   kitchen?: boolean;
   /** Comptoir de bar dans la salle d'un restaurant. */
   bar?: boolean;
+  /** Sièges des tables : chaise, rotin (fauteuils), plastique, mixte (chaises et coins salon). */
+  seat?: string;
 }
 
 export interface LayoutPreview {

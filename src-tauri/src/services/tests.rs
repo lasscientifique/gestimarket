@@ -1732,6 +1732,51 @@ fn discounts_need_validation_and_sales_are_not_duplicated() {
 }
 
 #[test]
+fn armchairs_sofas_and_table_seats() {
+    let (mut conn, admin) = setup();
+    let floor = plan::save_floor(&conn, &admin, None, plan::FloorInput { name: "Salle".into(), width: 12.0, depth: 8.0, wall_height: None, floor_style: None }).unwrap();
+    let types = plan::get(&conn).unwrap().types;
+    let ty = |code: &str| types.iter().find(|t| t.code == code && t.builtin).unwrap_or_else(|| panic!("meuble {code} absent")).id;
+    let new = |conn: &Connection, code: &str, x: f64, y: f64, seat: Option<&str>| {
+        plan::create_fixture(conn, Some(&admin), plan::FixtureInput { type_id: Some(ty(code)), floor_id: Some(floor), x: Some(x), y: Some(y), seat_style: seat.map(String::from), ..Default::default() }).unwrap()
+    };
+    let geo = |f: &plan::Fixture, x: f64, y: f64| plan::Geometry { id: f.id, x, y, w: f.w, h: f.h, rotation: f.rotation };
+
+    // Sièges d'une table : gardés quand on change autre chose, « chaise » les remet par défaut.
+    let t1 = new(&conn, "table_carree_4", 1.0, 1.0, Some("Rotin"));
+    assert_eq!(t1.seat_style.as_deref(), Some("rotin"));
+    let t1 = plan::update_fixture(&mut conn, &admin, t1.id, plan::FixtureInput { name: Some("Table du coin".into()), ..Default::default() }).unwrap();
+    assert_eq!(t1.seat_style.as_deref(), Some("rotin"));
+    let t1 = plan::update_fixture(&mut conn, &admin, t1.id, plan::FixtureInput { seat_style: Some("club".into()), w: Some(2.4), h: Some(2.4), ..Default::default() }).unwrap();
+    assert_eq!((t1.seat_style.as_deref(), t1.w), (Some("club"), 2.4));
+    assert!(plan::update_fixture(&mut conn, &admin, t1.id, plan::FixtureInput { seat_style: Some("trône".into()), ..Default::default() }).is_err());
+    let t2 = new(&conn, "table_ronde_2", 6.0, 1.0, Some("chaise"));
+    assert_eq!(t2.seat_style, None);
+
+    // Coins salon : numérotés comme des tables ; fauteuils, pouf, chaise haute : une place chacun.
+    let s4 = new(&conn, "salon_4", 8.0, 4.0, None);
+    assert!(s4.code.starts_with('T') && s4.seats == 4, "{} : {} places", s4.code, s4.seats);
+    assert_eq!(new(&conn, "salon_2", 1.0, 5.0, None).seats, 2);
+    for code in ["fauteuil_club", "fauteuil_rotin", "fauteuil_plastique", "pouf", "chaise_haute"] {
+        assert_eq!(new(&conn, code, 10.0, 7.0, None).seats, 1, "{code}");
+    }
+    let cp = new(&conn, "canape_3", 4.0, 6.0, None);
+    assert!(cp.code.starts_with("CP") && cp.seats == 3);
+
+    // Un fauteuil se pose contre une table sans la gêner ; un canapé, lui, barre le passage.
+    let ft = new(&conn, "fauteuil_club", 5.0, 5.0, None);
+    plan::move_fixtures(&mut conn, vec![geo(&ft, 1.2, 1.2)]).unwrap();
+    let err = plan::move_fixtures(&mut conn, vec![geo(&cp, 1.0, 1.0)]).unwrap_err().to_string();
+    assert!(err.contains("Place occupée"), "{err}");
+
+    // Niveau dupliqué : les tables gardent leurs sièges.
+    let copy = plan::duplicate_floor(&mut conn, &admin, floor).unwrap();
+    let plan = plan::get(&conn).unwrap();
+    let twin = plan.fixtures.iter().find(|f| f.floor_id == copy && f.type_id == t1.type_id).unwrap();
+    assert_eq!(twin.seat_style.as_deref(), Some("club"));
+}
+
+#[test]
 fn plan_refuses_overlaps_and_shows_stock_and_sales() {
     let (mut conn, admin) = setup();
     let floor = plan::save_floor(&conn, &admin, None, plan::FloorInput { name: "Salle test".into(), width: 10.0, depth: 6.0, wall_height: None, floor_style: None }).unwrap();

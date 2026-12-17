@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { isTransparent, material, mulberry, shade, textTexture } from "./materials";
-import { tableLayout } from "./geometry";
+import { SEATS, tableLayout, type SeatStyle } from "./geometry";
 
 export interface FixtureSpec {
   model: string;
@@ -21,6 +21,8 @@ export interface FixtureSpec {
   label: string;
   /** Places assises (tables, banquettes, comptoir de bar). */
   seats?: number;
+  /** Sièges d'une table : chaise (vide), club, rotin, plastique, tabouret. */
+  seatStyle?: string;
   /** Matériaux légers (qualité « Simple »). */
   light?: boolean;
 }
@@ -745,12 +747,103 @@ function stool(kit: Kit, color: string, x: number, z: number, h = 0.75, r = 0.17
   kit.cyl("chrome", r * 0.75, 0.015, x, h * 0.4, z, "y", 16);
 }
 
-/** Tables : plateau (rond ou rectangulaire) et chaises autour, selon le nombre de places. */
+/** Pièce d'un siège posé en (x, z) et tourné de `deg` : boîte w × h × d centrée en (px, py, pz) dans son repère. */
+function seatPart(kit: Kit, mat: string, x: number, z: number, deg: number, w: number, h: number, d: number, px: number, py: number, pz: number) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  g.translate(px, 0, pz);
+  kit.turned(mat, g, x, py, z, deg);
+}
+
+/** Fauteuil club : socle et assise rembourrés, gros accoudoirs, dossier épais (il regarde vers +Z à 0°). */
+function clubChair(kit: Kit, color: string, x: number, z: number, deg: number, s = 0.72) {
+  const fab = `solid:${color}`;
+  const dark = `solid:${shade(color, -0.25)}`;
+  const arm = Math.max(0.08, s * 0.17);
+  const back = Math.max(0.1, s * 0.2);
+  seatPart(kit, dark, x, z, deg, s - 0.04, 0.06, s - 0.04, 0, 0.03, 0);
+  seatPart(kit, fab, x, z, deg, s, 0.34, s, 0, 0.23, 0);
+  seatPart(kit, `solid:${shade(color, 0.12)}`, x, z, deg, s - 2 * arm, 0.1, s - back, 0, 0.45, back / 2);
+  for (const side of [-1, 1]) seatPart(kit, fab, x, z, deg, arm, 0.24, s, (side * (s - arm)) / 2, 0.52, 0);
+  seatPart(kit, fab, x, z, deg, s, 0.42, back, 0, 0.61, -s / 2 + back / 2);
+}
+
+/** Fauteuil en rotin : armature fine en bois clair, dossier et accoudoirs tressés, coussin écru. */
+function rattanChair(kit: Kit, color: string, x: number, z: number, deg: number, s = 0.58) {
+  const cane = `solid:${color}`;
+  const frame = `solid:${shade(color, -0.3)}`;
+  const leg = 0.035;
+  for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) seatPart(kit, frame, x, z, deg, leg, 0.42, leg, (lx * (s - leg)) / 2, 0.21, (lz * (s - leg)) / 2);
+  seatPart(kit, cane, x, z, deg, s, 0.05, s, 0, 0.42, 0);
+  seatPart(kit, "solid:#f5ecd7", x, z, deg, s - 0.08, 0.06, s - 0.1, 0, 0.475, 0.03);
+  seatPart(kit, cane, x, z, deg, s, 0.42, 0.05, 0, 0.66, -s / 2 + 0.025);
+  for (const side of [-1, 1]) seatPart(kit, cane, x, z, deg, 0.05, 0.2, s * 0.85, (side * (s - 0.05)) / 2, 0.55, 0.02);
+  seatPart(kit, frame, x, z, deg, s, 0.03, 0.03, 0, 0.88, -s / 2 + 0.025);
+}
+
+/** Fauteuil plastique monobloc (terrasse, maquis) : pieds, assise, accoudoirs et dossier d'une seule teinte. */
+function plasticChair(kit: Kit, color: string, x: number, z: number, deg: number, s = 0.52) {
+  const p = `paint:${color}`;
+  const leg = 0.05;
+  for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) seatPart(kit, p, x, z, deg, leg, 0.42, leg, (lx * (s - leg)) / 2, 0.21, (lz * (s - leg)) / 2);
+  seatPart(kit, p, x, z, deg, s, 0.035, s, 0, 0.43, 0);
+  seatPart(kit, p, x, z, deg, s * 0.96, 0.38, 0.035, 0, 0.66, -s / 2 + 0.02);
+  for (const side of [-1, 1]) {
+    seatPart(kit, p, x, z, deg, 0.04, 0.035, s * 0.9, (side * (s - 0.04)) / 2, 0.63, 0);
+    seatPart(kit, p, x, z, deg, 0.04, 0.2, 0.04, (side * (s - 0.04)) / 2, 0.53, s / 2 - 0.06);
+  }
+}
+
+/** Canapé de `places` places en (x, z) : socle, coussins d'assise, accoudoirs et dossier côté -Z (à 0°). */
+function sofa(kit: Kit, color: string, x: number, z: number, w: number, d: number, places: number, deg = 0) {
+  const fab = `solid:${color}`;
+  const arm = Math.min(0.16, w * 0.1);
+  const back = Math.min(0.2, d * 0.25);
+  const n = Math.max(1, Math.min(6, Math.round(places) || 1));
+  seatPart(kit, `solid:${shade(color, -0.3)}`, x, z, deg, w - 0.06, 0.06, d - 0.06, 0, 0.03, 0);
+  seatPart(kit, fab, x, z, deg, w, 0.32, d, 0, 0.22, 0);
+  const inner = w - 2 * arm;
+  const cw = inner / n;
+  for (let i = 0; i < n; i++) seatPart(kit, `solid:${shade(color, 0.12)}`, x, z, deg, cw - 0.02, 0.1, d - back - 0.02, -inner / 2 + cw * (i + 0.5), 0.43, back / 2);
+  for (const side of [-1, 1]) seatPart(kit, fab, x, z, deg, arm, 0.26, d, (side * (w - arm)) / 2, 0.51, 0);
+  seatPart(kit, fab, x, z, deg, w, 0.45, back, 0, 0.6, -d / 2 + back / 2);
+}
+
+/** Couleur par défaut des sièges d'une table (les chaises prennent celle de la table). */
+const SEAT_COLORS: Partial<Record<SeatStyle, string>> = { club: "#7c3f1d", rotin: "#c8a165", plastique: "#f3f4f6" };
+
+/** Siège d'une table selon son genre : chaise, fauteuil club, rotin, plastique ou tabouret. */
+function seatAt(kit: Kit, kind: SeatStyle, color: string, x: number, z: number, deg: number, size?: number) {
+  const s = size ?? SEATS[kind]?.size ?? 0.42;
+  if (kind === "club") clubChair(kit, color, x, z, deg, s);
+  else if (kind === "rotin") rattanChair(kit, color, x, z, deg, s);
+  else if (kind === "plastique") plasticChair(kit, color, x, z, deg, s);
+  else if (kind === "tabouret") stool(kit, color, x, z, 0.75, Math.min(0.2, s / 2));
+  else chair(kit, color, x, z, deg, s);
+}
+
+/** Tables : plateau (rond ou rectangulaire) et sièges autour, selon le nombre de places ; coins salon. */
 const table: Model = ({ spec, kit }) => {
   const { w, d, color } = spec;
   const H = Math.max(0.5, spec.height || 0.75);
-  const shape = tableLayout(spec.model, w, d, spec.seats ?? 0);
+  const style = (spec.seatStyle && spec.seatStyle in SEATS ? spec.seatStyle : "chaise") as SeatStyle;
+  const shape = tableLayout(spec.model, w, d, spec.seats ?? 0, style);
   const top = `paint:${shade(color, 0.15)}`;
+  if (shape.low) {
+    // Coin salon : table basse en bois, canapé, fauteuils club de la couleur du meuble.
+    const lh = 0.45;
+    if (shape.round) {
+      kit.cyl("wood", shape.top.w / 2, 0.04, 0, lh - 0.02, 0, "y", 24);
+      kit.cyl("metalDark", 0.03, lh - 0.04, 0, (lh - 0.04) / 2, 0);
+      kit.cyl("metalDark", shape.top.w * 0.35, 0.02, 0, 0.01, 0, "y", 16);
+    } else {
+      const { w: tw, d: td } = shape.top;
+      kit.box("wood", tw, 0.04, td, 0, lh - 0.02, 0);
+      for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) kit.box("wood", 0.04, lh - 0.04, 0.04, (lx * (tw - 0.06)) / 2, (lh - 0.04) / 2, (lz * (td - 0.06)) / 2);
+    }
+    if (shape.sofa) sofa(kit, color, shape.sofa.x, shape.sofa.y, shape.sofa.w, shape.sofa.d, 2);
+    for (const c of shape.chairs) clubChair(kit, color, c.x, c.y, c.rot, c.size);
+    return { top: 0.85 };
+  }
   if (shape.bench) {
     // Box : table au milieu, banquettes à haut dossier devant et derrière.
     const td = shape.top.d;
@@ -775,7 +868,8 @@ const table: Model = ({ spec, kit }) => {
     kit.box(top, tw, 0.04, td, 0, th - 0.02, 0);
     for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) kit.box("metalDark", 0.05, th - 0.04, 0.05, (lx * (tw - 0.1)) / 2, (th - 0.04) / 2, (lz * (td - 0.1)) / 2);
   }
-  for (const c of shape.chairs) chair(kit, color, c.x, c.y, c.rot);
+  const seatColor = style === "chaise" || style === "tabouret" ? color : SEAT_COLORS[style] ?? color;
+  for (const c of shape.chairs) seatAt(kit, c.kind ?? style, seatColor, c.x, c.y, c.rot, c.size);
   return { top: Math.max(th, shape.chairs.length ? 0.9 : th) };
 };
 
@@ -796,6 +890,49 @@ const chaise: Model = ({ spec, kit }) => {
 const tabouret: Model = ({ spec, kit }) => {
   stool(kit, spec.color, 0, 0, Math.max(0.45, (spec.height || 0.8) - 0.05), Math.min(0.2, spec.w / 2));
   return { top: spec.height || 0.8 };
+};
+
+const fauteuilClub: Model = ({ spec, kit }) => {
+  clubChair(kit, spec.color, 0, 0, 0, Math.min(0.85, spec.w, spec.d));
+  return { top: 0.8 };
+};
+
+const fauteuilRotin: Model = ({ spec, kit }) => {
+  rattanChair(kit, spec.color, 0, 0, 0, Math.min(0.7, spec.w, spec.d) * 0.95);
+  return { top: 0.9 };
+};
+
+const fauteuilPlastique: Model = ({ spec, kit }) => {
+  plasticChair(kit, spec.color, 0, 0, 0, Math.min(0.6, spec.w, spec.d) * 0.95);
+  return { top: 0.85 };
+};
+
+/** Canapé : dossier côté -Z (contre le mur), places selon le meuble. */
+const canape: Model = ({ spec, kit }) => {
+  sofa(kit, spec.color, 0, 0, spec.w, spec.d, spec.seats || (spec.model === "canape_3" ? 3 : 2));
+  return { top: 0.85 };
+};
+
+/** Pouf rond rembourré. */
+const pouf: Model = ({ spec, kit }) => {
+  const r = Math.min(spec.w, spec.d) / 2;
+  const h = Math.max(0.3, Math.min(0.5, spec.height || 0.45));
+  kit.cyl(`solid:${spec.color}`, r, h - 0.04, 0, (h - 0.04) / 2 + 0.02, 0, "y", 20);
+  kit.cyl(`solid:${shade(spec.color, 0.15)}`, r * 0.92, 0.04, 0, h - 0.01, 0, "y", 20);
+  return { top: h };
+};
+
+/** Chaise haute de bébé : pieds hauts, assise à 55 cm, dossier, tablette devant (+Z). */
+const chaiseHaute: Model = ({ spec, kit }) => {
+  const s = Math.min(0.45, spec.w, spec.d);
+  const p = `paint:${spec.color}`;
+  for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) kit.box("woodLight", 0.04, 0.55, 0.04, (lx * (s - 0.04)) / 2, 0.275, (lz * (s - 0.04)) / 2);
+  kit.box("woodLight", s, 0.03, 0.03, 0, 0.2, s / 2 - 0.02);
+  kit.box(p, s - 0.06, 0.04, s - 0.06, 0, 0.57, 0);
+  kit.box(p, s - 0.06, 0.38, 0.04, 0, 0.78, -s / 2 + 0.05);
+  for (const side of [-1, 1]) kit.box(p, 0.04, 0.16, s - 0.1, (side * (s - 0.1)) / 2, 0.67, 0);
+  kit.box("white", s, 0.03, 0.22, 0, 0.75, s / 2 - 0.02);
+  return { top: Math.max(0.95, spec.height || 1) };
 };
 
 /** Parasol : pied lesté, mât, toile en cône. */
@@ -982,9 +1119,18 @@ const MODELS: Record<string, Model> = {
   table_ronde_6: table,
   box_4: table,
   mange_debout: table,
+  salon_2: table,
+  salon_4: table,
   banquette,
   chaise,
   tabouret,
+  fauteuil_club: fauteuilClub,
+  fauteuil_rotin: fauteuilRotin,
+  fauteuil_plastique: fauteuilPlastique,
+  canape_2: canape,
+  canape_3: canape,
+  pouf,
+  chaise_haute: chaiseHaute,
   parasol,
   comptoir_bar: comptoirBar,
   comptoir_commande: comptoirCommande,

@@ -12,10 +12,13 @@ import {
   isObstacle,
   isTable,
   placementProblem,
+  SEATS,
+  seatStyleOf,
   seatsOf,
   snapWithGuides,
   tableLayout,
   type PlacementProblem,
+  type SeatStyle,
   type Point,
   type Rect,
 } from "../plan3d/geometry";
@@ -58,6 +61,56 @@ const round2 = (v: number) => Math.round(v * 100) / 100;
 const meters = (n: number) => `${String(round2(n)).replace(".", ",")} m`;
 /** Passage plus étroit qu'une allée (moins de 0,90 m) mais assez large pour qu'on veuille y passer. */
 const narrow = (d: number) => d >= 0.3 && d < AISLE_MIN;
+
+/** Fond des sièges vus de dessus : chaises claires, fauteuils teintés comme leur matière. */
+const SEAT_FILL: Record<SeatStyle, string> = { chaise: "#fff7ed", club: "#e9c9ae", rotin: "#f1e2c4", plastique: "#ffffff", tabouret: "#fff7ed" };
+
+/**
+ * Siège vu de dessus, centré en (cx, cy), tourné de `rot` (0 : il regarde vers le bas du plan) : chaise (dossier),
+ * fauteuil (dossier et accoudoirs), tabouret (rond).
+ */
+function seatTop(key: string | number, kind: SeatStyle, cx: number, cy: number, s: number, rot: number, ink: string, unit: number) {
+  const fill = SEAT_FILL[kind] ?? SEAT_FILL.chaise;
+  if (kind === "tabouret") return <circle key={key} cx={cx} cy={cy} r={s / 2} fill={fill} stroke={ink} strokeWidth={unit * 0.1} />;
+  const x = cx - s / 2;
+  const y = cy - s / 2;
+  const arm = kind === "chaise" ? 0 : s * (kind === "club" ? 0.18 : 0.12);
+  const back = s * (kind === "chaise" ? 0.2 : kind === "club" ? 0.26 : 0.18);
+  return (
+    <g key={key} transform={`rotate(${rot} ${cx} ${cy})`}>
+      <rect x={x} y={y} width={s} height={s} rx={s * (kind === "chaise" ? 0.2 : 0.25)} fill={fill} stroke={ink} strokeWidth={unit * 0.1} />
+      <rect x={x} y={y} width={s} height={back} rx={s * 0.08} fill={ink} />
+      {arm > 0 && (
+        <>
+          <rect x={x} y={y} width={arm} height={s} rx={s * 0.08} fill={ink} fillOpacity={0.55} />
+          <rect x={x + s - arm} y={y} width={arm} height={s} rx={s * 0.08} fill={ink} fillOpacity={0.55} />
+        </>
+      )}
+    </g>
+  );
+}
+
+/** Canapé vu de dessus dans le rectangle (x, y, w, d) : dossier en haut, accoudoirs, une ligne entre les places. */
+function sofaTop(key: string | number, x: number, y: number, w: number, d: number, places: number, color: string, ink: string, unit: number) {
+  const arm = Math.min(0.16, w * 0.1);
+  const back = Math.min(0.2, d * 0.25);
+  const n = Math.max(1, Math.min(6, Math.round(places) || 1));
+  const cw = (w - 2 * arm) / n;
+  return (
+    <g key={key}>
+      <rect x={x} y={y} width={w} height={d} rx={Math.min(w, d) * 0.12} fill={color} fillOpacity={0.35} stroke={ink} strokeWidth={unit * 0.12} />
+      <rect x={x} y={y} width={w} height={back} rx={back * 0.4} fill={ink} fillOpacity={0.75} />
+      <rect x={x} y={y} width={arm} height={d} rx={arm * 0.4} fill={ink} fillOpacity={0.55} />
+      <rect x={x + w - arm} y={y} width={arm} height={d} rx={arm * 0.4} fill={ink} fillOpacity={0.55} />
+      {Array.from({ length: n - 1 }, (_, i) => (
+        <line key={i} x1={x + arm + cw * (i + 1)} y1={y + back} x2={x + arm + cw * (i + 1)} y2={y + d} stroke={ink} strokeWidth={unit * 0.08} />
+      ))}
+    </g>
+  );
+}
+
+/** Fauteuils, pouf et chaise haute posés seuls : leur genre de siège vu de dessus. */
+const LOOSE_SEATS: Record<string, SeatStyle> = { fauteuil_club: "club", fauteuil_rotin: "rotin", fauteuil_plastique: "plastique", chaise: "chaise" };
 const LONG_PRESS = 550;
 
 interface Props {
@@ -524,9 +577,11 @@ export function StoreMap({
           const bad = blockedIds?.has(f.id);
           const table = isTable(f);
           const loose = isLoose(f);
-          // Tables, chaises, tabourets, parasols : dessinés (plateau, chaises), le cadre ne sert qu'à les prendre.
-          const drawn = table || loose;
-          const shape = table ? tableLayout(f.model, f.w, f.h, seatsOf(f)) : null;
+          const sofa = f.model === "canape_2" || f.model === "canape_3";
+          // Tables, sièges, canapés, parasols : dessinés (plateau, sièges), le cadre ne sert qu'à les prendre.
+          const drawn = table || loose || sofa;
+          const style = seatStyleOf(f);
+          const shape = table ? tableLayout(f.model, f.w, f.h, seatsOf(f), style) : null;
           const ink = "rgba(15, 23, 42, 0.55)";
           return (
             <g
@@ -564,12 +619,8 @@ export function StoreMap({
                           strokeWidth={unit * 0.1}
                         />
                       ))}
-                    {shape.chairs.map((c, i) => (
-                      <g key={i} transform={`rotate(${c.rot} ${cx + c.x} ${cy + c.y})`}>
-                        <rect x={cx + c.x - 0.2} y={cy + c.y - 0.2} width={0.4} height={0.4} rx={0.08} fill="#fff7ed" stroke={ink} strokeWidth={unit * 0.1} />
-                        <rect x={cx + c.x - 0.2} y={cy + c.y - 0.2} width={0.4} height={0.08} rx={0.03} fill={ink} />
-                      </g>
-                    ))}
+                    {shape.sofa && sofaTop("sofa", cx + shape.sofa.x - shape.sofa.w / 2, cy + shape.sofa.y - shape.sofa.d / 2, shape.sofa.w, shape.sofa.d, 2, f.color, ink, unit)}
+                    {shape.chairs.map((c, i) => seatTop(i, c.kind ?? style, cx + c.x, cy + c.y, c.size ?? (style === "chaise" ? 0.4 : SEATS[style].size), c.rot, ink, unit))}
                     {shape.round ? (
                       <ellipse cx={cx} cy={cy} rx={shape.top.w / 2} ry={shape.top.d / 2} fill={ov ? ov.color : f.color} stroke={ink} strokeWidth={unit * 0.14} />
                     ) : (
@@ -581,8 +632,16 @@ export function StoreMap({
                   <g pointerEvents="none" opacity={dim ? 0.35 : 1}>
                     {f.model === "parasol" ? (
                       <ellipse cx={cx} cy={cy} rx={f.w / 2} ry={f.h / 2} fill={f.color} fillOpacity={0.25} stroke={f.color} strokeWidth={unit * 0.15} strokeDasharray={`${unit * 0.6} ${unit * 0.4}`} />
-                    ) : f.model === "tabouret" ? (
-                      <ellipse cx={cx} cy={cy} rx={f.w / 2} ry={f.h / 2} fill="#fff7ed" stroke={ink} strokeWidth={unit * 0.12} />
+                    ) : f.model === "tabouret" || f.model === "pouf" ? (
+                      <ellipse cx={cx} cy={cy} rx={f.w / 2} ry={f.h / 2} fill={f.model === "pouf" ? f.color : "#fff7ed"} fillOpacity={f.model === "pouf" ? 0.5 : 1} stroke={ink} strokeWidth={unit * 0.12} />
+                    ) : LOOSE_SEATS[f.model] && f.model !== "chaise" ? (
+                      seatTop("seat", LOOSE_SEATS[f.model], cx, cy, Math.min(f.w, f.h), 0, ink, unit)
+                    ) : f.model === "chaise_haute" ? (
+                      <>
+                        <rect x={f.x} y={f.y} width={f.w} height={f.h} rx={Math.min(f.w, f.h) * 0.2} fill="#e0f2fe" stroke={ink} strokeWidth={unit * 0.12} />
+                        <rect x={f.x} y={f.y} width={f.w} height={f.h * 0.2} rx={Math.min(f.w, f.h) * 0.08} fill={ink} />
+                        <rect x={f.x} y={f.y + f.h * 0.78} width={f.w} height={f.h * 0.22} rx={Math.min(f.w, f.h) * 0.08} fill="#ffffff" stroke={ink} strokeWidth={unit * 0.08} />
+                      </>
                     ) : (
                       <>
                         <rect x={f.x} y={f.y} width={f.w} height={f.h} rx={Math.min(f.w, f.h) * 0.2} fill="#fff7ed" stroke={ink} strokeWidth={unit * 0.12} />
@@ -591,6 +650,7 @@ export function StoreMap({
                     )}
                   </g>
                 )}
+                {sofa && <g pointerEvents="none" opacity={dim ? 0.35 : 1}>{sofaTop("sofa", f.x, f.y, f.w, f.h, seatsOf(f) || 2, f.color, ink, unit)}</g>}
                 {hl && <rect className="map-pulse" x={f.x} y={f.y} width={f.w} height={f.h} fill="none" strokeWidth={unit * 0.7} />}
                 {f.type_code === "porte" && (
                   <path d={`M ${f.x} ${f.y + f.h} A ${f.w} ${f.w} 0 0 1 ${f.x + f.w} ${f.y + f.h - f.w}`} fill="none" stroke="#16a34a" strokeWidth={unit * 0.15} strokeDasharray={`${unit * 0.5} ${unit * 0.4}`} />

@@ -54,7 +54,7 @@ import {
 import { FixtureFront } from "../components/plan/FixtureFront";
 import { printHtml } from "../lib/receipt";
 import type { CellFill, Fixture, FixtureCategory, FixtureType, Floor, FloorStatus, FloorStyle, SalesMap, StorePlanData } from "../types";
-import { collision, footprint, isTable, placementProblem, seatsOf, type Point } from "../components/plan3d/geometry";
+import { collision, footprint, isTable, placementProblem, seatChoices, seatedSize, seatsOf, seatStyleOf, type Point, type SeatStyle } from "../components/plan3d/geometry";
 import { saveView, savedView, webglAvailable, type PlanView } from "../components/plan3d/support";
 import { tl, tm } from "../lib/i18n";
 
@@ -290,6 +290,7 @@ export default function LocationsPage() {
             color: f.custom_color,
             height: f.custom_height ?? 0,
             seats: f.custom_seats ?? 0,
+            seat_style: f.seat_style,
           }),
         );
       }
@@ -332,6 +333,7 @@ export default function LocationsPage() {
         color: f.custom_color,
         height: f.custom_height ?? 0,
         seats: f.custom_seats ?? 0,
+        seat_style: f.seat_style,
       });
       setPlan((p) => p && { ...p, fixtures: [...p.fixtures, copy] });
       select(copy.id);
@@ -374,6 +376,7 @@ export default function LocationsPage() {
             color: f.custom_color,
             height: f.custom_height ?? 0,
             seats: f.custom_seats ?? 0,
+            seat_style: f.seat_style,
           }),
         );
       }
@@ -1010,18 +1013,40 @@ function FixturePanel({
     rotation: String(f.rotation),
     floor: String(f.floor_id),
     seats: f.custom_seats ? String(f.custom_seats) : "",
+    seat: seatStyleOf(f),
     main: f.main_entry,
   });
   const [v, setV] = useState(init);
   useEffect(
     () => setV(init()),
-    [f.id, f.w, f.h, f.name, f.code, f.levels, f.sections, f.custom_color, f.custom_height, f.x, f.y, f.rotation, f.floor_id, f.custom_seats, f.main_entry],
+    [f.id, f.w, f.h, f.name, f.code, f.levels, f.sections, f.custom_color, f.custom_height, f.x, f.y, f.rotation, f.floor_id, f.custom_seats, f.main_entry, f.seat_style],
   );
   // Places : tables, banquettes, comptoir de bar… (tout meuble dont le modèle a des places).
   const hasSeats = isTable(f) || f.seats > 0;
   const door = f.type_code === "porte";
   const num = (s: string) => Number(s.replace(",", "."));
   const set = (k: keyof ReturnType<typeof init>) => (e: { target: { value: string } }) => setV({ ...v, [k]: e.target.value });
+  // Sièges d'une table : chaises, fauteuils… (tabourets pour un mange-debout).
+  const seatOptions = seatChoices(f.model);
+  const SEAT_LABELS: Record<SeatStyle, string> = {
+    chaise: tl("Chaises"),
+    club: tl("Fauteuils club"),
+    rotin: tl("Fauteuils en rotin"),
+    plastique: tl("Fauteuils plastique"),
+    tabouret: tl("Tabourets"),
+  };
+  // Autres sièges : la table s'agrandit (ou rétrécit) autour de son plateau, sans bouger son centre.
+  const changeSeat = (to: SeatStyle) => {
+    const w = num(v.w);
+    const h = num(v.h);
+    const seats = v.seats.trim() ? Number(v.seats) : f.seats;
+    if (!(w > 0 && h > 0)) return setV({ ...v, seat: to });
+    const size = seatedSize(f.model, w, h, seats, v.seat, to);
+    const cx = num(v.x) + w / 2;
+    const cy = num(v.y) + h / 2;
+    const dec = (n: number) => String(round2(n)).replace(".", ",");
+    setV({ ...v, seat: to, w: dec(size.w), h: dec(size.d), x: dec(cx - size.w / 2), y: dec(cy - size.d / 2) });
+  };
 
   const save = async () => {
     try {
@@ -1040,6 +1065,7 @@ function FixturePanel({
         rotation: Number(v.rotation) || 0,
         floor_id: Number(v.floor),
         seats: hasSeats ? (v.seats.trim() ? Number(v.seats) : 0) : undefined,
+        seat_style: seatOptions.length ? v.seat : undefined,
         main_entry: door ? v.main : undefined,
       });
       onSaved(saved);
@@ -1101,6 +1127,15 @@ function FixturePanel({
             {hasSeats && (
               <Field label={tl("Places")} hint={tl("Vide : celles du modèle")}>
                 <input inputMode="numeric" value={v.seats} onChange={set("seats")} placeholder={String(f.custom_seats ? "" : f.seats)} />
+              </Field>
+            )}
+            {seatOptions.length > 0 && (
+              <Field label={tl("Sièges")} hint={tl("Des fauteuils prennent plus de place : la table s'agrandit autour de son plateau.")}>
+                <select value={v.seat} onChange={(e) => changeSeat(e.target.value as SeatStyle)}>
+                  {seatOptions.map((k) => (
+                    <option key={k} value={k}>{SEAT_LABELS[k]}</option>
+                  ))}
+                </select>
               </Field>
             )}
             <Field label={tl("X (m)")} hint={tl("Depuis le bord gauche")}><input inputMode="decimal" value={v.x} onChange={set("x")} /></Field>

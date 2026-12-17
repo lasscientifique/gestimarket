@@ -35,6 +35,17 @@ export const FOOD_FORMATS: Record<string, { key: string; label: string }[]> = {
   ],
 };
 
+/** Sièges des tables proposés par l'assistant (le premier : par défaut ; maquis : fauteuils plastique). */
+export const SEAT_CHOICES: { key: string; label: string }[] = [
+  { key: "chaise", label: tl("Chaises") },
+  { key: "rotin", label: tl("Fauteuils") },
+  { key: "plastique", label: tl("Fauteuils plastique") },
+  { key: "mixte", label: tl("Chaises et coins salon (fauteuils, canapé)") },
+];
+
+/** Sièges retenus : ceux choisis, sinon ceux du format (maquis : fauteuils plastique). */
+const seatOf = (v: ProposalValue, format: string) => v.seat || (format === "maquis" ? "plastique" : "chaise");
+
 /** Réglages du plan proposé (champs texte : virgule acceptée). */
 export interface ProposalValue {
   name: string;
@@ -51,6 +62,8 @@ export interface ProposalValue {
   terrace: string;
   kitchen: boolean;
   bar: boolean;
+  /** Sièges des tables : chaise, rotin, plastique, mixte ; vide : selon le format. */
+  seat: string;
 }
 
 /** Formats possibles pour l'activité principale (vide : pas un métier de bouche). */
@@ -95,6 +108,7 @@ export function defaultProposal(profiles: BusinessProfile[], activities: string[
     terrace: "0",
     kitchen: true,
     bar: false,
+    seat: "",
   };
 }
 
@@ -110,7 +124,7 @@ export function proposalInput(v: ProposalValue): LayoutInput | string {
   const terrace = v.terrace.trim() ? num(v.terrace) : 0;
   if (format && !(Number.isInteger(covers) && covers >= 0 && covers <= 1000)) return tl("Couverts : un nombre de 0 à 1 000.");
   if (format && !(terrace >= 0 && terrace <= 20)) return tl("Terrasse : de 0 à 20 mètres.");
-  const food = format ? { format, covers, terrace: v.upstairs ? 0 : terrace, kitchen: v.kitchen, bar: format === "table" && v.bar } : {};
+  const food = format ? { format, covers, terrace: v.upstairs ? 0 : terrace, kitchen: v.kitchen, bar: format === "table" && v.bar, seat: seatOf(v, format) } : {};
   return {
     floor_id: null,
     name: v.name.trim() || null,
@@ -264,6 +278,15 @@ export function PlanProposal({
                   <input type="checkbox" checked={value.bar} onChange={(e) => set({ bar: e.target.checked })} />
                   {tl("Avec un comptoir de bar dans la salle")}
                 </label>
+              )}
+              {format !== "boutique" && (
+                <Field label={tl("Sièges")} span={2} hint={tl("Des fauteuils prennent plus de place : un peu moins de tables.")}>
+                  <select value={seatOf(value, format)} onChange={(e) => set({ seat: e.target.value })}>
+                    {SEAT_CHOICES.map((c) => (
+                      <option key={c.key} value={c.key}>{c.label}</option>
+                    ))}
+                  </select>
+                </Field>
               )}
             </>
           )}

@@ -575,6 +575,7 @@ export class StoreEngine {
   private specOf(f: Fixture): FixtureSpec {
     return {
       seats: f.seats,
+      ...(f.seat_style ? { seatStyle: f.seat_style } : {}),
       light: this.opts.quality === "simple",
       model: f.model || f.type_code,
       w: f.w,

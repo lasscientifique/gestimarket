@@ -34,8 +34,9 @@ export const overlap = (a: Rect, b: Rect, eps = 0.02) =>
 /** Éléments posés au sol, qui ne gênent rien : pièces et textes. */
 export const isFloorItem = (f: Pick<Fixture, "category" | "model">) => f.category === "zone" || f.model === "texte";
 
-/** Chaises, tabourets et parasols : posés librement (sous une table, sur une terrasse), ils ne gênent rien. */
-export const isLoose = (f: Pick<Fixture, "model">) => f.model === "chaise" || f.model === "tabouret" || f.model === "parasol";
+/** Sièges posés librement (sous une table, sur une terrasse) et parasols : ils ne gênent rien. Canapés et coins salon, si. */
+const LOOSE = ["chaise", "tabouret", "parasol", "fauteuil_club", "fauteuil_rotin", "fauteuil_plastique", "pouf", "chaise_haute"];
+export const isLoose = (f: Pick<Fixture, "model">) => LOOSE.includes(f.model);
 
 /** Ce qui barre le passage : ni pièce, ni texte, ni porte, ni chaise posée librement. */
 export const isObstacle = (f: Pick<Fixture, "category" | "model">) => !isFloorItem(f) && f.model !== "porte" && !isLoose(f);
@@ -55,23 +56,50 @@ export function collision(moving: Fixture, rect: Rect, others: Fixture[]): Fixtu
 
 // ───────────────────────────── Tables (restaurant, pâtisserie, bar) ─────────────────────────────
 
-/** Formes de table : plateau rond ou carré, chaises autour. */
-const TABLES = ["table_carree_2", "table_carree_4", "table_rect_4", "table_rect_6", "table_ronde_2", "table_ronde_4", "table_ronde_6", "box_4", "mange_debout"];
+/** Formes de table : plateau rond ou carré, chaises autour ; coins salon (fauteuils et table basse). */
+const TABLES = ["table_carree_2", "table_carree_4", "table_rect_4", "table_rect_6", "table_ronde_2", "table_ronde_4", "table_ronde_6", "box_4", "mange_debout", "salon_2", "salon_4"];
 
 /** Table de clients (numérotée T1, T2… par son code) : une de base, ou un meuble personnalisé dessiné comme elle. */
 export const isTable = (f: Pick<Fixture, "model">) => TABLES.includes(f.model);
 
+/** Table entourée de chaises, que l'on peut remplacer par des fauteuils. */
+export const hasChairs = (model: string) => /^table_(carree|rect|ronde)/.test(model);
+
+/** Sièges possibles d'une table : celle-ci peut-elle les recevoir ? (tabourets : mange-debout seulement). */
+export const seatChoices = (model: string): SeatStyle[] =>
+  hasChairs(model) ? ["chaise", "club", "rotin", "plastique"] : model === "mange_debout" ? ["chaise", "tabouret"] : [];
+
 /** Places assises d'un meuble (tables, banquettes, comptoir de bar) : celles du meuble, sinon celles de son type. */
 export const seatsOf = (f: Pick<Fixture, "seats">) => Math.max(0, f.seats || 0);
 
+export type SeatStyle = "chaise" | "club" | "rotin" | "plastique" | "tabouret";
+
 /**
- * Chaise autour d'une table, dans le repère de la table (centre, sans rotation) : position et sens en degrés
- * (0 : la chaise regarde vers +y ; 90 : vers -x ; 180 : vers -y ; -90 : vers +x, comme `frontDir`).
+ * Sièges autour d'une table : profondeur de la place (siège tiré), largeur de place le long de la table et
+ * taille du siège dessiné (mètres). Mêmes valeurs que `seat_dims` du serveur (assistant du plan).
+ */
+export const SEATS: Record<SeatStyle, { depth: number; pitch: number; size: number }> = {
+  chaise: { depth: 0.45, pitch: 0.6, size: 0.42 },
+  club: { depth: 0.75, pitch: 0.82, size: 0.72 },
+  rotin: { depth: 0.62, pitch: 0.7, size: 0.58 },
+  plastique: { depth: 0.56, pitch: 0.62, size: 0.52 },
+  tabouret: { depth: 0.4, pitch: 0.5, size: 0.36 },
+};
+
+/** Sièges d'une table : ceux enregistrés, sinon des chaises. */
+export const seatStyleOf = (f: Pick<Fixture, "seat_style">): SeatStyle => (f.seat_style && f.seat_style in SEATS ? (f.seat_style as SeatStyle) : "chaise");
+
+/**
+ * Siège autour d'une table, dans le repère de la table (centre, sans rotation) : position et sens en degrés
+ * (0 : le siège regarde vers +y ; 90 : vers -x ; 180 : vers -y ; -90 : vers +x, comme `frontDir`).
+ * `kind` : siège propre (coins salon) ; sinon celui de la table.
  */
 export interface Chair {
   x: number;
   y: number;
   rot: number;
+  kind?: SeatStyle;
+  size?: number;
 }
 
 export interface TableShape {
@@ -81,25 +109,53 @@ export interface TableShape {
   chairs: Chair[];
   /** Box : banquettes devant et derrière (0,5 m), pas de chaises. */
   bench: boolean;
+  /** Table ronde, sièges tout autour. */
+  ring?: boolean;
+  /** Coin salon : table basse (45 cm). */
+  low?: boolean;
+  /** Coin salon : canapé (centre, largeur, profondeur ; il regarde vers +y). */
+  sofa?: { x: number; y: number; w: number; d: number };
 }
 
 /** Places réparties sur une ligne de longueur `len` centrée (abscisses). */
 const spread = (count: number, len: number) => Array.from({ length: count }, (_, i) => -len / 2 + (len * (i + 0.5)) / count);
 
 /**
- * Dessin d'une table w × d (chaises tirées comprises) : plateau rond ou rectangulaire centré et ses places.
- * Les chaises vont devant et derrière (le long de x) ; une table carrée de 4 en a une par côté ; s'il y a plus de
- * places que de longueur, les bouts en reçoivent. Mange-debout : plateau rond seul ; box : deux banquettes.
+ * Dessin d'une table w × d (sièges tirés compris) : plateau rond ou rectangulaire centré et ses places.
+ * Les sièges vont devant et derrière (le long de x) ; une table carrée de 4 en a un par côté ; s'il y a plus de
+ * places que de longueur, les bouts en reçoivent. Mange-debout : plateau rond seul (ou tabourets autour) ;
+ * box : deux banquettes ; coins salon : fauteuils, canapé et table basse.
  */
-export function tableLayout(model: string, w: number, d: number, seats: number): TableShape {
-  const C = 0.45;
+export function tableLayout(model: string, w: number, d: number, seats: number, style: SeatStyle = "chaise"): TableShape {
   const n = Math.max(0, Math.min(40, Math.round(seats)));
-  const round = model.startsWith("table_ronde") || model === "mange_debout";
-  if (model === "mange_debout") {
-    const s = Math.min(w, d) * 0.85;
-    return { round, top: { w: s, d: s }, chairs: [], bench: false };
+  if (model === "salon_2") {
+    // Deux fauteuils face à face, table basse ronde entre eux.
+    const s = Math.min(0.6, w, (d - 0.3) / 2);
+    const y = d / 2 - s / 2;
+    return { round: true, top: { w: Math.min(0.4, w * 0.5), d: Math.min(0.4, w * 0.5) }, chairs: [{ x: 0, y: -y, rot: 0, kind: "club", size: s }, { x: 0, y, rot: 180, kind: "club", size: s }], bench: false, low: true };
   }
-  if (model === "box_4") return { round, top: { w, d: Math.max(0.4, d - 1.0) }, chairs: [], bench: true };
+  if (model === "salon_4") {
+    // Canapé au fond, deux fauteuils sur les côtés tournés vers la table basse, devant libre.
+    const s = Math.min(0.6, w / 3, d / 3);
+    const sd = Math.max(0.3, Math.min(0.6, d / 2 - s / 2 - 0.02));
+    const sofa = { x: 0, y: -d / 2 + sd / 2, w: Math.min(w - 0.3, 1.5), d: sd };
+    const top = { w: Math.max(0.3, w - 2 * s - 0.1), d: Math.min(0.4, d * 0.22) };
+    return {
+      round: false,
+      top,
+      chairs: [{ x: -w / 2 + s / 2, y: 0, rot: -90, kind: "club", size: s }, { x: w / 2 - s / 2, y: 0, rot: 90, kind: "club", size: s }],
+      bench: false,
+      low: true,
+      sofa,
+    };
+  }
+  if (model === "mange_debout" && style !== "tabouret") {
+    const s = Math.min(w, d) * 0.85;
+    return { round: true, top: { w: s, d: s }, chairs: [], bench: false };
+  }
+  if (model === "box_4") return { round: false, top: { w, d: Math.max(0.4, d - 1.0) }, chairs: [], bench: true };
+  const { depth: C, pitch: P } = SEATS[style] ?? SEATS.chaise;
+  const round = model.startsWith("table_ronde") || model === "mange_debout";
   const canX = w - 2 * C >= 0.5;
   const canY = d - 2 * C >= 0.5;
   const frontBack = (count: number, len: number, half: number): Chair[] => {
@@ -118,11 +174,11 @@ export function tableLayout(model: string, w: number, d: number, seats: number):
         const y = Math.sin(a) * (r + C / 2);
         return { x, y, rot: (Math.atan2(x, -y) * 180) / Math.PI };
       });
-      return { round, top: { w: 2 * r, d: 2 * r }, chairs, bench: false };
+      return { round, top: { w: 2 * r, d: 2 * r }, chairs, bench: false, ring: true };
     }
     // Petite table ronde : places devant et derrière.
     const dia = Math.max(0.4, Math.min(w, canY ? d - 2 * C : d));
-    return { round, top: { w: dia, d: dia }, chairs: canY ? frontBack(n, Math.min(dia, 0.6 * Math.ceil(n / 2)), dia / 2) : [], bench: false };
+    return { round, top: { w: dia, d: dia }, chairs: canY ? frontBack(n, Math.min(dia, P * Math.ceil(n / 2)), dia / 2) : [], bench: false };
   }
   if (Math.abs(w - d) < 0.25 && n === 4 && canX && canY) {
     const tw = w - 2 * C;
@@ -146,7 +202,7 @@ export function tableLayout(model: string, w: number, d: number, seats: number):
     const chairs = canX ? [{ x: -(tw / 2 + C / 2), y: 0, rot: -90 }, { x: tw / 2 + C / 2, y: 0, rot: 90 }].slice(0, n) : [];
     return { round, top: { w: tw, d: td }, chairs, bench: false };
   }
-  const cap = (len: number) => Math.max(1, Math.floor(len / 0.6 + 1e-6));
+  const cap = (len: number) => Math.max(1, Math.floor(len / P + 1e-6));
   let tw = w;
   let ends = 0;
   if (n > 2 * cap(w) && canX) {
@@ -154,10 +210,40 @@ export function tableLayout(model: string, w: number, d: number, seats: number):
     ends = Math.min(2, Math.max(0, n - 2 * cap(tw)));
   }
   const sides = n - ends;
-  const chairs = frontBack(sides, Math.min(tw, 0.6 * Math.ceil(sides / 2)) || tw, td / 2);
+  const chairs = frontBack(sides, Math.min(tw, P * Math.ceil(sides / 2)) || tw, td / 2);
   if (ends >= 1) chairs.push({ x: tw / 2 + C / 2, y: 0, rot: 90 });
   if (ends >= 2) chairs.push({ x: -(tw / 2 + C / 2), y: 0, rot: -90 });
   return { round, top: { w: tw, d: td }, chairs, bench: false };
+}
+
+/**
+ * Nouvelle emprise d'une table quand ses sièges changent : le plateau garde sa taille, les places
+ * s'agrandissent (ou rétrécissent) autour. Arrondi au centimètre.
+ */
+export function seatedSize(model: string, w: number, d: number, seats: number, from: SeatStyle, to: SeatStyle): { w: number; d: number } {
+  if (from === to || !seatChoices(model).includes(to)) return { w, d };
+  const shape = tableLayout(model, w, d, seats, from);
+  const { depth: C, pitch: P } = SEATS[to];
+  const n = Math.max(0, Math.round(seats));
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  if (model === "mange_debout") {
+    // Tabourets autour d'un plateau rond, ou plateau seul.
+    const top = shape.top.w;
+    return to === "tabouret" ? { w: r2(top + 2 * C), d: r2(top + 2 * C) } : { w: r2(top / 0.85), d: r2(top / 0.85) };
+  }
+  if (shape.chairs.length === 0) return { w, d };
+  const ends = shape.chairs.filter((c) => Math.abs(Math.abs(c.rot) - 90) < 1).length;
+  const sides = shape.chairs.length - ends;
+  if (shape.ring) {
+    // Table ronde, sièges tout autour : le cercle s'élargit s'il le faut.
+    const r = Math.max(shape.top.w / 2, (n * P) / (2 * Math.PI) - C / 2);
+    return { w: r2(2 * r + 2 * C), d: r2(2 * r + 2 * C) };
+  }
+  if (shape.round) {
+    return { w: r2(Math.max(w, P * Math.ceil(n / 2))), d: r2(shape.top.d + 2 * C) };
+  }
+  const tw = Math.max(shape.top.w, P * Math.ceil(sides / 2));
+  return { w: r2(ends > 0 ? tw + 2 * C : tw), d: r2(sides > 0 ? shape.top.d + 2 * C : shape.top.d) };
 }
 
 /** Meuble qui ne peut pas aller à sa nouvelle place : `by` le meuble qui gêne, null s'il sortirait du niveau. */

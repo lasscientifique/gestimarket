@@ -95,6 +95,8 @@ pub struct Fixture {
     pub custom_seats: Option<i64>,
     /// Porte : entrée principale du niveau (départ du chemin « Localiser un produit »).
     pub main_entry: bool,
+    /// Sièges d'une table : vide = chaises ; club, rotin, plastique (fauteuils), tabouret.
+    pub seat_style: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -134,7 +136,8 @@ fn type_from_row(r: &Row) -> rusqlite::Result<FixtureType> {
 
 const FIXTURE_SELECT: &str = "SELECT f.id, f.floor_id, f.type_id, t.code, t.name, t.category, t.storage, f.code, f.name,
         f.x, f.y, f.w, f.h, f.rotation, COALESCE(NULLIF(f.color, ''), t.color), NULLIF(f.color, ''), f.levels, f.sections, f.notes,
-        COALESCE(NULLIF(t.model, ''), t.code), COALESCE(f.height, t.height), f.height, COALESCE(f.seats, t.seats), f.seats, f.main_entry
+        COALESCE(NULLIF(t.model, ''), t.code), COALESCE(f.height, t.height), f.height, COALESCE(f.seats, t.seats), f.seats, f.main_entry,
+        f.seat_style
     FROM fixtures f JOIN fixture_types t ON t.id = f.type_id";
 
 fn fixture_from_row(r: &Row) -> rusqlite::Result<Fixture> {
@@ -165,6 +168,7 @@ fn fixture_from_row(r: &Row) -> rusqlite::Result<Fixture> {
         seats: r.get(22)?,
         custom_seats: r.get(23)?,
         main_entry: r.get(24)?,
+        seat_style: r.get(25)?,
     })
 }
 
@@ -420,11 +424,11 @@ pub fn duplicate_floor(conn: &mut Connection, user: &SessionUser, id: i64) -> Ap
         let suffix = format!(" {}", f.code);
         let new_name = if f.name.ends_with(&suffix) { format!("{} {code}", &f.name[..f.name.len() - suffix.len()]) } else { f.name.clone() };
         tx.execute(
-            "INSERT INTO fixtures (floor_id, type_id, code, name, x, y, w, h, rotation, color, levels, sections, notes, height, seats, main_entry)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+            "INSERT INTO fixtures (floor_id, type_id, code, name, x, y, w, h, rotation, color, levels, sections, notes, height, seats, main_entry, seat_style)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
             params![
                 new_id, f.type_id, code, new_name, f.x, f.y, f.w, f.h, f.rotation, f.custom_color, f.levels, f.sections, f.notes,
-                f.custom_height, f.custom_seats, f.main_entry
+                f.custom_height, f.custom_seats, f.main_entry, f.seat_style
             ],
         )?;
         let fid = tx.last_insert_rowid();
@@ -526,6 +530,9 @@ pub struct FixtureInput {
     /// Porte : entrée principale du niveau.
     #[serde(default)]
     pub main_entry: Option<bool>,
+    /// Sièges d'une table : « chaise » ou vide = chaises ; club, rotin, plastique, tabouret.
+    #[serde(default)]
+    pub seat_style: Option<String>,
     pub type_id: Option<i64>,
     pub code: Option<String>,
     pub name: Option<String>,
@@ -560,6 +567,19 @@ fn check_seats(n: Option<i64>) -> AppResult<Option<i64>> {
         Some(n) if n <= 0 => Ok(None),
         Some(n) if n <= 40 => Ok(Some(n)),
         Some(_) => invalid("Places d'une table : 40 au plus."),
+    }
+}
+
+/// Sièges d'une table : chaises (vide), fauteuils club, rotin ou plastique, tabourets.
+pub const SEAT_STYLES: [&str; 5] = ["chaise", "club", "rotin", "plastique", "tabouret"];
+
+/// Sièges d'une table : « chaise » ou vide = chaises (rien d'enregistré).
+fn check_seat_style(s: &Option<String>) -> AppResult<Option<String>> {
+    match db::clean(s).map(|v| v.to_lowercase()) {
+        None => Ok(None),
+        Some(v) if v == "chaise" => Ok(None),
+        Some(v) if SEAT_STYLES.contains(&v.as_str()) => Ok(Some(v)),
+        Some(_) => invalid("Sièges inconnus : chaises, fauteuils club, rotin ou plastique, tabourets."),
     }
 }
 
@@ -615,16 +635,17 @@ pub fn create_fixture(conn: &Connection, user: Option<&SessionUser>, input: Fixt
     let color = check_color(&input.color)?;
     let height = check_height(input.height)?;
     let seats = check_seats(input.seats)?;
+    let seat_style = check_seat_style(&input.seat_style)?;
     let main_entry = input.main_entry.unwrap_or(false) && t.code == "porte";
     if main_entry {
         conn.execute("UPDATE fixtures SET main_entry = 0 WHERE floor_id = ?1", [floor_id])?;
     }
     conn.execute(
-        "INSERT INTO fixtures (floor_id, type_id, code, name, x, y, w, h, rotation, color, levels, sections, notes, height, seats, main_entry)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+        "INSERT INTO fixtures (floor_id, type_id, code, name, x, y, w, h, rotation, color, levels, sections, notes, height, seats, main_entry, seat_style)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             floor_id, t.id, code, name, x, y, w, h, norm_rotation(input.rotation.unwrap_or(0)), color, levels, sections,
-            db::clean(&input.notes), height, seats, main_entry
+            db::clean(&input.notes), height, seats, main_entry, seat_style
         ],
     )?;
     let id = conn.last_insert_rowid();
@@ -690,6 +711,10 @@ pub fn update_fixture(conn: &mut Connection, user: &SessionUser, id: i64, input:
         Some(_) => check_seats(input.seats)?,
         None => cur.custom_seats,
     };
+    let seat_style = match &input.seat_style {
+        Some(_) => check_seat_style(&input.seat_style)?,
+        None => cur.seat_style.clone(),
+    };
     let main_entry = input.main_entry.unwrap_or(cur.main_entry) && cur.type_code == "porte";
     if main_entry && !cur.main_entry {
         tx.execute("UPDATE fixtures SET main_entry = 0 WHERE floor_id = ?1", [floor_id])?;
@@ -699,9 +724,9 @@ pub fn update_fixture(conn: &mut Connection, user: &SessionUser, id: i64, input:
     }
     tx.execute(
         "UPDATE fixtures SET floor_id = ?1, code = ?2, name = ?3, x = ?4, y = ?5, w = ?6, h = ?7, rotation = ?8, color = ?9,
-                levels = ?10, sections = ?11, notes = ?12, updated_at = ?13, height = ?15, seats = ?16, main_entry = ?17
+                levels = ?10, sections = ?11, notes = ?12, updated_at = ?13, height = ?15, seats = ?16, main_entry = ?17, seat_style = ?18
          WHERE id = ?14",
-        params![floor_id, code, name, x, y, w, h, rotation, color, levels, sections, notes, db::now(), id, height, seats, main_entry],
+        params![floor_id, code, name, x, y, w, h, rotation, color, levels, sections, notes, db::now(), id, height, seats, main_entry, seat_style],
     )?;
     if code != cur.code {
         tx.execute("UPDATE locations SET bloc = ?1 WHERE fixture_id = ?2", params![code, id])?;
@@ -773,10 +798,10 @@ struct Spot {
     rect: Rect,
 }
 
-/// Chaise, tabouret, parasol : posés librement (ils peuvent toucher une table ou passer au-dessus),
-/// sans gêner la pose des autres meubles.
+/// Chaise, tabouret, fauteuil, pouf, chaise haute, parasol : posés librement (ils peuvent toucher une table ou
+/// passer au-dessus), sans gêner la pose des autres meubles. Canapés et coins salon, eux, barrent le passage.
 fn is_loose(model: &str) -> bool {
-    matches!(model, "chaise" | "tabouret" | "parasol")
+    matches!(model, "chaise" | "tabouret" | "parasol" | "fauteuil_club" | "fauteuil_rotin" | "fauteuil_plastique" | "pouf" | "chaise_haute")
 }
 
 /// Emprise au sol d'un meuble posé au coin (x, y), de taille w × h, tourné d'un quart de tour ou non.
@@ -1401,6 +1426,10 @@ pub struct LayoutInput {
     /// Comptoir de bar dans la salle d'un restaurant.
     #[serde(default)]
     pub bar: Option<bool>,
+    /// Sièges des tables : chaise, rotin (fauteuils), plastique, mixte (chaises et coins salon) ;
+    /// vide : chaises (maquis : fauteuils plastique).
+    #[serde(default)]
+    pub seat: Option<String>,
 }
 
 /// Options de l'assistant pour un métier de bouche (restaurant, boulangerie-pâtisserie, bar).
@@ -1413,11 +1442,25 @@ struct FoodOpts {
     terrace: f64,
     kitchen: bool,
     bar: bool,
+    /// Sièges des tables : chaise, rotin, plastique ou mixte (chaises, et coins salon près de l'entrée).
+    seat: &'static str,
 }
 
 impl Default for FoodOpts {
     fn default() -> Self {
-        FoodOpts { format: String::new(), covers: 0, terrace: 0.0, kitchen: true, bar: false }
+        FoodOpts { format: String::new(), covers: 0, terrace: 0.0, kitchen: true, bar: false, seat: "chaise" }
+    }
+}
+
+/// Sièges proposés par l'assistant (vide : chaises ; maquis : fauteuils plastique).
+fn layout_seat(asked: Option<&str>, maquis: bool) -> AppResult<&'static str> {
+    match asked.map(str::trim).filter(|s| !s.is_empty()) {
+        None => Ok(if maquis { "plastique" } else { "chaise" }),
+        Some("chaise") => Ok("chaise"),
+        Some("rotin") => Ok("rotin"),
+        Some("plastique") => Ok("plastique"),
+        Some("mixte") => Ok("mixte"),
+        Some(_) => invalid("Sièges inconnus : chaises, fauteuils, fauteuils plastique ou mixte."),
     }
 }
 
@@ -1449,9 +1492,52 @@ fn table_seats(code: &str) -> i64 {
         "table_carree_2" | "table_ronde_2" | "mange_debout" => 2,
         "table_carree_4" | "table_rect_4" | "table_ronde_4" | "box_4" | "comptoir_bar" => 4,
         "table_rect_6" | "table_ronde_6" => 6,
-        "banquette" => 3,
-        "chaise" | "tabouret" => 1,
+        "banquette" | "canape_3" => 3,
+        "salon_2" | "canape_2" => 2,
+        "salon_4" => 4,
+        "chaise" | "tabouret" | "fauteuil_club" | "fauteuil_rotin" | "fauteuil_plastique" | "pouf" | "chaise_haute" => 1,
         _ => 0,
+    }
+}
+
+/// Table entourée de chaises (que l'on peut remplacer par des fauteuils).
+fn has_chairs(code: &str) -> bool {
+    code.starts_with("table_carree") || code.starts_with("table_rect") || code.starts_with("table_ronde")
+}
+
+/// Siège autour d'une table : profondeur de sa place (chaise tirée) et largeur de place le long de la table
+/// (mêmes valeurs que `SEATS` de geometry.ts).
+fn seat_dims(style: &str) -> (f64, f64) {
+    match style {
+        "club" => (0.75, 0.82),
+        "rotin" => (0.62, 0.7),
+        "plastique" => (0.56, 0.62),
+        "tabouret" => (0.4, 0.5),
+        _ => (0.45, 0.6),
+    }
+}
+
+/// Emprise d'une table de base avec ses sièges : le plateau reste le même, les places grandissent
+/// (comme `seatedSize` de geometry.ts).
+fn seated_size(code: &str, style: &str) -> (f64, f64) {
+    let (w, d) = table_size(code);
+    if !has_chairs(code) || !matches!(style, "club" | "rotin" | "plastique") {
+        return (w, d);
+    }
+    let (c0, _) = seat_dims("chaise");
+    let (c, p) = seat_dims(style);
+    let n = table_seats(code) as f64;
+    match code {
+        "table_carree_4" => (w - 2.0 * c0 + 2.0 * c, d - 2.0 * c0 + 2.0 * c),
+        "table_ronde_2" => {
+            let dia = w.min(d - 2.0 * c0);
+            (w.max(p), dia + 2.0 * c)
+        }
+        "table_ronde_4" | "table_ronde_6" => {
+            let r = (w.min(d) / 2.0 - c0).max(n * p / std::f64::consts::TAU - c / 2.0);
+            (2.0 * r + 2.0 * c, 2.0 * r + 2.0 * c)
+        }
+        _ => (w.max(p * (n / 2.0).ceil()), d - 2.0 * c0 + 2.0 * c),
     }
 }
 
@@ -1466,6 +1552,7 @@ fn table_size(code: &str) -> (f64, f64) {
         "table_ronde_6" => (2.2, 2.2),
         "box_4" => (1.2, 1.7),
         "mange_debout" => (0.7, 0.7),
+        "salon_2" => (0.8, 1.6),
         _ => (1.8, 1.8),
     }
 }
@@ -1501,10 +1588,12 @@ struct Piece {
     seats: Option<i64>,
     /// Porte d'entrée de la boutique (départ du chemin « Localiser un produit »).
     main_entry: bool,
+    /// Sièges d'une table (vide : chaises).
+    seat: Option<&'static str>,
 }
 
 fn pc(code: &'static str, cx: f64, cy: f64, w: f64, h: f64, rot: i64) -> Piece {
-    Piece { code, cx, cy, w, h, rot, sections: None, name: None, color: None, seats: None, main_entry: false }
+    Piece { code, cx, cy, w, h, rot, sections: None, name: None, color: None, seats: None, main_entry: false, seat: None }
 }
 
 /// Emprise au sol (x, y, largeur, profondeur) d'un rectangle tourné d'un quart de tour ou non.
@@ -1547,6 +1636,8 @@ struct Room {
     door: f64,
     upstairs: bool,
     multi: bool,
+    /// Sièges des tables (chaise, rotin, plastique) ; « mixte » : chaises.
+    seat: &'static str,
 }
 
 /// Épaisseur des murs posés par l'assistant (mètres).
@@ -1592,7 +1683,7 @@ fn back_row(v: &mut Vec<Piece>, codes: &[&'static str], x0: f64, x1: f64, y_wall
 /// Tables en colonnes dans la zone (x0, y0, x1, y1) : la première colonne (`small`, tables de 2) contre le mur,
 /// puis des tables `main` ; 0,6 m entre deux tables (passage du serveur). `from_left` : les colonnes partent
 /// du bord gauche de la zone. Les places qui toucheraient un meuble déjà posé sont sautées.
-fn table_grid(v: &[Piece], area: (f64, f64, f64, f64), from_left: bool, small: Option<&'static str>, main: &'static str) -> Vec<Piece> {
+fn table_grid(v: &[Piece], area: (f64, f64, f64, f64), from_left: bool, small: Option<&'static str>, main: &'static str, seat: &'static str) -> Vec<Piece> {
     const GAP: f64 = 0.6;
     let (x0, y0, x1, y1) = area;
     let mut out: Vec<Piece> = Vec::new();
@@ -1604,7 +1695,7 @@ fn table_grid(v: &[Piece], area: (f64, f64, f64, f64), from_left: bool, small: O
     loop {
         let code = if first { small.unwrap_or(main) } else { main };
         first = false;
-        let (tw, th) = table_size(code);
+        let (tw, th) = seated_size(code, seat);
         let fits = if from_left { edge + tw <= x1 + 1e-9 } else { edge - tw >= x0 - 1e-9 };
         if !fits {
             break;
@@ -1615,7 +1706,8 @@ fn table_grid(v: &[Piece], area: (f64, f64, f64, f64), from_left: bool, small: O
             let total = rows as f64 * th + (rows - 1) as f64 * GAP;
             let start = y0 + ((y1 - y0) - total) / 2.0;
             for j in 0..rows {
-                let p = pc(code, cx, start + th / 2.0 + j as f64 * (th + GAP), tw, th, 0);
+                let mut p = pc(code, cx, start + th / 2.0 + j as f64 * (th + GAP), tw, th, 0);
+                p.seat = (seat != "chaise" && has_chairs(code)).then_some(seat);
                 if room_for(v, &out, &p, 0.4) {
                     out.push(p);
                 }
@@ -1643,6 +1735,33 @@ fn keep_covers(mut tables: Vec<Piece>, covers: i64, centre: (f64, f64)) -> Vec<P
         kept.push(t);
     }
     kept
+}
+
+/// Sièges « mixte » : les deux tables de la salle les plus proches de l'entrée deviennent des coins salon
+/// (fauteuils et table basse) de même emprise ou plus petits : salon de 4 sur une table de 4 ou 6, coin de 2 sinon.
+fn cosy_corners(tables: &mut [Piece], ld: f64) {
+    let mut inside: Vec<usize> = (0..tables.len()).filter(|&i| has_chairs(tables[i].code) && tables[i].cy + tables[i].h.min(tables[i].w) / 2.0 <= ld + 1e-6).collect();
+    inside.sort_by(|&a, &b| tables[b].cy.partial_cmp(&tables[a].cy).unwrap_or(std::cmp::Ordering::Equal));
+    let mut done = 0;
+    for i in inside {
+        if done >= 2 {
+            break;
+        }
+        let t = &mut tables[i];
+        let (code, w, h) = if t.w >= 1.8 - 1e-6 && t.h >= 1.8 - 1e-6 {
+            ("salon_4", 1.8, 1.8)
+        } else if t.w >= 0.8 - 1e-6 && t.h >= 1.6 - 1e-6 {
+            ("salon_2", 0.8, 1.6)
+        } else {
+            continue;
+        };
+        t.code = code;
+        t.w = w;
+        t.h = h;
+        t.seat = None;
+        t.seats = None;
+        done += 1;
+    }
 }
 
 /// Profondeur ajoutée devant la salle par la terrasse (mur de façade compris) ; 0 : aucune terrasse.
@@ -1676,7 +1795,8 @@ fn layout_pieces(lw: f64, ld: f64, storage_room: bool, acts: &[Activity], upstai
     if food.is_some() && (acts.len() == 1 || lw - sw < bands[0].1 + 0.5) {
         reserve = false;
     }
-    let room = Room { lw, ld, reserve, sw, sd, dx: lw / 2.0, door: 1.6, upstairs, multi: acts.len() > 1 };
+    let seat = if opts.seat == "mixte" { "chaise" } else { opts.seat };
+    let room = Room { lw, ld, reserve, sw, sd, dx: lw / 2.0, door: 1.6, upstairs, multi: acts.len() > 1, seat };
     let mut v: Vec<Piece> = Vec::new();
 
     // Sol : un rayon par activité (nommé, en couleur), sinon la salle de vente ; réserve au fond à droite.
@@ -1753,12 +1873,16 @@ fn layout_pieces(lw: f64, ld: f64, storage_room: bool, acts: &[Activity], upstai
         v.push(pc("zone_exterieur", lw / 2.0, ld + T + tz / 2.0, lw, tz, 0));
         let main = if tz >= 2.5 { "table_ronde_4" } else { "table_ronde_2" };
         let (y0, y1) = (ld + T + 0.3, ld + T + tz - 0.2);
-        let left = table_grid(&v, (0.2, y0, dx - door / 2.0 - 0.3, y1), true, None, main);
-        let right = table_grid(&v, (dx + door / 2.0 + 0.3, y0, lw - 0.2, y1), false, None, main);
+        let left = table_grid(&v, (0.2, y0, dx - door / 2.0 - 0.3, y1), true, None, main, room.seat);
+        let right = table_grid(&v, (dx + door / 2.0 + 0.3, y0, lw - 0.2, y1), false, None, main, room.seat);
         tables.extend(left);
         tables.extend(right);
     }
-    for t in keep_covers(tables, opts.covers, (dx, ld * 0.6)) {
+    let mut tables = keep_covers(tables, opts.covers, (dx, ld * 0.6));
+    if opts.seat == "mixte" {
+        cosy_corners(&mut tables, ld);
+    }
+    for t in tables {
         let parasol = (t.cy > ld && t.code == "table_ronde_4").then(|| {
             let s = (t.w + 0.4).min(2.5);
             pc("parasol", t.cx, t.cy, s, s, 0)
@@ -1882,8 +2006,8 @@ fn food_room(v: &mut Vec<Piece>, a: &Activity, kind: &str, format: &str, opts: &
             "bakery" => ("table_ronde_2", None),
             _ => ("table_carree_4", Some("table_carree_2")),
         };
-        tables.extend(table_grid(v, left, true, small.filter(|_| left_wall), main));
-        tables.extend(table_grid(v, right, false, small.filter(|_| wall_right), main));
+        tables.extend(table_grid(v, left, true, small.filter(|_| left_wall), main, r.seat));
+        tables.extend(table_grid(v, right, false, small.filter(|_| wall_right), main, r.seat));
         return tables;
     }
     match format {
@@ -1900,8 +2024,8 @@ fn food_room(v: &mut Vec<Piece>, a: &Activity, kind: &str, format: &str, opts: &
             let (y0, y1) = (y_top + 0.4, ld - 0.3);
             let main = if (xr - xl) * (y1 - y0) >= 80.0 { "table_rect_6" } else { "table_carree_4" };
             let [left, right] = halves(y0, y1);
-            tables.extend(table_grid(v, left, true, left_wall.then_some("table_carree_2"), main));
-            tables.extend(table_grid(v, right, false, wall_right.then_some("table_carree_2"), main));
+            tables.extend(table_grid(v, left, true, left_wall.then_some("table_carree_2"), main, r.seat));
+            tables.extend(table_grid(v, right, false, wall_right.then_some("table_carree_2"), main, r.seat));
         }
         "fastfood" => {
             // Comptoir de commande en travers de la salle, caisse au bout ; cuisine ouverte derrière.
@@ -1931,8 +2055,8 @@ fn food_room(v: &mut Vec<Piece>, a: &Activity, kind: &str, format: &str, opts: &
                 x += 1.3;
             }
             let [left, right] = halves(y_c + 0.35 + 1.2, ld - 0.3);
-            tables.extend(table_grid(v, left, true, left_wall.then_some("table_carree_2"), "table_carree_4"));
-            tables.extend(table_grid(v, right, false, wall_right.then_some("table_carree_2"), "table_carree_4"));
+            tables.extend(table_grid(v, left, true, left_wall.then_some("table_carree_2"), "table_carree_4", r.seat));
+            tables.extend(table_grid(v, right, false, wall_right.then_some("table_carree_2"), "table_carree_4", r.seat));
         }
         "boutique" | "salon" => {
             // Étagères à pain contre la cloison (côté boutique), 1 m de passage, puis les vitrines à gâteaux face
@@ -1958,22 +2082,28 @@ fn food_room(v: &mut Vec<Piece>, a: &Activity, kind: &str, format: &str, opts: &
             v.push(pc("caisse", x0 + n as f64 * 1.5 + 0.05 + 0.6, yv, 1.2, 0.7, 0));
             if format == "salon" {
                 // Salon de thé : 2 à 4 tables rondes de 2 le long de la vitrine, de part et d'autre de l'entrée.
-                let y = ld - 0.75;
-                let mut x = xl + 0.9;
-                while tables.len() < 4 && x + 0.8 <= dx - r.door / 2.0 - 0.3 {
-                    let p = pc("table_ronde_2", x, y, 0.8, 1.6, 90);
+                let (tw, th) = seated_size("table_ronde_2", r.seat);
+                let table = |x: f64| {
+                    let mut p = pc("table_ronde_2", x, ld - 0.35 - tw / 2.0, tw, th, 90);
+                    p.seat = (r.seat != "chaise").then_some(r.seat);
+                    p
+                };
+                let step = (th + 0.4).max(2.0);
+                let mut x = xl + 0.1 + th / 2.0;
+                while tables.len() < 4 && x + th / 2.0 <= dx - r.door / 2.0 - 0.3 {
+                    let p = table(x);
                     if room_for(v, &tables, &p, 0.3) {
                         tables.push(p);
                     }
-                    x += 2.0;
+                    x += step;
                 }
-                let mut x = xr - 0.9;
-                while tables.len() < 4 && x - 0.8 >= dx + r.door / 2.0 + 0.3 {
-                    let p = pc("table_ronde_2", x, y, 0.8, 1.6, 90);
+                let mut x = xr - 0.1 - th / 2.0;
+                while tables.len() < 4 && x - th / 2.0 >= dx + r.door / 2.0 + 0.3 {
+                    let p = table(x);
                     if room_for(v, &tables, &p, 0.3) {
                         tables.push(p);
                     }
-                    x -= 2.0;
+                    x -= step;
                 }
             }
         }
@@ -1997,8 +2127,8 @@ fn food_room(v: &mut Vec<Piece>, a: &Activity, kind: &str, format: &str, opts: &
             }
             v.push(pc("caisse", x + 0.6, yb, 1.2, 0.7, 0));
             let [left, right] = halves(yb + 0.55 + 1.0, ld - 0.3);
-            tables.extend(table_grid(v, left, true, None, "table_ronde_4"));
-            tables.extend(table_grid(v, right, false, None, "table_ronde_4"));
+            tables.extend(table_grid(v, left, true, None, "table_ronde_4", r.seat));
+            tables.extend(table_grid(v, right, false, None, "table_ronde_4", r.seat));
         }
     }
     tables
@@ -2187,7 +2317,7 @@ fn food_corner(v: &mut Vec<Piece>, kind: &str, (bx0, bx1): (f64, f64), first: bo
         "bar" => (None, "table_ronde_4"),
         _ => (Some("table_carree_2"), "table_carree_4"),
     };
-    let tables = table_grid(v, (xa, yc + cd / 2.0 + 1.2, xb, ld - 2.4), first, if first { small } else { None }, main);
+    let tables = table_grid(v, (xa, yc + cd / 2.0 + 1.2, xb, ld - 2.4), first, if first { small } else { None }, main, r.seat);
     v.extend(tables);
 }
 
@@ -2254,6 +2384,7 @@ struct Placed {
     height: Option<f64>,
     seats: Option<i64>,
     main_entry: bool,
+    seat: Option<&'static str>,
 }
 
 /// Plan proposé : hauteur sous plafond, taille du niveau (marges et terrasse comprises) et meubles placés.
@@ -2295,7 +2426,9 @@ fn propose(conn: &Connection, input: &LayoutInput) -> AppResult<Proposal> {
     if !(0.0..=20.0).contains(&terrace) {
         return invalid("Terrasse : de 0 à 20 mètres.");
     }
-    let opts = FoodOpts { format, covers, terrace, kitchen: input.kitchen.unwrap_or(true), bar: input.bar.unwrap_or(false) };
+    let maquis = format == "maquis" && acts.first().map(|a| a.id.as_str()) == Some("bar");
+    let seat = layout_seat(input.seat.as_deref(), maquis)?;
+    let opts = FoodOpts { format, covers, terrace, kitchen: input.kitchen.unwrap_or(true), bar: input.bar.unwrap_or(false), seat };
     let (lw, ld) = if matches!(entry, "left" | "right") { (input.depth, input.width) } else { (input.width, input.depth) };
     let pieces = layout_pieces(lw, ld, input.storage_room, &acts, input.upstairs, &opts);
     // La terrasse agrandit le niveau du côté de l'entrée.
@@ -2324,6 +2457,7 @@ fn propose(conn: &Connection, input: &LayoutInput) -> AppResult<Proposal> {
             height: if (wanted - t.height).abs() > 1e-9 { Some(wanted) } else { None },
             seats: p.seats,
             main_entry: p.main_entry,
+            seat: p.seat,
             t,
         });
     }
@@ -2389,6 +2523,7 @@ pub fn preview_layout(conn: &Connection, input: LayoutInput) -> AppResult<Layout
                 seats: p.seats.unwrap_or(t.seats),
                 custom_seats: p.seats,
                 main_entry: p.main_entry,
+                seat_style: p.seat.map(String::from),
             }
         })
         .collect();
@@ -2454,6 +2589,7 @@ pub fn generate_layout(conn: &mut Connection, user: &SessionUser, input: LayoutI
                 height: p.height,
                 seats: p.seats,
                 main_entry: p.main_entry.then_some(true),
+                seat_style: p.seat.map(String::from),
                 ..Default::default()
             },
         )?;
@@ -2866,10 +3002,11 @@ mod layout_tests {
         for (w, d) in [(5.0, 4.0), (8.0, 6.0), (12.0, 9.0), (20.0, 14.0)] {
             for kitchen in [true, false] {
                 for terrace in [0.0, 3.0] {
-                    for (id, format) in formats {
-                        let opts = FoodOpts { format: format.into(), covers: 0, terrace, kitchen, bar: format == "table" };
+                    let all = formats.into_iter().flat_map(|(i, f)| ["chaise", "rotin", "plastique", "mixte"].map(move |s| (i, f, s)));
+                    for (id, format, seat) in all {
+                        let opts = FoodOpts { format: format.into(), covers: 0, terrace, kitchen, bar: format == "table", seat };
                         let v = check_with(&[id], w, d, true, false, true, &opts);
-                        let what = format!("{id} {format} {w}×{d} cuisine={kitchen} terrasse={terrace}");
+                        let what = format!("{id} {format} {w}×{d} cuisine={kitchen} terrasse={terrace} sièges={seat}");
                         if id == "bakery" {
                             assert!(n(&v, "vitrine_gateaux") >= 1, "{what} : vitrine à gâteaux");
                         } else {
@@ -2903,6 +3040,48 @@ mod layout_tests {
         // Salle à l'étage : des tables, ni caisse ni cuisine.
         let up = check_with(&["restaurant"], 10.0, 8.0, true, true, true, &FoodOpts::default());
         assert!(seats(&up) > 0 && n(&up, "zone_cuisine") == 0);
+    }
+
+    #[test]
+    fn armchairs_enlarge_tables_and_mixte_adds_salons() {
+        // Le plateau garde sa taille : seules les places grandissent, de la chaise au fauteuil club.
+        for code in ["table_carree_2", "table_carree_4", "table_rect_4", "table_rect_6", "table_ronde_2", "table_ronde_4", "table_ronde_6"] {
+            let (w0, d0) = table_size(code);
+            assert_eq!(seated_size(code, "chaise"), (w0, d0), "{code}");
+            let mut last = (w0, d0);
+            for style in ["plastique", "rotin", "club"] {
+                let (w, d) = seated_size(code, style);
+                assert!(w >= last.0 - 1e-9 && d >= last.1 - 1e-9 && d > d0, "{code} {style} : {w} × {d}");
+                last = (w, d);
+            }
+        }
+        assert_eq!(seated_size("box_4", "club"), table_size("box_4"));
+        let (w, d) = seated_size("table_rect_6", "rotin");
+        assert!((w - 2.1).abs() < 1e-9 && (d - 2.14).abs() < 1e-9, "table de 6 en rotin : {w} × {d}");
+        // Sièges de l'assistant : chaises par défaut, fauteuils plastique au maquis.
+        assert_eq!(layout_seat(None, false).unwrap(), "chaise");
+        assert_eq!(layout_seat(Some(""), true).unwrap(), "plastique");
+        assert_eq!(layout_seat(Some("mixte"), true).unwrap(), "mixte");
+        assert!(layout_seat(Some("trône"), false).is_err());
+
+        let acts = [activity("restaurant")];
+        let n = |v: &[Piece], code: &str| v.iter().filter(|p| p.code == code).count();
+        let tables = |v: &[Piece]| v.iter().filter(|p| has_chairs(p.code)).count();
+        let chairs = layout_pieces(12.0, 9.0, true, &acts, false, &FoodOpts { format: "table".into(), ..FoodOpts::default() });
+        assert!(chairs.iter().all(|p| p.seat.is_none()), "chaises : rien d'enregistré");
+        let rotin = layout_pieces(12.0, 9.0, true, &acts, false, &FoodOpts { format: "table".into(), seat: "rotin", ..FoodOpts::default() });
+        assert!(tables(&rotin) > 0 && tables(&rotin) <= tables(&chairs), "fauteuils : {} tables sur {}", tables(&rotin), tables(&chairs));
+        assert!(rotin.iter().filter(|p| has_chairs(p.code)).all(|p| p.seat == Some("rotin")), "fauteuils en rotin à chaque table");
+        let mixte = layout_pieces(12.0, 9.0, true, &acts, false, &FoodOpts { format: "table".into(), seat: "mixte", ..FoodOpts::default() });
+        let salons = n(&mixte, "salon_2") + n(&mixte, "salon_4");
+        assert!((1..=2).contains(&salons), "mixte : {salons} coin(s) salon");
+        assert!(mixte.iter().all(|p| p.seat.is_none()), "mixte : chaises aux tables");
+        // Salon de thé : un coin salon le long de la vitrine.
+        let tea = layout_pieces(10.0, 8.0, true, &[activity("bakery")], false, &FoodOpts { format: "salon".into(), seat: "mixte", ..FoodOpts::default() });
+        assert!(n(&tea, "salon_2") >= 1, "salon de thé : coin salon");
+        // Maquis en fauteuils plastique : sur la terrasse aussi.
+        let maquis = layout_pieces(10.0, 8.0, true, &[activity("bar")], false, &FoodOpts { format: "maquis".into(), terrace: 4.0, seat: "plastique", ..FoodOpts::default() });
+        assert!(maquis.iter().any(|p| p.cy > 8.0 && p.seat == Some("plastique")), "terrasse en fauteuils plastique");
     }
 
     #[test]
