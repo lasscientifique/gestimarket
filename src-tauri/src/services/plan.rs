@@ -1737,14 +1737,20 @@ fn keep_covers(mut tables: Vec<Piece>, covers: i64, centre: (f64, f64)) -> Vec<P
     kept
 }
 
-/// Sièges « mixte » : les deux tables de la salle les plus proches de l'entrée deviennent des coins salon
-/// (fauteuils et table basse) de même emprise ou plus petits : salon de 4 sur une table de 4 ou 6, coin de 2 sinon.
+/// Sièges « mixte » : les tables de la salle les plus proches de l'entrée deviennent des coins salon (fauteuils et
+/// table basse) de même emprise ou plus petits : salon de 4 sur une table de 4 ou 6, coin de 2 sinon. Il reste
+/// toujours des tables : un coin salon dès 2 tables dans la salle, deux dès 6.
 fn cosy_corners(tables: &mut [Piece], ld: f64) {
     let mut inside: Vec<usize> = (0..tables.len()).filter(|&i| has_chairs(tables[i].code) && tables[i].cy + tables[i].h.min(tables[i].w) / 2.0 <= ld + 1e-6).collect();
     inside.sort_by(|&a, &b| tables[b].cy.partial_cmp(&tables[a].cy).unwrap_or(std::cmp::Ordering::Equal));
+    let most = match inside.len() {
+        0 | 1 => 0,
+        2..=5 => 1,
+        _ => 2,
+    };
     let mut done = 0;
     for i in inside {
-        if done >= 2 {
+        if done >= most {
             break;
         }
         let t = &mut tables[i];
@@ -1777,7 +1783,22 @@ fn terrace_depth(opts: &FoodOpts, upstairs: bool) -> f64 {
 /// activités, la salle est partagée en rayons côte à côte (60/40 ou 50/25/25), chacun avec ses meubles.
 /// Un métier de bouche en activité principale (restaurant, boulangerie-pâtisserie, bar) a sa propre
 /// disposition (`food_room`) ; une terrasse peut s'ajouter devant l'entrée (au-delà de ld).
+/// Fauteuils demandés mais aucune table ne tient avec eux (petite salle) : des chaises, plutôt qu'aucune table.
 fn layout_pieces(lw: f64, ld: f64, storage_room: bool, acts: &[Activity], upstairs: bool, opts: &FoodOpts) -> Vec<Piece> {
+    let v = layout_room(lw, ld, storage_room, acts, upstairs, opts);
+    if matches!(opts.seat, "chaise" | "mixte") || v.iter().any(|p| has_chairs(p.code)) {
+        return v;
+    }
+    let chairs = FoodOpts { format: opts.format.clone(), seat: "chaise", ..*opts };
+    let w = layout_room(lw, ld, storage_room, acts, upstairs, &chairs);
+    if w.iter().any(|p| has_chairs(p.code)) {
+        w
+    } else {
+        v
+    }
+}
+
+fn layout_room(lw: f64, ld: f64, storage_room: bool, acts: &[Activity], upstairs: bool, opts: &FoodOpts) -> Vec<Piece> {
     const T: f64 = WALL;
     let food = acts.first().and_then(|a| food_kind(&a.id));
     let format = food.map(|k| food_format(k, &opts.format));
