@@ -1,0 +1,57 @@
+# Captures du vrai logiciel pour le site gestimarket.shop (e2e/captures-restaurant.mjs) : une pâtisserie d'exemple,
+# son plan (dessus et 3D) et ses commandes à l'avance. Déclenché par une étiquette « captures-* » ou à la main.
+# Publié dans une pré-release « captures-N » (jamais « latest ») ; les images sont recadrées ensuite pour le site.
+name: Captures du site
+
+on:
+  push:
+    tags: ["captures-*"]
+  workflow_dispatch:
+
+jobs:
+  captures:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Dépendances système (WebKitGTK, Xvfb, polices)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb fonts-noto-color-emoji fonts-dejavu
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Playwright (Chromium)
+        run: |
+          npm i --no-save playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - name: Compilation (debug)
+        run: npx tauri build --debug --no-bundle
+      - name: Lancement en mode serveur sous Xvfb
+        run: |
+          mkdir -p ~/.local/share/com.gestimarket.app
+          echo '{"mode":"server","poste_name":"PC du bureau","port":7878,"server_url":""}' > ~/.local/share/com.gestimarket.app/network.json
+          Xvfb :99 -screen 0 1366x850x24 > /dev/null 2>&1 &
+          sleep 2
+          DISPLAY=:99 WEBKIT_DISABLE_COMPOSITING_MODE=1 GM_NO_ERROR_REPORTS=1 nohup src-tauri/target/debug/gestimarket > app.log 2>&1 &
+          for i in $(seq 1 90); do curl -sf http://127.0.0.1:7878/api/ping && break; sleep 2; done
+          curl -sf http://127.0.0.1:7878/api/ping || (cat app.log; exit 1)
+      - name: Captures
+        run: node e2e/captures-restaurant.mjs
+      - name: Publier les captures (pré-release)
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tail -n 40 app.log || true
+          ls -l pub/out
+          gh release create "captures-${{ github.run_number }}" pub/out/* --target "${{ github.sha }}" --prerelease --latest=false \
+            --title "Captures du site ${{ github.run_number }}" --notes "Pâtisserie d'exemple : plan (dessus, 3D) et commandes à l'avance, pour gestimarket.shop."

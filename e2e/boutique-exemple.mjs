@@ -5,7 +5,7 @@ export const PIN = "135792";
 // Licence BUSINESS signée avec la clé de test (kid 99), reconnue par les compilations de développement
 // (même licence que e2e/demo.mjs).
 const TEST_SEED = Buffer.from("gestimarket-cle-de-test-e2e-0001");
-async function testLicense(pcId) {
+export async function testLicense(pcId) {
   const der = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), TEST_SEED]);
   const key = await crypto.subtle.importKey("pkcs8", der, { name: "Ed25519" }, false, ["sign"]);
   const now = Date.now();
