@@ -69,37 +69,65 @@ for (const [name, phone] of [["Aïssata Coulibaly", "76 12 34 56"], ["Seydou Tra
   clients[name] = (await rpc("save_customer", { id: null, input: { name, phone, credit_limit: 0 } }, admin)).id;
 }
 
-// Le plan : pâtisserie avec salon de thé, tables et couverts, laboratoire au fond.
-await rpc("plan_generate_layout", {
-  input: { floor_id: null, name: "Pâtisserie", width: 12, depth: 9, height: 3.2, entry: "bottom", storage_room: false,
-    activities: ["bakery"], format: "salon", kitchen: true },
-}, admin).catch((e) => console.log("plan :", e.message));
+// Le plan : pâtisserie avec salon de thé, tables et couverts, laboratoire au fond. Il remplace le niveau vide créé à
+// l'installation (sinon un « Rez-de-chaussée » vide reste à côté).
+const layout = { name: "Pâtisserie", width: 12, depth: 9, height: 3.2, entry: "bottom", storage_room: false,
+  activities: ["bakery"], format: "salon", kitchen: true };
+const vide = (await rpc("plan_get", {}, admin)).floors[0];
+await rpc("plan_generate_layout", { input: { ...layout, floor_id: vide?.id ?? null } }, admin)
+  .catch(async (e) => {
+    console.log("plan (niveau existant) :", e.message);
+    await rpc("plan_generate_layout", { input: { ...layout, floor_id: null } }, admin).catch((e2) => console.log("plan :", e2.message));
+  });
+// Les gâteaux dans les vitrines, les viennoiseries sur les étagères, le bissap au frigo.
+try {
+  const plan = await rpc("plan_get", {}, admin);
+  const ranger = [["VG1", "Gâteau au chocolat (8 parts)"], ["VG2", "Fraisier (10 parts)"], ["VG3", "Tarte aux fruits (part)"],
+    ["ET1", "Croissant"], ["ET2", "Pain au chocolat"], ["FR1", "Jus de bissap 50 cl"]];
+  let k = 0;
+  for (const [code, nom] of ranger) {
+    const f = plan.fixtures.find((x) => x.code === code);
+    if (!f) continue;
+    const slots = (await rpc("plan_fixture_contents", { id: f.id }, admin).catch(() => ({ slots: [] }))).slots ?? [];
+    if (!slots.length) continue;
+    await rpc("plan_put", { input: { product_id: ids[nom], location_id: slots[Math.floor(slots.length / 2)].id } }, admin)
+      .then(() => k++, (e) => console.log(`rangement ${code} :`, e.message));
+  }
+  console.log("produits rangés :", k, "/", ranger.length, "· meubles :", plan.fixtures.map((f) => f.code).join(" "));
+} catch (e) {
+  console.log("rangement :", e.message);
+}
 
-// Commandes à l'avance : acomptes en espèces dans la caisse de l'administratrice.
-await rpc("open_cash_session", { amount: 20000 }, admin).catch((e) => console.log("caisse :", e.message));
+// Commandes à l'avance, prises par la caissière : l'acompte en espèces entre dans sa caisse ouverte.
+const caisse = setup.team.find((m) => m.username === "caisse1");
+const caissiere = (await rpc("login", { username: "caisse1", pin: caisse.pin })).token;
+await rpc("open_cash_session", { amount: 20000 }, caissiere).catch((e) => console.log("caisse :", e.message));
 const commandes = [
   { client: "Aïssata Coulibaly", due: `${jour(0)} 17:00`, description: "Gâteau d'anniversaire, 20 parts, décor rose",
     items: [{ product_id: ids["Fraisier (10 parts)"], quantity: 2, note: "Écrire : Joyeux anniversaire Awa" }, { free_name: "Bougies chiffres 1 et 0", free_price: 1000, quantity: 1 }],
-    acompte: 15000, prete: true },
+    acompte: { amount: 15000, method: "cash" }, prete: true },
   { client: "Seydou Traoré", due: `${jour(1)} 10:30`, description: "Plateau pour une réunion de 30 personnes", delivery: true, address: "ACI 2000, immeuble Kanaga",
     items: [{ product_id: ids["Croissant"], quantity: 30 }, { product_id: ids["Pain au chocolat"], quantity: 30 }, { product_id: ids["Jus de bissap 50 cl"], quantity: 30 }],
-    acompte: 10000 },
+    acompte: { amount: 10000, method: "orange_money", reference: "MP2512.1610.C48213", phone: "66 23 45 67" } },
   { client: "Fanta Diallo", due: `${jour(3)} 15:00`, description: "Gâteau de mariage, 3 étages",
     items: [{ free_name: "Pièce montée 3 étages (60 parts)", free_price: 90000, quantity: 1, note: "Fleurs en sucre blanches" }],
-    acompte: 40000 },
+    acompte: { amount: 40000, method: "cash" } },
 ];
+let faites = 0;
 for (const c of commandes) {
   try {
     const o = await rpc("save_order", {
       id: null,
       input: { customer_id: clients[c.client], due_at: c.due, delivery: !!c.delivery, address: c.address ?? null, description: c.description,
-        items: c.items, client_ref: crypto.randomUUID(), free_pin: PIN, deposit: { amount: c.acompte, method: "cash" } },
-    }, admin);
-    if (c.prete) await rpc("order_set_ready", { id: o.id ?? o, ready: true }, admin).catch((e) => console.log("prête :", e.message));
+        items: c.items, client_ref: crypto.randomUUID(), free_pin: PIN, deposit: c.acompte },
+    }, caissiere);
+    faites++;
+    if (c.prete) await rpc("order_set_ready", { id: o.id, ready: true }, caissiere).catch((e) => console.log("prête :", e.message));
   } catch (e) {
     console.log("commande :", e.message);
   }
 }
+console.log("commandes :", faites, "/", commandes.length);
 
 // ───────────── 2. Captures ─────────────
 const nav = await chromium.launch({ args: GPU });
@@ -133,6 +161,7 @@ await capture("plan", async () => {
   await page.locator(".plan-views button").nth(0).click();
   await sleep(3000);
   await page.screenshot({ path: `${OUT}/patisserie-dessus.png` });
+  await page.locator(".plan-views").first().evaluate((e) => e.closest(".plan-floors")?.nextElementSibling?.scrollIntoView({ block: "start" })).catch(() => {});
   await page.locator(".plan-views button").nth(1).click();
   // Rendu « Réaliste » sans carte graphique (SwiftShader) : lent, on laisse le temps aux ombres et aux produits.
   await page.locator(".plan3d canvas").first().waitFor();
@@ -146,6 +175,10 @@ await capture("commandes", async () => {
   await page.locator(".order-card").first().waitFor();
   await sleep(2500);
   await page.screenshot({ path: `${OUT}/patisserie-commandes.png` });
+  // La commande prête ouverte : articles, note, acompte et reste à payer.
+  await page.locator(".order-card").filter({ hasText: "Aïssata" }).first().click().catch(() => {});
+  await sleep(2000);
+  await page.screenshot({ path: `${OUT}/patisserie-commande-detail.png` });
 });
 
 await nav.close();
