@@ -216,7 +216,9 @@ const curseur = `
 
 // Impression : pas de fenêtre du système pendant le tournage ; la page imprimée est montrée à l'écran par
 // montrerImpression, posée comme une feuille sur un fond gris.
-const impression = `window.print = () => { window.__imprime = Date.now(); };`;
+const impression = `window.print = () => { window.__imprime = Date.now(); };
+  // Pas de soulignement rouge du correcteur sous les textes tapés (ID de transaction, plat du jour).
+  addEventListener("focusin", (e) => { if (e.target && "spellcheck" in e.target) e.target.spellcheck = false; }, true);`;
 
 function filmer(display, fichier) {
   return spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "x11grab", "-video_size", "1920x1080", "-framerate", "30", "-draw_mouse", "0",
