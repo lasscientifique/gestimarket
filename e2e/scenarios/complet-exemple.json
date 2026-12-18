@@ -1,0 +1,475 @@
+{
+  "_note": "Scénario public de la démo complète : restaurant fictif « Le Fleuve », carte d'exemple.",
+  "boutique": {
+    "nom": "Restaurant Le Fleuve",
+    "telephone": "76 00 00 00",
+    "adresse": "Bamako, Badalabougou",
+    "direction": "Kadiatou Sangaré",
+    "poste_telephone": "Téléphone de Kadiatou",
+    "om_nom": "Le Fleuve",
+    "om_numero": "70 12 34 56",
+    "operateurs": [
+      {
+        "id": "wave",
+        "name": "Wave"
+      },
+      {
+        "id": "moov",
+        "name": "Moov Money"
+      }
+    ]
+  },
+  "categories": [
+    [
+      "Plats",
+      "#ea580c"
+    ],
+    [
+      "Pâtisseries",
+      "#db2777"
+    ],
+    [
+      "Jus frais",
+      "#16a34a"
+    ],
+    [
+      "Boissons",
+      "#0ea5e9"
+    ]
+  ],
+  "produits": [
+    [
+      "Poulet braisé et alloco",
+      "Plats",
+      1500,
+      3500,
+      null,
+      0
+    ],
+    [
+      "Chawarma poulet",
+      "Plats",
+      1000,
+      2000,
+      null,
+      0
+    ],
+    [
+      "Brochettes de bœuf (3)",
+      "Plats",
+      1200,
+      2500,
+      null,
+      0
+    ],
+    [
+      "Frites maison",
+      "Plats",
+      300,
+      1000,
+      null,
+      0
+    ],
+    [
+      "Gâteau d'anniversaire (20 parts)",
+      "Pâtisseries",
+      12000,
+      25000,
+      null,
+      0
+    ],
+    [
+      "Fraisier (10 parts)",
+      "Pâtisseries",
+      7000,
+      15000,
+      null,
+      0
+    ],
+    [
+      "Éclair au chocolat",
+      "Pâtisseries",
+      300,
+      750,
+      40,
+      10
+    ],
+    [
+      "Tarte aux fruits (part)",
+      "Pâtisseries",
+      400,
+      1000,
+      24,
+      8
+    ],
+    [
+      "Croissant",
+      "Pâtisseries",
+      150,
+      400,
+      60,
+      20
+    ],
+    [
+      "Jus de bissap 50 cl",
+      "Jus frais",
+      250,
+      750,
+      20,
+      10
+    ],
+    [
+      "Jus de gingembre 50 cl",
+      "Jus frais",
+      250,
+      750,
+      30,
+      10
+    ],
+    [
+      "Jus de baobab 50 cl",
+      "Jus frais",
+      300,
+      800,
+      24,
+      10
+    ],
+    [
+      "Eau minérale 50 cl",
+      "Boissons",
+      150,
+      400,
+      48,
+      12
+    ],
+    [
+      "Soda 33 cl",
+      "Boissons",
+      350,
+      800,
+      60,
+      12
+    ],
+    [
+      "Yaourt à boire 50 cl",
+      "Boissons",
+      450,
+      900,
+      6,
+      6
+    ]
+  ],
+  "carte_importee": {
+    "fichier": "carte-burgers.csv",
+    "lignes": [
+      [
+        "Burger classique",
+        "Burgers",
+        1500,
+        3000
+      ],
+      [
+        "Burger poulet croustillant",
+        "Burgers",
+        1700,
+        3500
+      ],
+      [
+        "Double cheese burger",
+        "Burgers",
+        2200,
+        4500
+      ],
+      [
+        "Burger de la maison",
+        "Burgers",
+        2500,
+        5000
+      ],
+      [
+        "Menu burger, frites et soda",
+        "Burgers",
+        2800,
+        5500
+      ],
+      [
+        "Wrap poulet",
+        "Burgers",
+        1200,
+        2500
+      ],
+      [
+        "Hot-dog",
+        "Burgers",
+        800,
+        1500
+      ],
+      [
+        "Nuggets (6)",
+        "Burgers",
+        1200,
+        2500
+      ]
+    ]
+  },
+  "promotion": {
+    "nom": "Happy hour des jus",
+    "categorie": "Jus frais",
+    "pourcent": 20
+  },
+  "fournisseurs": [
+    [
+      "Fournisseur laitier",
+      "66 10 20 30"
+    ],
+    [
+      "Grossiste boissons",
+      "76 40 50 60"
+    ]
+  ],
+  "equipe": [
+    [
+      "Mariam Coulibaly",
+      "caisse1",
+      "cashier",
+      null
+    ],
+    [
+      "Ibrahim Traoré",
+      "ibrahim",
+      "cashier",
+      "357924"
+    ],
+    [
+      "Kadi Sangaré",
+      "gestionnaire",
+      "manager",
+      null
+    ]
+  ],
+  "clients": [
+    [
+      "Aïssata Coulibaly",
+      "76 12 34 56",
+      10
+    ],
+    [
+      "Seydou Traoré",
+      "66 23 45 67",
+      4
+    ],
+    [
+      "Fanta Diallo",
+      "79 34 56 78",
+      3
+    ],
+    [
+      "Moussa Keïta",
+      "65 45 67 89",
+      0
+    ]
+  ],
+  "ventes_avant": [
+    [
+      [
+        "Poulet braisé et alloco",
+        2
+      ],
+      [
+        "Jus de bissap 50 cl",
+        2
+      ]
+    ],
+    [
+      [
+        "Chawarma poulet",
+        1
+      ],
+      [
+        "Eau minérale 50 cl",
+        1
+      ]
+    ],
+    [
+      [
+        "Brochettes de bœuf (3)",
+        2
+      ],
+      [
+        "Frites maison",
+        2
+      ],
+      [
+        "Jus de gingembre 50 cl",
+        2
+      ]
+    ],
+    [
+      [
+        "Éclair au chocolat",
+        3
+      ],
+      [
+        "Soda 33 cl",
+        1
+      ]
+    ],
+    [
+      [
+        "Tarte aux fruits (part)",
+        2
+      ],
+      [
+        "Jus de baobab 50 cl",
+        2
+      ]
+    ],
+    [
+      [
+        "Croissant",
+        4
+      ],
+      [
+        "Jus de bissap 50 cl",
+        1
+      ]
+    ]
+  ],
+  "commandes_avant": [
+    {
+      "client": "Fanta Diallo",
+      "jour": 0,
+      "delai": 90,
+      "description": "Fiançailles : 2 fraisiers et des jus",
+      "items": [
+        [
+          "Fraisier (10 parts)",
+          2,
+          "Écrire : Félicitations Fanta et Ibrahim"
+        ],
+        [
+          "Jus de bissap 50 cl",
+          6,
+          null
+        ]
+      ],
+      "acompte": [
+        20000,
+        "cash"
+      ]
+    },
+    {
+      "client": "Seydou Traoré",
+      "jour": 0,
+      "delai": 150,
+      "description": "Repas d'équipe, à emporter",
+      "items": [
+        [
+          "Poulet braisé et alloco",
+          8,
+          null
+        ],
+        [
+          "Soda 33 cl",
+          8,
+          null
+        ]
+      ],
+      "acompte": [
+        10000,
+        "orange_money"
+      ]
+    },
+    {
+      "client": "Moussa Keïta",
+      "jour": 1,
+      "heure": "08:30",
+      "description": "Petit-déjeuner de réunion",
+      "items": [
+        [
+          "Croissant",
+          20,
+          null
+        ]
+      ],
+      "acompte": [
+        3000,
+        "cash"
+      ]
+    }
+  ],
+  "plan": {
+    "rdc": {
+      "nom": "Rez-de-chaussée",
+      "largeur": 14,
+      "profondeur": 12,
+      "hauteur": 3.5,
+      "activite": "bakery",
+      "format": "salon",
+      "terrasse": 3,
+      "sieges": "chaise"
+    },
+    "etage": {
+      "nom": "Étage",
+      "largeur": "14",
+      "profondeur": "12",
+      "couverts": "40",
+      "sieges": "mixte",
+      "bar": true
+    }
+  },
+  "film": {
+    "burger": "Burger de la maison",
+    "burger_recherche": "Burger de la",
+    "plat_du_jour": [
+      "Plat du jour : capitaine braisé",
+      "4500",
+      "1"
+    ],
+    "jus_recherche": "Bissap",
+    "jus": "Jus de bissap",
+    "ref_om": "MP261218.1342.A57391",
+    "commande": {
+      "recherche": "Aïss",
+      "client": "Aïssata",
+      "heure": "16:00",
+      "produit": "Gâteau d'anni",
+      "note": "Joyeux anniversaire Awa",
+      "description": "Décor rose, bougies 1 et 0",
+      "acompte": "15000"
+    },
+    "commande_du_jour": "Fanta Diallo",
+    "retrait_donne": "15000",
+    "fidelite_client": "Aïssata Coulibaly",
+    "reception": {
+      "fournisseur": "Fournisseur laitier",
+      "recherche": "Yaourt",
+      "produit": "Yaourt à boire 50 cl",
+      "quantite": "24",
+      "cout": "450",
+      "peremption_jours": 4
+    },
+    "stock_alerte": "bissap"
+  },
+  "commentaire": [
+    "Voici le restaurant Le Fleuve dans GestiMarket : le rez-de-chaussée, avec la pâtisserie, la salle et la terrasse, en trois D.",
+    "Pour l'étage, donnez ses dimensions et vos couverts : l'assistant dessine le lounge, avec des fauteuils et des coins salon.",
+    "Des fauteuils club à une table, un canapé en plus : vous arrangez l'étage comme il est, et vous le voyez aussitôt en trois D.",
+    "GestiMarket compte les couverts de chaque niveau, et imprime la liste des tables.",
+    "Votre carte entre d'un coup : un fichier Excel, et les burgers arrivent dans la caisse, avec leurs prix.",
+    "Chaque caissière a son code PIN et ses droits : la caisse pour elles, les chiffres pour la gérante.",
+    "Une promotion sur les jus ? Vous la créez une fois : la caisse l'applique toute seule.",
+    "À la caisse : un burger, le plat du jour même sans fiche, et deux jus en promotion. Le total est prêt.",
+    "Le client suit son ticket sur l'écran tourné vers lui, et paie par Orange Money, Wave ou en espèces.",
+    "Un gâteau d'anniversaire pour samedi ? Notez le client, l'heure de retrait, le gâteau, et l'acompte versé.",
+    "La commande du jour est prête : un clic prépare le message WhatsApp au client, et la fiche de préparation s'imprime.",
+    "Au retrait, l'acompte est déduit : la caisse encaisse seulement le reste.",
+    "Vos clients fidèles gagnent des étoiles et un bonus, avec leur carte QR.",
+    "Une livraison arrive : elle entre en stock avec sa date de péremption.",
+    "GestiMarket vous prévient : le bissap sera bientôt fini, et les yaourts sont à vendre avant leur date.",
+    "Le soir, chaque caissière clôture sa caisse : l'argent compté est comparé à ce qui est attendu.",
+    "Le rapport du jour donne le chiffre d'affaires, la marge, et les ventes par moyen de paiement et par catégorie.",
+    "Et sur votre téléphone, vous suivez tout en direct, par le Wi-Fi du restaurant, même sans Internet.",
+    "GestiMarket, par Eden Dev. Demandez votre démonstration sur WhatsApp, au quatre-vingt-dix-sept, douze, soixante-deux, zéro deux."
+  ]
+}

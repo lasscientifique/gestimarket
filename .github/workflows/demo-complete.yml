@@ -1,0 +1,108 @@
+# Tournage de la « démo complète » restaurant et pâtisserie (e2e/demo-complete.mjs) : vrai logiciel en 1920x1080 sous Xvfb.
+#  - étiquette « democomplet-* » : scénario public e2e/scenarios/complet-exemple.json (restaurant fictif) ; pré-release
+#    « tournage-complet-N » avec les fichiers en clair ;
+#  - étiquette « demoprive-* » : scénario privé (démo préparée pour un vrai commerce, avant son accord), chiffré dans
+#    e2e/scenarios/prive.json.enc. La clé est le secret DEMO_CLE. Le journal public n'en montre rien : la sortie du
+#    tournage et le journal de l'application sont chiffrés ensemble (tournage.bin) dans la pré-release « tournage-prive-N ».
+name: Tournage démo complète
+
+on:
+  push:
+    tags: ["democomplet-*", "demoprive-*"]
+  workflow_dispatch:
+
+jobs:
+  tournage:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Scénario
+        env:
+          DEMO_CLE: ${{ secrets.DEMO_CLE }}
+        run: |
+          if [[ "$GITHUB_REF_NAME" == demoprive-* ]]; then
+            [ -n "$DEMO_CLE" ] || { echo "Secret DEMO_CLE absent."; exit 1; }
+            cle=$(printf %s "$DEMO_CLE" | tr -d '\r\n ')
+            DEMO_CLE="$cle" openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -pass env:DEMO_CLE \
+              -in e2e/scenarios/prive.json.enc -out "$RUNNER_TEMP/scenario.json"
+            echo "DEMO_SCENARIO=$RUNNER_TEMP/scenario.json" >> "$GITHUB_ENV"
+            echo "DEMO_PRIVE=1" >> "$GITHUB_ENV"
+            echo "scénario privé déchiffré"
+          else
+            echo "DEMO_SCENARIO=e2e/scenarios/complet-exemple.json" >> "$GITHUB_ENV"
+          fi
+      - name: Dépendances système (WebKitGTK, Xvfb, ffmpeg, polices)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf xvfb ffmpeg fonts-noto-color-emoji fonts-dejavu
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Playwright (Chromium)
+        run: |
+          npm i --no-save playwright@1.49.1
+          npx playwright install --with-deps chromium
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      - name: Voix de synthèse Piper (SIWIS, commentaire provisoire)
+        run: |
+          pip install piper-tts==1.2.0
+          mkdir -p voices
+          base=https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium
+          curl -sSfL -o voices/fr_FR-siwis-medium.onnx "$base/fr_FR-siwis-medium.onnx"
+          curl -sSfL -o voices/fr_FR-siwis-medium.onnx.json "$base/fr_FR-siwis-medium.onnx.json"
+      - name: Compilation (debug)
+        run: npx tauri build --debug --no-bundle
+      - name: Lancement en mode serveur sous Xvfb
+        run: |
+          # Toujours le matin dans le restaurant (vers 9 h) : les commandes du jour ne sont jamais « En retard ».
+          h=$(date -u +%-H); off=$(( (9 - h + 24) % 24 )); [ "$off" -gt 14 ] && off=$((off - 24))
+          if [ "$off" -eq 0 ]; then tz=Etc/GMT; elif [ "$off" -gt 0 ]; then tz="Etc/GMT-$off"; else tz="Etc/GMT+$((-off))"; fi
+          export TZ="$tz"; echo "TZ=$tz" >> "$GITHUB_ENV"; echo "fuseau $tz : $(date)"
+          mkdir -p ~/.local/share/com.gestimarket.app pub/out
+          echo '{"mode":"server","poste_name":"PC du bureau","port":7878,"server_url":""}' > ~/.local/share/com.gestimarket.app/network.json
+          Xvfb :99 -screen 0 1366x850x24 > /dev/null 2>&1 &
+          Xvfb :100 -screen 0 1920x1080x24 > /dev/null 2>&1 &
+          sleep 2
+          DISPLAY=:99 WEBKIT_DISABLE_COMPOSITING_MODE=1 GM_NO_ERROR_REPORTS=1 nohup src-tauri/target/debug/gestimarket > pub/app.log 2>&1 &
+          for i in $(seq 1 90); do curl -sf http://127.0.0.1:7878/api/ping > /dev/null && break; sleep 2; done
+          curl -sf http://127.0.0.1:7878/api/ping > /dev/null || { [ -z "$DEMO_PRIVE" ] && cat pub/app.log; exit 1; }
+      - name: Tournage
+        env:
+          PUB_DISPLAY: ":100"
+          PIPER_VOICES: voices
+        # Le script n'écrit rien à l'écran (tout va dans pub/out/journal.txt) ; Node et Playwright non plus.
+        run: node e2e/demo-complete.mjs > pub/out/sortie.txt 2>&1 || echo "le tournage s'est arrêté en erreur (voir sortie.txt)"
+      - name: Publier le tournage (pré-release)
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DEMO_CLE: ${{ secrets.DEMO_CLE }}
+        run: |
+          n="${{ github.run_number }}"
+          if [[ "$GITHUB_REF_NAME" == demoprive-* ]]; then
+            # Scénario privé : rien en clair, jamais ; sans scénario déchiffré, rien à publier.
+            [ -n "$DEMO_PRIVE" ] || { echo "pas de tournage privé à publier"; exit 1; }
+            cp pub/app.log pub/out/app.log 2>/dev/null || true
+            cle=$(printf %s "$DEMO_CLE" | tr -d '\r\n ')
+            tar czf - -C pub out | DEMO_CLE="$cle" openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -md sha256 -salt -pass env:DEMO_CLE -out tournage.bin
+            ls -l tournage.bin
+            gh release create "tournage-prive-$n" tournage.bin --target "${{ github.sha }}" --prerelease --latest=false \
+              --title "Tournage privé $n" --notes "Tournage chiffré."
+          else
+            tail -n 40 pub/app.log || true
+            cat pub/out/sortie.txt || true
+            ls -l pub/out
+            gh release create "tournage-complet-$n" pub/out/* --target "${{ github.sha }}" --prerelease --latest=false \
+              --title "Tournage démo complète $n" --notes "Plans du logiciel pour la démo complète (restaurant fictif) : film.mp4, reperes.json, captures du téléphone et de l'écran client, commentaire et voix provisoire, journal."
+          fi
