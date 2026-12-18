@@ -2211,6 +2211,7 @@ export const EN: Record<string, string> = {
   "{0} de ces meubles contiennent des produits : la suppression demande le PIN d'un responsable.": "{0} of these fixtures hold products: deleting them needs a manager's PIN.",
   "{0} sortirait du niveau : le meuble revient à sa place.": "{0} would go outside the level: the fixture goes back to its place.",
   "Allée de moins de 0,90 m : trop étroite pour passer avec un panier (1,20 m conseillé pour un chariot).": "Aisle narrower than 0.90 m: too narrow to walk through with a basket (1.20 m advised for a trolley).",
+  "Passage de moins de 0,90 m : trop étroit pour circuler entre les tables (1,20 m conseillé pour le service).": "Passage narrower than 0.90 m: too narrow to move between the tables (1.20 m advised for serving).",
   "Supprimer les {0} meubles sélectionnés ?": "Delete the {0} selected fixtures?",
   "Supprimer des meubles garnis": "Delete fixtures holding products",
   "{0} meuble(s) supprimé(s).": "{0} fixture(s) deleted.",

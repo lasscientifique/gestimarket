@@ -1665,7 +1665,8 @@ input, select, textarea { border-radius: 10px; }
 .order-form section + section { margin-top: 4px; }
 .order-customer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); }
 .order-customer-search { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
-.order-customer-search .search-box { width: 100%; }
+/* flex: none, sinon la base de 380 px de .search-box devient sa hauteur dans cette colonne. */
+.order-customer-search .search-box { width: 100%; flex: none; }
 .order-customer-results { display: flex; flex-direction: column; width: 100%; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
 .list-btn { text-align: left; padding: 8px 10px; border: none; border-bottom: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; }
 .list-btn:last-child { border-bottom: none; }

@@ -747,7 +747,11 @@ export function StoreMap({
       </div>
       {blocked && <div className="map-blocked">{problemMessage(blocked)}</div>}
       {!blocked && cotes.some((c) => narrow(c.dist)) && (
-        <div className="map-blocked warn">{tl("Allée de moins de 0,90 m : trop étroite pour passer avec un panier (1,20 m conseillé pour un chariot).")}</div>
+        <div className="map-blocked warn">
+          {measured && (isTable(measured) || measured.category === "salle")
+            ? tl("Passage de moins de 0,90 m : trop étroit pour circuler entre les tables (1,20 m conseillé pour le service).")
+            : tl("Allée de moins de 0,90 m : trop étroite pour passer avec un panier (1,20 m conseillé pour un chariot).")}
+        </div>
       )}
       <div className="map-scale">
         {tm(floor.name)} · {floor.width}  {tl("×")} {floor.depth}  {tl("m · carreau = 1 m")}</div>
