@@ -445,12 +445,22 @@ try {
     await champs.nth(1).waitFor({ timeout: 60_000 });
     await modal.getByText("Chargement de la 3D").waitFor({ state: "detached", timeout: 60_000 }).catch(() => {});
     await sleep(1000);
+    // L'étage est seulement la salle du restaurant : sans la vitrine de la pâtisserie (activités de ce plan).
+    await cliquer(modal.locator(".wizard-activities .link-btn"));
+    await sleep(700);
+    await cliquer(modal.locator(".biz-card.active").filter({ hasText: "Boulangerie" }));
+    await sleep(700);
+    await cliquer(modal.locator(".wizard-activities .link-btn"));
+    await sleep(900);
     await taper(champs.nth(1), E.largeur);
     await sleep(300);
     await taper(champs.nth(2), E.profondeur);
     await sleep(300);
     await cocher(modal.locator("label.check").filter({ hasText: "Niveau à l'étage" }).locator("input"));
     await sleep(500);
+    // Pas de réserve à l'étage : la réserve est en bas.
+    await cocher(modal.locator("label.check").filter({ hasText: "réserve au fond" }).locator("input"), false);
+    await sleep(300);
     await taper(champ(modal, "Couverts souhaités").locator("input"), E.couverts);
     await sleep(300);
     const cuisine = modal.locator("label.check").filter({ hasText: "cuisine" }).locator("input");
@@ -533,6 +543,9 @@ try {
     await modal.getByText("Import terminé").waitFor({ timeout: 30_000 });
     await sleep(2200);
     await cliquer(modal.getByRole("button", { name: "Terminer" }));
+    // Restaurant : les plats importés sans stock ne suivent pas de stock (sinon « en rupture », invendables).
+    const importes = await rpc("list_products", { filter: { category_id: cats["Burgers"] } }, admin).catch(() => []);
+    console.log("plats importés :", importes.length, "; avec stock suivi :", importes.filter((p) => p.track_stock).length);
     await sleep(800);
     await taper(page.locator(".toolbar .search-box input").first(), "Burger", 120);
     await sleep(2500);
@@ -555,7 +568,8 @@ try {
     const modal = fenetre("Nouvelle promotion");
     await taper(champ(modal, "Nom").locator("input"), S.promotion.nom, 80);
     await sleep(300);
-    await cliquer(modal.getByRole("button", { name: "Une catégorie" }));
+    // exact : dans le <label> du champ, le 1ᵉʳ bouton (« Un article ») porte le nom de tout le champ.
+    await cliquer(modal.getByRole("button", { name: "Une catégorie", exact: true }));
     await sleep(400);
     await choisir(champ(modal, "Catégorie").locator("select"), String(cats[S.promotion.categorie]));
     await sleep(400);
@@ -718,7 +732,7 @@ try {
     await sleep(1200);
     await cliquer(modal.getByRole("button", { name: "Valider la réception" }));
     await sleep(900);
-    await cliquer(page.getByRole("button", { name: "Confirmer" }).last());
+    await cliquer(page.getByRole("button", { name: "Valider", exact: true }).last());
     await fenetre("Nouvelle réception de marchandises").waitFor({ state: "detached", timeout: 30_000 }).catch(() => {});
     await sleep(1800);
   });
