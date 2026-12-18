@@ -1,2 +1,4 @@
 # Contrat de licence des installateurs Windows : RTF sur une seule ligne, gardé tel quel.
 src-tauri/licence.rtf -text
+# Scénarios de démo chiffrés : binaires, jamais convertis.
+e2e/scenarios/*.enc binary
