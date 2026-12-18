@@ -90,6 +90,8 @@ jobs:
           DEMO_CLE: ${{ secrets.DEMO_CLE }}
         run: |
           n="${{ github.run_number }}"
+          # GitHub refuse les fichiers vides (sortie.txt l'est quand tout s'est bien passé).
+          find pub/out -type f -size 0 -delete 2>/dev/null || true
           if [[ "$GITHUB_REF_NAME" == demoprive-* ]]; then
             # Scénario privé : rien en clair, jamais ; sans scénario déchiffré, rien à publier.
             [ -n "$DEMO_PRIVE" ] || { echo "pas de tournage privé à publier"; exit 1; }
