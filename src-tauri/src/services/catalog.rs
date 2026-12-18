@@ -1091,6 +1091,9 @@ pub fn import_products(conn: &mut Connection, user: &SessionUser, rows: Vec<Impo
     let mut result = ImportResult { created: 0, updated: 0, errors: Vec::new() };
     let tx = conn.transaction()?;
     let now = db::now();
+    // Restaurant : comme la fiche produit, un plat créé sans stock dans le fichier ne suit pas de stock (sinon il
+    // serait « en rupture » et la caisse refuserait de le vendre).
+    let restaurant = settings::get(&tx, "business_type")? == "restaurant";
     for (i, row) in rows.into_iter().enumerate() {
         let line = i + 2; // ligne 1 = en-têtes
         let name = row.name.trim();
@@ -1168,8 +1171,8 @@ pub fn import_products(conn: &mut Connection, user: &SessionUser, rows: Vec<Impo
             None => {
                 tx.execute(
                     "INSERT INTO products (barcode, name, category_id, unit, purchase_price, sale_price, tax_rate,
-                        stock, min_stock, location_id, expiry_date, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?9, ?10, ?11, ?11)",
+                        stock, min_stock, location_id, expiry_date, created_at, updated_at, track_stock)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8, ?9, ?10, ?11, ?11, ?12)",
                     params![
                         match &barcode { Some(b) => b.clone(), None => generate_barcode(&tx)? },
                         name,
@@ -1181,7 +1184,8 @@ pub fn import_products(conn: &mut Connection, user: &SessionUser, rows: Vec<Impo
                         row.min_stock.unwrap_or(0.0),
                         location_id,
                         expiry,
-                        now
+                        now,
+                        !(restaurant && row.stock.is_none())
                     ],
                 )?;
                 result.created += 1;

@@ -490,6 +490,38 @@ fn import_products_creates_and_updates() {
 }
 
 #[test]
+fn import_in_a_restaurant_leaves_dishes_without_stock_untracked() {
+    let (mut conn, admin) = setup();
+    conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('business_type', 'restaurant')", []).unwrap();
+    let row = |name: &str, stock: Option<f64>| catalog::ImportRow {
+        barcode: None,
+        name: name.into(),
+        category: Some("Burgers".into()),
+        subcategory: None,
+        unit: None,
+        purchase_price: Some(1500),
+        sale_price: Some(3000),
+        tax_rate: None,
+        stock,
+        min_stock: None,
+        bloc: None,
+        etage: None,
+        rangee: None,
+        expiry_date: None,
+        brand: None,
+        sku: None,
+    };
+    let r = catalog::import_products(&mut conn, &admin, vec![row("Burger classique", None), row("Soda 33 cl", Some(24.0))]).unwrap();
+    assert_eq!((r.created, r.errors.len()), (2, 0));
+    let id = |name: &str| -> i64 { conn.query_row("SELECT id FROM products WHERE name = ?1", [name], |r| r.get(0)).unwrap() };
+    // Le plat sans stock se vend sans limite ; la boisson comptée garde son stock.
+    assert!(!catalog::get_product(&conn, id("Burger classique")).unwrap().track_stock);
+    let soda = catalog::get_product(&conn, id("Soda 33 cl")).unwrap();
+    assert!(soda.track_stock);
+    assert_eq!(soda.stock, 24.0);
+}
+
+#[test]
 fn images_are_stored_and_cleaned_up() {
     let (mut conn, admin) = setup();
     // PNG 1×1 transparent
