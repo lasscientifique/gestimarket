@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { PAGE_HELP, TIPS } from "../lib/help";
 import { tl } from "../lib/i18n";
 import { isTauri } from "../lib/transport";
+import { YoutubeLink } from "./SiteLinks";
 import { ACTION_VIDEOS, helpUrl, manualFile, TIP_VIDEO, videoFile, videosFor, type HelpVideo } from "../lib/videos";
 
 /** Vidéo d'aide : le vrai logiciel filmé, voix de synthèse et sous-titres (en ligne, ou téléchargée sur le serveur). */
@@ -171,6 +172,7 @@ export function PageHelpButton({ page }: { page: string }) {
             )}
             <p className="muted small">{tl("Les petits boutons")} <span className="help-tip-btn inline">?</span>  {tl("à côté des actions expliquent chaque fonction.")}</p>
             <button type="button" className="btn btn-sm help-manual" onClick={() => void openManual()}><BookOpen size={15} />  {tl("Manuel d'utilisation (PDF)")}</button>
+            <YoutubeLink className="btn btn-sm help-manual" />
           </aside>
         </div>
       )}

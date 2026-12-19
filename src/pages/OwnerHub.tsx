@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import QRCode from "qrcode";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  ArrowLeft, AtSign, BadgeCheck, CircleOff, Gift, Globe, KeyRound, LogIn, LogOut, Mail, MessageCircle, Pencil, Phone, Power, RefreshCw, Smartphone, Store,
+  ArrowLeft, AtSign, BadgeCheck, CircleOff, Gift, Globe, KeyRound, LogIn, LogOut, Mail, MessageCircle, Pencil, Phone, PlayCircle, Power, RefreshCw, Smartphone, Store,
   UserCog, WifiOff, Zap,
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
@@ -11,8 +11,8 @@ import { ChangePasswordModal, ForgotPasswordModal } from "../components/AccountP
 import { ChangeEmailModal, ChangePhoneModal, ConfirmCode, StoreInfoModal, WhatsAppWriteFirst } from "../components/AccountProfile";
 import { loginId, looksLikePhone, showPhone } from "../lib/phone";
 import { BrandLogo } from "../components/Brand";
-import { SITE_LABEL, WindowsCard } from "../components/SiteLinks";
-import { SITE } from "../lib/videos";
+import { SITE_LABEL, WindowsCard, YOUTUBE_LABEL } from "../components/SiteLinks";
+import { SITE, YOUTUBE } from "../lib/videos";
 import { Badge, Field, Modal } from "../components/ui";
 import { isConfirm, owner, pingShop, sameVersion, type OwnerPayment, type OwnerStore, type OwnerStores } from "../lib/owner";
 import { isTauri, remoteShop, setRemoteShop } from "../lib/transport";
@@ -578,6 +578,7 @@ const EDEN = {
   whatsapp: { href: "https://wa.me/22397126202", value: "+223 97 12 62 02" },
   phone: { href: "tel:+22397126202", value: "+223 97 12 62 02" },
   site: { href: SITE, value: SITE_LABEL },
+  youtube: { href: YOUTUBE, value: YOUTUBE_LABEL },
 } as const;
 
 /** Contact Eden Dev (même adresses que Paramètres → Développeur Eden Dev). */
@@ -597,6 +598,7 @@ export function ContactCard() {
     { kind: "phone", icon: <Phone size={20} />, label: tl("Téléphone"), action: tl("Appeler") },
     { kind: "email", icon: <Mail size={20} />, label: tl("E-mail"), action: tl("Écrire un e-mail") },
     { kind: "site", icon: <Globe size={20} />, label: tl("Site web"), action: tl("Ouvrir le site") },
+    { kind: "youtube", icon: <PlayCircle size={20} />, label: tl("Chaîne YouTube"), action: tl("Voir les vidéos") },
   ];
   return (
     <div className="card">

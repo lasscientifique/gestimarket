@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ArchiveRestore, ArrowLeft, MessageCircle, Smartphone, Store, UserRound, Wifi } from "lucide-react";
-import { SiteLink, WindowsLink } from "../components/SiteLinks";
+import { SiteLink, WindowsLink, YoutubeLink } from "../components/SiteLinks";
 import { RestoreBackupModal } from "../components/RestoreBackup";
 import { LanguageSwitch } from "../components/LanguageSwitch";
 import { ShopFinder, joinShop } from "../components/ShopFinder";
@@ -88,6 +88,7 @@ export default function MobileStartPage({ onLocal }: { onLocal: () => void }) {
               </button>
               <SiteLink className="link-btn" />
               <WindowsLink className="link-btn" />
+              <YoutubeLink className="link-btn" />
             </p>
           </>
         ) : (

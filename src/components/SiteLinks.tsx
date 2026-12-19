@@ -1,15 +1,16 @@
 import type { MouseEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Download, Globe, MessageCircle, Monitor } from "lucide-react";
+import { Download, Globe, MessageCircle, Monitor, PlayCircle } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { tl } from "../lib/i18n";
 import { isTauri } from "../lib/transport";
-import { SITE, SITE_DOWNLOAD } from "../lib/videos";
+import { SITE, SITE_DOWNLOAD, YOUTUBE } from "../lib/videos";
 import { useWhatsAppShare } from "./AndroidAppCard";
 
 /** Adresses affichées (sans « https:// »). */
 export const SITE_LABEL = "gestimarket.shop";
 export const SITE_DOWNLOAD_LABEL = "gestimarket.shop/telecharger";
+export const YOUTUBE_LABEL = "youtube.com/@Gestimarket";
 
 /**
  * Ouvre une page du site d'Eden Dev : programme par défaut dans la fenêtre GestiMarket et l'application
@@ -17,7 +18,7 @@ export const SITE_DOWNLOAD_LABEL = "gestimarket.shop/telecharger";
  */
 function useOpenSite() {
   const { toast } = useApp();
-  return (kind: "site" | "windows") => async (e: MouseEvent) => {
+  return (kind: "site" | "windows" | "youtube") => async (e: MouseEvent) => {
     if (!isTauri) return;
     e.preventDefault();
     try {
@@ -34,6 +35,16 @@ export function SiteLink({ className, icon = true }: { className?: string; icon?
   return (
     <a className={className} href={SITE} target="_blank" rel="noreferrer" onClick={open("site")}>
       {icon && <><Globe size={14} />  </>}{SITE_LABEL}
+    </a>
+  );
+}
+
+/** Lien vers la chaîne YouTube d'Eden Dev (vidéos de GestiMarket). */
+export function YoutubeLink({ className }: { className?: string }) {
+  const open = useOpenSite();
+  return (
+    <a className={className} href={YOUTUBE} target="_blank" rel="noreferrer" onClick={open("youtube")}>
+      <PlayCircle size={14} />  {tl("Nos vidéos sur YouTube")}
     </a>
   );
 }

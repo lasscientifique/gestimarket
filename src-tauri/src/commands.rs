@@ -39,6 +39,8 @@ pub async fn open_contact(app: AppHandle, kind: String, number: Option<String>) 
         // Site d'Eden Dev et sa page de téléchargement (version Windows, liens de l'application mobile).
         "site" => "https://gestimarket.shop".into(),
         "windows" => "https://gestimarket.shop/telecharger/".into(),
+        // Chaîne YouTube d'Eden Dev : présentation, démonstrations et vidéos d'aide.
+        "youtube" => "https://www.youtube.com/@Gestimarket".into(),
         // Mode d'emploi de l'assistant IA (Paramètres → Réseau & mobile).
         "assistant_help" => "https://gestimarket.shop/assistant-ia/".into(),
         // Téléphone Android (Paramètres → Mise à jour) : l'APK de la version annoncée, ouvert dans le navigateur

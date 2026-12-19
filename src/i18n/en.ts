@@ -3187,4 +3187,7 @@ export const EN: Record<string, string> = {
   "Envoyer le lien sur WhatsApp": "Send the link on WhatsApp",
   "Site web": "Website",
   "Ouvrir le site": "Open the website",
+  "Chaîne YouTube": "YouTube channel",
+  "Voir les vidéos": "Watch the videos",
+  "Nos vidéos sur YouTube": "Our videos on YouTube",
 };

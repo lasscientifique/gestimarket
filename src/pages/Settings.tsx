@@ -17,8 +17,8 @@ import QRCode from "qrcode";
 import { Badge } from "../components/ui";
 import { activitiesOf, BusinessTypeGrid, featuresOf, FeatureToggles, useBusinessProfiles } from "../components/BusinessType";
 import { Bot, Building2, Code2, Copy, FileText, Globe, Mail, MessageCircle, Phone, Rocket, Star } from "lucide-react";
-import { SITE_LABEL, WindowsCard } from "../components/SiteLinks";
-import { SITE } from "../lib/videos";
+import { SITE_LABEL, WindowsCard, YOUTUBE_LABEL } from "../components/SiteLinks";
+import { SITE, YOUTUBE } from "../lib/videos";
 import { currencyDecimals, currencySymbol, dateTime, isoDate, minorToInput, money, toMinor } from "../lib/format";
 import { useLicense } from "../lib/license";
 import { Stars } from "../components/CustomerAccount";
@@ -477,6 +477,7 @@ const EDEN_PHONE = "+223 97 12 62 02";
 const EDEN_NAME = "Eden Dev";
 const EDEN_LINKS = {
   site: SITE,
+  youtube: YOUTUBE,
   email: `mailto:${EDEN_EMAIL}`,
   whatsapp: "https://wa.me/22397126202",
   phone: "tel:+22397126202",
@@ -500,6 +501,7 @@ function DeveloperTab({ version }: { version?: string }) {
     { kind: "whatsapp", icon: <MessageCircle size={20} />, label: tl("WhatsApp"), value: EDEN_WHATSAPP, action: tl("Ouvrir WhatsApp") },
     { kind: "phone", icon: <Phone size={20} />, label: tl("Téléphone"), value: EDEN_PHONE, action: tl("Appeler") },
     { kind: "site", icon: <Globe size={20} />, label: tl("Site web"), value: SITE_LABEL, action: tl("Ouvrir le site") },
+    { kind: "youtube", icon: <PlayCircle size={20} />, label: tl("Chaîne YouTube"), value: YOUTUBE_LABEL, action: tl("Voir les vidéos") },
   ];
   return (
     <>

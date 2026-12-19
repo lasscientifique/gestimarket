@@ -58,6 +58,8 @@ export const PRESENTATION_VERTICAL = "GestiMarket_presentation_9x16.mp4";
 export const SITE = "https://gestimarket.shop";
 /** Page de téléchargement du site (installateur Windows, application Android). */
 export const SITE_DOWNLOAD = `${SITE}/telecharger/`;
+/** Chaîne YouTube d'Eden Dev : présentation, démonstrations et vidéos d'aide. */
+export const YOUTUBE = "https://www.youtube.com/@Gestimarket";
 
 export const videoFile = (id: string, lang = getLang()) => `${id}-${lang}.mp4`;
 export const manualFile = (lang = getLang()) => `GestiMarket_manuel_${lang}.pdf`;
