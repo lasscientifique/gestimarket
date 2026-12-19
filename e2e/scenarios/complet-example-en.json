@@ -1,0 +1,477 @@
+{
+  "_note": "Public scenario of the full demo, in English: fictional restaurant « Le Fleuve », example menu (interface, receipts and customer display in English).",
+  "langue": "en",
+  "unite": "pcs",
+  "boutique": {
+    "nom": "Le Fleuve Restaurant",
+    "telephone": "76 00 00 00",
+    "adresse": "Bamako, Badalabougou",
+    "direction": "Kadiatou Sangaré",
+    "poste_telephone": "Kadiatou's phone",
+    "om_nom": "Le Fleuve",
+    "om_numero": "70 12 34 56",
+    "operateurs": [
+      {
+        "id": "wave",
+        "name": "Wave"
+      },
+      {
+        "id": "moov",
+        "name": "Moov Money"
+      }
+    ]
+  },
+  "categories": [
+    [
+      "Dishes",
+      "#ea580c"
+    ],
+    [
+      "Pastries",
+      "#db2777"
+    ],
+    [
+      "Fresh juices",
+      "#16a34a"
+    ],
+    [
+      "Drinks",
+      "#0ea5e9"
+    ]
+  ],
+  "produits": [
+    [
+      "Braised chicken and alloco",
+      "Dishes",
+      1500,
+      3500,
+      null,
+      0
+    ],
+    [
+      "Chicken shawarma",
+      "Dishes",
+      1000,
+      2000,
+      null,
+      0
+    ],
+    [
+      "Beef skewers (3)",
+      "Dishes",
+      1200,
+      2500,
+      null,
+      0
+    ],
+    [
+      "Homemade fries",
+      "Dishes",
+      300,
+      1000,
+      null,
+      0
+    ],
+    [
+      "Birthday cake (20 slices)",
+      "Pastries",
+      12000,
+      25000,
+      null,
+      0
+    ],
+    [
+      "Strawberry cake (10 slices)",
+      "Pastries",
+      7000,
+      15000,
+      null,
+      0
+    ],
+    [
+      "Chocolate éclair",
+      "Pastries",
+      300,
+      750,
+      40,
+      10
+    ],
+    [
+      "Fruit tart (slice)",
+      "Pastries",
+      400,
+      1000,
+      24,
+      8
+    ],
+    [
+      "Croissant",
+      "Pastries",
+      150,
+      400,
+      60,
+      20
+    ],
+    [
+      "Bissap juice 50 cl",
+      "Fresh juices",
+      250,
+      750,
+      20,
+      10
+    ],
+    [
+      "Ginger juice 50 cl",
+      "Fresh juices",
+      250,
+      750,
+      30,
+      10
+    ],
+    [
+      "Baobab juice 50 cl",
+      "Fresh juices",
+      300,
+      800,
+      24,
+      10
+    ],
+    [
+      "Mineral water 50 cl",
+      "Drinks",
+      150,
+      400,
+      48,
+      12
+    ],
+    [
+      "Soda 33 cl",
+      "Drinks",
+      350,
+      800,
+      60,
+      12
+    ],
+    [
+      "Drinking yogurt 50 cl",
+      "Drinks",
+      450,
+      900,
+      6,
+      6
+    ]
+  ],
+  "carte_importee": {
+    "fichier": "burger-menu.csv",
+    "lignes": [
+      [
+        "Classic burger",
+        "Burgers",
+        1500,
+        3000
+      ],
+      [
+        "Crispy chicken burger",
+        "Burgers",
+        1700,
+        3500
+      ],
+      [
+        "Double cheeseburger",
+        "Burgers",
+        2200,
+        4500
+      ],
+      [
+        "House burger",
+        "Burgers",
+        2500,
+        5000
+      ],
+      [
+        "Burger meal, fries and soda",
+        "Burgers",
+        2800,
+        5500
+      ],
+      [
+        "Chicken wrap",
+        "Burgers",
+        1200,
+        2500
+      ],
+      [
+        "Hot dog",
+        "Burgers",
+        800,
+        1500
+      ],
+      [
+        "Nuggets (6)",
+        "Burgers",
+        1200,
+        2500
+      ]
+    ]
+  },
+  "promotion": {
+    "nom": "Juice happy hour",
+    "categorie": "Fresh juices",
+    "pourcent": 20
+  },
+  "fournisseurs": [
+    [
+      "Dairy supplier",
+      "66 10 20 30"
+    ],
+    [
+      "Drinks wholesaler",
+      "76 40 50 60"
+    ]
+  ],
+  "equipe": [
+    [
+      "Mariam Coulibaly",
+      "caisse1",
+      "cashier",
+      null
+    ],
+    [
+      "Ibrahim Traoré",
+      "ibrahim",
+      "cashier",
+      "357924"
+    ],
+    [
+      "Kadi Sangaré",
+      "gestionnaire",
+      "manager",
+      null
+    ]
+  ],
+  "clients": [
+    [
+      "Aïssata Coulibaly",
+      "76 12 34 56",
+      10
+    ],
+    [
+      "Seydou Traoré",
+      "66 23 45 67",
+      4
+    ],
+    [
+      "Fanta Diallo",
+      "79 34 56 78",
+      3
+    ],
+    [
+      "Moussa Keïta",
+      "65 45 67 89",
+      0
+    ]
+  ],
+  "ventes_avant": [
+    [
+      [
+        "Braised chicken and alloco",
+        2
+      ],
+      [
+        "Bissap juice 50 cl",
+        2
+      ]
+    ],
+    [
+      [
+        "Chicken shawarma",
+        1
+      ],
+      [
+        "Mineral water 50 cl",
+        1
+      ]
+    ],
+    [
+      [
+        "Beef skewers (3)",
+        2
+      ],
+      [
+        "Homemade fries",
+        2
+      ],
+      [
+        "Ginger juice 50 cl",
+        2
+      ]
+    ],
+    [
+      [
+        "Chocolate éclair",
+        3
+      ],
+      [
+        "Soda 33 cl",
+        1
+      ]
+    ],
+    [
+      [
+        "Fruit tart (slice)",
+        2
+      ],
+      [
+        "Baobab juice 50 cl",
+        2
+      ]
+    ],
+    [
+      [
+        "Croissant",
+        4
+      ],
+      [
+        "Bissap juice 50 cl",
+        1
+      ]
+    ]
+  ],
+  "commandes_avant": [
+    {
+      "client": "Fanta Diallo",
+      "jour": 0,
+      "delai": 90,
+      "description": "Engagement: 2 strawberry cakes and juices",
+      "items": [
+        [
+          "Strawberry cake (10 slices)",
+          2,
+          "Write: Congratulations Fanta and Ibrahim"
+        ],
+        [
+          "Bissap juice 50 cl",
+          6,
+          null
+        ]
+      ],
+      "acompte": [
+        20000,
+        "cash"
+      ]
+    },
+    {
+      "client": "Seydou Traoré",
+      "jour": 0,
+      "delai": 150,
+      "description": "Team lunch, takeaway",
+      "items": [
+        [
+          "Braised chicken and alloco",
+          8,
+          null
+        ],
+        [
+          "Soda 33 cl",
+          8,
+          null
+        ]
+      ],
+      "acompte": [
+        10000,
+        "orange_money"
+      ]
+    },
+    {
+      "client": "Moussa Keïta",
+      "jour": 1,
+      "heure": "08:30",
+      "description": "Meeting breakfast",
+      "items": [
+        [
+          "Croissant",
+          20,
+          null
+        ]
+      ],
+      "acompte": [
+        3000,
+        "cash"
+      ]
+    }
+  ],
+  "plan": {
+    "rdc": {
+      "nom": "Ground floor",
+      "largeur": 14,
+      "profondeur": 12,
+      "hauteur": 3.5,
+      "activite": "bakery",
+      "format": "salon",
+      "terrasse": 3,
+      "sieges": "chaise"
+    },
+    "etage": {
+      "nom": "Upper floor",
+      "largeur": "14",
+      "profondeur": "12",
+      "couverts": "40",
+      "sieges": "mixte",
+      "bar": true
+    }
+  },
+  "film": {
+    "burger": "House burger",
+    "burger_recherche": "House bur",
+    "plat_du_jour": [
+      "Dish of the day: braised captain fish",
+      "4500",
+      "1"
+    ],
+    "jus_recherche": "Bissap",
+    "jus": "Bissap juice",
+    "ref_om": "MP261218.1342.A57391",
+    "commande": {
+      "recherche": "Aïss",
+      "client": "Aïssata",
+      "heure": "16:00",
+      "produit": "Birthday ca",
+      "note": "Happy birthday Awa",
+      "description": "Pink decoration, candles 1 and 0",
+      "acompte": "15000"
+    },
+    "commande_du_jour": "Fanta Diallo",
+    "retrait_donne": "15000",
+    "fidelite_client": "Aïssata Coulibaly",
+    "reception": {
+      "fournisseur": "Dairy supplier",
+      "recherche": "Drinking yog",
+      "produit": "Drinking yogurt 50 cl",
+      "quantite": "24",
+      "cout": "450",
+      "peremption_jours": 4
+    },
+    "stock_alerte": "bissap"
+  },
+  "commentaire": [
+    "Here is Le Fleuve restaurant in GestiMarket: the ground floor, with the pastry shop, the dining room and the terrace, in 3D.",
+    "For the upper floor, give its size and your number of seats: the assistant draws the lounge, with armchairs and sofa corners.",
+    "Club armchairs at one table, an extra sofa: you arrange the floor just as it is, and see it right away in 3D.",
+    "GestiMarket counts the seats on each floor, and prints the list of tables.",
+    "Your whole menu comes in at once: one Excel file, and the burgers arrive at the till, with their prices.",
+    "Each cashier has their own PIN code and permissions: the till for them, the figures for the management.",
+    "A promotion on juices? Create it once: the till applies it by itself.",
+    "At the till: a burger, the dish of the day even without a product sheet, and two juices on promotion. The total is ready.",
+    "The customer follows the ticket on the screen facing them, and pays with Orange Money, Wave or cash.",
+    "A birthday cake for Saturday? Note the customer, the pickup time, the cake, and the deposit paid.",
+    "Today's order is ready: one click prepares the WhatsApp message to the customer, and the preparation sheet prints.",
+    "At pickup, the deposit is deducted: the till only collects the rest.",
+    "Your loyal customers earn stars and a bonus, with their QR card.",
+    "A delivery arrives: it goes into stock with its expiry date.",
+    "GestiMarket warns you: the bissap will soon run out, and the yogurts must be sold before their date.",
+    "In the evening, each cashier closes their till: the cash counted is compared with what is expected.",
+    "The daily report gives the turnover, the margin, and the sales by payment method and by category.",
+    "And on your phone, you follow everything live, over the restaurant's Wi-Fi, even without Internet.",
+    "GestiMarket, by Eden Dev. Message us on WhatsApp, at plus two two three, nine seven, one two, six two, zero two."
+  ]
+}

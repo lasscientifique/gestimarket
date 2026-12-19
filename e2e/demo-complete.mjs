@@ -1,7 +1,8 @@
 // Tournage de la « démo complète » restaurant et pâtisserie (environ 3 min 30, 19 phrases) : vrai logiciel, restaurant
 // décrit par un fichier de scénario (nom, carte, plan, équipe, clients, commandes, gestes filmés, commentaire).
 //
-// Scénario : $DEMO_SCENARIO, sinon e2e/scenarios/complet-exemple.json (restaurant fictif « Le Fleuve »). Un scénario
+// Scénario : $DEMO_SCENARIO, sinon e2e/scenarios/complet-exemple.json (restaurant fictif « Le Fleuve ») ; en anglais :
+// e2e/scenarios/complet-example-en.json ("langue": "en" : interface, tickets et écran client en anglais). Un scénario
 // privé (vrai commerce, avant son accord) entre dans le dépôt chiffré ; le workflow le déchiffre, et chiffre tout ce
 // qui sort du tournage (voir .github/workflows/demo-complete.yml). Ce script n'écrit donc rien du scénario dans la
 // sortie standard : tout va dans pub/out/journal.txt.
@@ -27,6 +28,23 @@ import { PIN, testLicense } from "./boutique-exemple.mjs";
 
 const S = JSON.parse(fs.readFileSync(process.env.DEMO_SCENARIO || "e2e/scenarios/complet-exemple.json", "utf8"));
 const F = S.film;
+// Langue du tournage. En anglais, les gestes cherchent les textes anglais de l'application elle-même
+// (src/i18n/en.ts et en-messages.ts) : T("Enregistrer") → « Save ». TX : un morceau de texte (filtre « contient »).
+const LANGUE = S.langue === "en" ? "en" : "fr";
+function lireDico(fichier) {
+  const t = fs.readFileSync(fichier, "utf8");
+  const debut = t.indexOf("{", t.indexOf("export const"));
+  return new Function(`return ${t.slice(debut, t.lastIndexOf("}") + 1)};`)();
+}
+const DICO = LANGUE === "en" ? { ...lireDico("src/i18n/en-messages.ts"), ...lireDico("src/i18n/en.ts") } : {};
+const sansTraduction = new Set();
+const T = (fr) => {
+  if (LANGUE === "fr") return fr;
+  if (fr in DICO) return DICO[fr];
+  sansTraduction.add(fr);
+  return fr;
+};
+const TX = (fr, en) => (LANGUE === "fr" ? fr : en);
 const SRV = "http://127.0.0.1:7878";
 const OUT = "pub/out";
 const DISPLAY = process.env.PUB_DISPLAY ?? ":100";
@@ -76,7 +94,7 @@ const setup = await rpc("initial_setup", {
   input: {
     shop_name: B.nom, shop_phone: B.telephone, shop_address: B.adresse,
     currency_symbol: "FCFA", currency_decimals: 0, full_name: B.direction, username: "admin", pin: PIN,
-    terms_version: (await rpc("terms_status")).current,
+    terms_version: (await rpc("terms_status")).current, lang: LANGUE,
   },
 });
 const admin = setup.token;
@@ -100,7 +118,7 @@ for (const [name, color] of [...S.categories, ["Burgers", "#dc2626"]]) {
 const ids = {};
 for (const [name, cat, achat, vente, stock, min] of S.produits) {
   const input = {
-    barcode: null, name, description: null, category_id: cats[cat], supplier_id: null, unit: "pièce", purchase_price: achat, sale_price: vente,
+    barcode: null, name, description: null, category_id: cats[cat], supplier_id: null, unit: S.unite ?? "pièce", purchase_price: achat, sale_price: vente,
     tax_rate: 0, min_stock: min, track_stock: stock !== null, active: true, image_id: null, location_id: null, expiry_date: null, brand: null, sku: null,
     initial_stock: stock ?? 0,
   };
@@ -158,7 +176,7 @@ async function vendre(panier, client = null, n = 0) {
 }
 let n = 0;
 for (const panier of S.ventes_avant) await vendre(panier, null, n++);
-const platFidele = S.produits.find((p) => p[4] === null && p[1] === "Plats")[0];
+const platFidele = S.produits.find((p) => p[4] === null && p[1] === S.categories[0][0])[0];
 for (const [name, , achats] of S.clients) {
   for (let i = 0; i < achats; i++) await vendre([[platFidele, 1]], clients[name], n++);
 }
@@ -179,7 +197,7 @@ console.log("restaurant prêt ; commandes :", faites, "/", S.commandes_avant.len
 
 // La carte importée pendant le tournage (fichier CSV, séparateur point-virgule, comme un enregistrement d'Excel).
 const csv = path.join(os.tmpdir(), S.carte_importee.fichier);
-fs.writeFileSync(csv, "﻿Désignation;Catégorie;Prix d'achat;Prix de vente\n"
+fs.writeFileSync(csv, `\ufeff${TX("Désignation;Catégorie;Prix d'achat;Prix de vente", "Name;Category;Purchase price;Sale price")}\n`
   + S.carte_importee.lignes.map((l) => l.join(";")).join("\n") + "\n");
 
 // Table où l'on met des fauteuils club : une table du niveau qui peut grandir sans toucher ses voisines.
@@ -203,7 +221,7 @@ async function tableAgrandissable(nomNiveau) {
 const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const ANDROID = "Mozilla/5.0 (Linux; Android 14; SM-A546B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
 const GPU = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"];
-const POSTE = "Caisse 1";
+const POSTE = T("Caisse 1");
 
 // Curseur visible (Playwright ne déplace pas le vrai curseur de l'écran virtuel) et onde au clic.
 const curseur = `
@@ -235,26 +253,27 @@ function filmer(display, fichier) {
 }
 
 // ───────────── 2. Téléphone de la direction et écran client (captures, posées au montage) ─────────────
-const FR = { LANG: "fr_FR.UTF-8", LANGUAGE: "fr" };
-const navTel = await chromium.launch({ args: ["--lang=fr-FR", ...GPU], env: { ...process.env, ...FR } });
-const ctxTel = await navTel.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: ANDROID, locale: "fr-FR" });
-await ctxTel.addInitScript(([t, poste]) => {
+const LOC = LANGUE === "en" ? "en-GB" : "fr-FR";
+const FR = LANGUE === "en" ? { LANG: "en_GB.UTF-8", LANGUAGE: "en" } : { LANG: "fr_FR.UTF-8", LANGUAGE: "fr" };
+const navTel = await chromium.launch({ args: [`--lang=${LOC}`, ...GPU], env: { ...process.env, ...FR } });
+const ctxTel = await navTel.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, userAgent: ANDROID, locale: LOC });
+await ctxTel.addInitScript(([t, poste, langue]) => {
   sessionStorage.setItem("gm-token", t);
-  localStorage.setItem("gm-lang", "fr");
+  localStorage.setItem("gm-lang", langue);
   localStorage.setItem("gm-poste-name", poste);
   localStorage.setItem("gm-update-dismissed", "99.0.0");
-}, [admin, B.poste_telephone]);
+}, [admin, B.poste_telephone, LANGUE]);
 const tel = await ctxTel.newPage();
 async function capturerTelephone(fichier) {
   try {
     await tel.goto(`${SRV}/#/dashboard`);
     await tel.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {});
-    const actualiser = tel.getByRole("button", { name: "Actualiser" });
+    const actualiser = tel.getByRole("button", { name: T("Actualiser") });
     await actualiser.first().waitFor({ timeout: 30_000 });
     await actualiser.first().click();
     await tel.waitForTimeout(3500);
     await tel.screenshot({ path: `${OUT}/${fichier}.png` });
-    await tel.getByText("Produits à réapprovisionner").first().scrollIntoViewIfNeeded().catch(() => {});
+    await tel.getByText(T("Produits à réapprovisionner")).first().scrollIntoViewIfNeeded().catch(() => {});
     await tel.waitForTimeout(1200);
     await tel.screenshot({ path: `${OUT}/${fichier}-bas.png` });
     console.log("capture", fichier);
@@ -263,8 +282,8 @@ async function capturerTelephone(fichier) {
   }
 }
 // Écran client (2ᵉ écran ou TV tourné vers le client) de la caisse filmée.
-const ctxEcran = await navTel.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5, locale: "fr-FR", userAgent: WINDOWS });
-await ctxEcran.addInitScript(() => localStorage.setItem("gm-lang", "fr"));
+const ctxEcran = await navTel.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1.5, locale: LOC, userAgent: WINDOWS });
+await ctxEcran.addInitScript((langue) => localStorage.setItem("gm-lang", langue), LANGUE);
 const ecran = await ctxEcran.newPage();
 await ecran.goto(`${SRV}/#/display?poste=${encodeURIComponent(POSTE)}`).catch((e) => console.log("écran client :", e.message));
 function capturerEcran(fichier, attente = 1500) {
@@ -280,17 +299,17 @@ const nav = await chromium.launch({
   env: { ...process.env, ...FR, DISPLAY },
   // Zoom 150 % : l'interface (1280 x 720 en pixels CSS) reste lisible dans une vidéo 1920 x 1080.
   args: ["--window-position=0,0", "--window-size=1920,1080", "--force-device-scale-factor=1.5", "--hide-scrollbars",
-    "--disable-infobars", "--no-first-run", "--lang=fr-FR", ...GPU],
+    "--disable-infobars", "--no-first-run", `--lang=${LOC}`, ...GPU],
 });
-const ctx = await nav.newContext({ viewport: null, locale: "fr-FR", userAgent: WINDOWS });
-await ctx.addInitScript(([t, poste]) => {
+const ctx = await nav.newContext({ viewport: null, locale: LOC, userAgent: WINDOWS });
+await ctx.addInitScript(([t, poste, langue]) => {
   if (!sessionStorage.getItem("gm-token")) sessionStorage.setItem("gm-token", t);
-  localStorage.setItem("gm-lang", "fr");
+  localStorage.setItem("gm-lang", langue);
   localStorage.setItem("gm-poste-name", poste);
   localStorage.setItem("gm-update-dismissed", "99.0.0");
   localStorage.setItem("gm-plan3d", JSON.stringify({ quality: "realistic", products: true, photos: false, highWalls: false }));
   localStorage.setItem("gm-plan3d-auto-simple", "1");
-}, [admin, POSTE]);
+}, [admin, POSTE, LANGUE]);
 await ctx.addInitScript({ content: curseur });
 await ctx.addInitScript({ content: impression });
 const page = await ctx.newPage();
@@ -414,7 +433,7 @@ const fenetre = (titre) => page.locator(".modal").filter({ hasText: titre });
 const champ = (racine, etiquette) => racine.locator("label.field").filter({ hasText: etiquette });
 
 await page.goto(`${SRV}/#/locations`);
-await page.getByRole("button", { name: "Modifier le plan" }).waitFor({ timeout: 60_000 });
+await page.getByRole("button", { name: T("Modifier le plan") }).waitFor({ timeout: 60_000 });
 if (await niveau(R.nom).count()) await niveau(R.nom).first().click();
 await vues.nth(1).click().catch(() => {});
 await sleep(6000);
@@ -439,18 +458,18 @@ try {
     await sleep(900);
     await cliquer(niveau(E.nom));
     await sleep(800);
-    await cliquer(page.getByRole("button", { name: "Modifier le plan" }));
+    await cliquer(page.getByRole("button", { name: T("Modifier le plan") }));
     await sleep(800);
-    await cliquer(page.getByRole("button", { name: "Créer ma boutique" }));
-    const modal = fenetre("Créer ma boutique");
+    await cliquer(page.getByRole("button", { name: T("Créer ma boutique") }));
+    const modal = fenetre(T("Créer ma boutique"));
     const champs = modal.locator(".proposal-form input");
     await champs.nth(1).waitFor({ timeout: 60_000 });
-    await modal.getByText("Chargement de la 3D").waitFor({ state: "detached", timeout: 60_000 }).catch(() => {});
+    await modal.getByText(T("Chargement de la 3D…")).waitFor({ state: "detached", timeout: 60_000 }).catch(() => {});
     await sleep(1000);
     // L'étage est seulement la salle du restaurant : sans la vitrine de la pâtisserie (activités de ce plan).
     await cliquer(modal.locator(".wizard-activities .link-btn"));
     await sleep(700);
-    await cliquer(modal.locator(".biz-card.active").filter({ hasText: "Boulangerie" }));
+    await cliquer(modal.locator(".biz-card.active").filter({ hasText: TX("Boulangerie", "Bakery") }));
     await sleep(700);
     await cliquer(modal.locator(".wizard-activities .link-btn"));
     await sleep(900);
@@ -458,25 +477,25 @@ try {
     await sleep(300);
     await taper(champs.nth(2), E.profondeur);
     await sleep(300);
-    await cocher(modal.locator("label.check").filter({ hasText: "Niveau à l'étage" }).locator("input"));
+    await cocher(modal.locator("label.check").filter({ hasText: TX("Niveau à l'étage", "Upper level") }).locator("input"));
     await sleep(500);
     // Pas de réserve à l'étage : la réserve est en bas.
-    await cocher(modal.locator("label.check").filter({ hasText: "réserve au fond" }).locator("input"), false);
+    await cocher(modal.locator("label.check").filter({ hasText: TX("réserve au fond", "stockroom at the back") }).locator("input"), false);
     await sleep(300);
-    await taper(champ(modal, "Couverts souhaités").locator("input"), E.couverts);
+    await taper(champ(modal, T("Couverts souhaités")).locator("input"), E.couverts);
     await sleep(300);
-    const cuisine = modal.locator("label.check").filter({ hasText: "cuisine" }).locator("input");
+    const cuisine = modal.locator("label.check").filter({ hasText: TX("cuisine", "kitchen") }).locator("input");
     if (await cuisine.count()) await cocher(cuisine, false);
-    if (E.bar) await cocher(modal.locator("label.check").filter({ hasText: "comptoir de bar" }).locator("input"));
+    if (E.bar) await cocher(modal.locator("label.check").filter({ hasText: TX("comptoir de bar", "bar counter") }).locator("input"));
     await sleep(300);
-    await choisir(champ(modal, "Sièges").locator("select"), E.sieges);
+    await choisir(champ(modal, T("Sièges")).locator("select"), E.sieges);
     await sleep(1200);
     await modal.locator(".proposal-preview").first().evaluate((e) => e.scrollIntoView({ block: "start", behavior: "smooth" })).catch(() => {});
     await modal.locator(".proposal-busy").waitFor({ state: "detached", timeout: 60_000 }).catch(() => {});
     await sleep(4500);
     repere("etage-garder");
-    await cliquer(modal.getByRole("button", { name: "Garder ce plan" }));
-    await fenetre("Créer ma boutique").waitFor({ state: "detached", timeout: 90_000 });
+    await cliquer(modal.getByRole("button", { name: T("Garder ce plan") }));
+    await fenetre(T("Créer ma boutique")).waitFor({ state: "detached", timeout: 90_000 });
     await sleep(3000);
     await tourner3d(-1, 25);
     await sleep(1000);
@@ -494,15 +513,15 @@ try {
       await cliquer(page.locator(`.map-fixture[data-code="${code}"] rect`));
       await sleep(1200);
       const panneau = page.locator(".fixture-panel");
-      await choisir(champ(panneau, "Sièges").locator("select"), "club");
+      await choisir(champ(panneau, T("Sièges")).locator("select"), "club");
       await sleep(900);
-      await cliquer(panneau.getByRole("button", { name: "Enregistrer", exact: true }));
+      await cliquer(panneau.getByRole("button", { name: T("Enregistrer"), exact: true }));
       await sleep(2000);
     }
     repere("fauteuils-canape");
-    await taper(page.locator(".palette-search input"), "canapé", 120);
+    await taper(page.locator(".palette-search input"), TX("canapé", "sofa"), 120);
     await sleep(900);
-    await cliquer(page.locator(".palette-item").filter({ hasText: /Canapé 3 places/ }));
+    await cliquer(page.locator(".palette-item").filter({ hasText: T("Canapé 3 places") }));
     await sleep(2500);
     repere("fauteuils-3d");
     await cliquer(vues.nth(1));
@@ -516,12 +535,12 @@ try {
 
   // 4. Les couverts du niveau, puis la liste des tables imprimée.
   await sequence("couverts", async () => {
-    await cliquer(page.getByRole("button", { name: "Terminer la modification" }));
+    await cliquer(page.getByRole("button", { name: T("Terminer la modification") }));
     await sleep(600);
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: "smooth" }));
     await sleep(900);
-    await survoler(page.locator(".stat-card").filter({ hasText: "Couverts du niveau" }), 1500);
-    await cliquer(page.getByRole("button", { name: "Imprimer le plan" }));
+    await survoler(page.locator(".stat-card").filter({ hasText: T("Couverts du niveau") }), 1500);
+    await cliquer(page.getByRole("button", { name: T("Imprimer le plan") }));
     await montrerImpression(6000, 700);
     await sleep(600);
   });
@@ -529,8 +548,8 @@ try {
   // 5. La carte importée : un fichier CSV (Excel), le contrôle des colonnes, le code PIN, les burgers dans la liste.
   await sequence("carte", async () => {
     await allerA("#/products", 1800);
-    await cliquer(page.getByRole("button", { name: "Importer", exact: true }));
-    const modal = fenetre("Importer des produits");
+    await cliquer(page.getByRole("button", { name: T("Importer"), exact: true }));
+    const modal = fenetre(T("Importer des produits (Excel / CSV)"));
     await modal.locator(".file-drop").waitFor();
     await sleep(1200);
     const [choix] = await Promise.all([page.waitForEvent("filechooser", { timeout: 15_000 }), cliquer(modal.locator(".file-drop"))]);
@@ -540,11 +559,11 @@ try {
     await modal.locator(".mapping").evaluate((e) => e.scrollIntoView({ block: "start", behavior: "smooth" })).catch(() => {});
     await sleep(2500);
     repere("carte-importer");
-    await cliquer(modal.getByRole("button", { name: /^Importer \d+/ }));
+    await cliquer(modal.getByRole("button", { name: new RegExp(`^${T("Importer")} \\d+`) }));
     await codePin(PIN);
-    await modal.getByText("Import terminé").waitFor({ timeout: 30_000 });
+    await modal.getByText(T("Import terminé")).waitFor({ timeout: 30_000 });
     await sleep(2200);
-    await cliquer(modal.getByRole("button", { name: "Terminer" }));
+    await cliquer(modal.getByRole("button", { name: T("Terminer") }));
     // Restaurant : les plats importés sans stock ne suivent pas de stock (sinon « en rupture », invendables).
     const importes = await rpc("list_products", { filter: { category_id: cats["Burgers"] } }, admin).catch(() => []);
     console.log("plats importés :", importes.length, "; avec stock suivi :", importes.filter((p) => p.track_stock).length);
@@ -566,19 +585,19 @@ try {
   // 7. Une promotion sur une catégorie : la caisse l'applique toute seule.
   await sequence("promotion", async () => {
     await allerA("#/promotions", 1500);
-    await cliquer(page.getByRole("button", { name: "Nouvelle promotion" }));
-    const modal = fenetre("Nouvelle promotion");
-    await taper(champ(modal, "Nom").locator("input"), S.promotion.nom, 80);
+    await cliquer(page.getByRole("button", { name: T("Nouvelle promotion") }));
+    const modal = fenetre(T("Nouvelle promotion"));
+    await taper(champ(modal, T("Nom")).locator("input"), S.promotion.nom, 80);
     await sleep(300);
     // exact : dans le <label> du champ, le 1ᵉʳ bouton (« Un article ») porte le nom de tout le champ.
-    await cliquer(modal.getByRole("button", { name: "Une catégorie", exact: true }));
+    await cliquer(modal.getByRole("button", { name: T("Une catégorie"), exact: true }));
     await sleep(400);
-    await choisir(champ(modal, "Catégorie").locator("select"), String(cats[S.promotion.categorie]));
+    await choisir(champ(modal, T("Catégorie")).locator("select"), String(cats[S.promotion.categorie]));
     await sleep(400);
-    await taper(champ(modal, "Remise (%)").locator("input"), String(S.promotion.pourcent), 150);
+    await taper(champ(modal, TX("Remise (%)", "Discount (%)")).locator("input"), String(S.promotion.pourcent), 150);
     await sleep(1200);
-    await cliquer(modal.getByRole("button", { name: "Enregistrer" }));
-    await fenetre("Nouvelle promotion").waitFor({ state: "detached", timeout: 30_000 });
+    await cliquer(modal.getByRole("button", { name: T("Enregistrer") }));
+    await fenetre(T("Nouvelle promotion")).waitFor({ state: "detached", timeout: 30_000 });
     await sleep(1500);
     await survoler(page.locator("tr").filter({ hasText: S.promotion.nom }), 1500);
   });
@@ -591,8 +610,8 @@ try {
     await sleep(900);
     await cliquer(page.locator(".product-tile").filter({ hasText: F.burger }));
     await sleep(700);
-    await cliquer(page.locator('button[title^="Article libre"]'));
-    const libre = fenetre("Article libre");
+    await cliquer(page.locator(`button[title^="${T("Article libre")}"]`));
+    const libre = fenetre(T("Article libre"));
     await libre.locator("input").first().waitFor();
     await sleep(500);
     const [nomPlat, prixPlat, qtePlat] = F.plat_du_jour;
@@ -601,7 +620,7 @@ try {
     await sleep(300);
     await taper(libre.locator("input").nth(2), qtePlat, 130);
     await sleep(500);
-    await cliquer(libre.getByRole("button", { name: "Ajouter au ticket" }));
+    await cliquer(libre.getByRole("button", { name: T("Ajouter au ticket") }));
     await sleep(800);
     await taper(page.locator(".pos-search input"), F.jus_recherche, 110);
     await sleep(900);
@@ -619,15 +638,15 @@ try {
     await cliquer(page.locator(".method-grid .method").filter({ hasText: "Orange Money" }));
     await sleep(1200);
     capturerEcran("ecran-client-paiement", 800);
-    await taper(page.locator('input[placeholder^="Ex. MP"]'), F.ref_om, 60);
+    await taper(page.locator('input[placeholder*="MP25"]'), F.ref_om, 60);
     await sleep(900);
-    await cliquer(page.getByRole("button", { name: "Valider la vente (Entrée)" }));
+    await cliquer(page.getByRole("button", { name: T("Valider la vente (Entrée)") }));
     await page.locator(".sale-done").waitFor({ timeout: 60_000 });
     capturerEcran("ecran-client-fin", 1200);
     await sleep(1600);
-    await cliquer(page.getByRole("button", { name: "Imprimer le ticket" }));
+    await cliquer(page.getByRole("button", { name: T("Imprimer le ticket") }));
     await montrerImpression(3500);
-    await cliquer(page.getByRole("button", { name: "Nouvelle vente" }));
+    await cliquer(page.getByRole("button", { name: T("Nouvelle vente") }));
     await sleep(500);
   });
 
@@ -635,9 +654,9 @@ try {
   await sequence("commande", async () => {
     const C = F.commande;
     await allerA("#/orders", 1800);
-    await cliquer(page.getByRole("button", { name: "Nouvelle commande" }));
-    const modal = fenetre("Nouvelle commande");
-    await taper(modal.getByPlaceholder("Nom ou téléphone du client…"), C.recherche, 120);
+    await cliquer(page.getByRole("button", { name: T("Nouvelle commande") }));
+    const modal = fenetre(T("Nouvelle commande"));
+    await taper(modal.getByPlaceholder(T("Nom ou téléphone du client…")), C.recherche, 120);
     await sleep(900);
     await cliquer(modal.locator(".order-customer-results .list-btn").filter({ hasText: C.client }));
     await sleep(500);
@@ -647,7 +666,7 @@ try {
     await cliquer(modal.locator('input[type="time"]'));
     await modal.locator('input[type="time"]').fill(C.heure);
     await sleep(300);
-    await taper(modal.getByPlaceholder("Ajouter un produit…"), C.produit, 90);
+    await taper(modal.getByPlaceholder(T("Ajouter un produit…")), C.produit, 90);
     await sleep(1000);
     await cliquer(modal.locator(".picker-menu .picker-item").first());
     await sleep(600);
@@ -656,10 +675,10 @@ try {
     await taper(modal.locator("textarea"), C.description, 60);
     await sleep(300);
     repere("commande-acompte");
-    await taper(champ(modal, "Montant reçu").locator("input"), C.acompte, 130);
+    await taper(champ(modal, TX("Montant reçu", "Amount received")).locator("input"), C.acompte, 130);
     await sleep(1400);
-    await cliquer(modal.getByRole("button", { name: "Enregistrer la commande" }));
-    await fenetre("Nouvelle commande").waitFor({ state: "detached", timeout: 30_000 });
+    await cliquer(modal.getByRole("button", { name: T("Enregistrer la commande") }));
+    await fenetre(T("Nouvelle commande")).waitFor({ state: "detached", timeout: 30_000 });
     await sleep(1800);
   });
 
@@ -668,31 +687,31 @@ try {
     const carte = page.locator(".order-card").filter({ hasText: F.commande_du_jour });
     await carte.first().scrollIntoViewIfNeeded();
     await sleep(600);
-    await cliquer(carte.getByRole("button", { name: "Prête" }));
+    await cliquer(carte.getByRole("button", { name: T("Prête") }));
     await sleep(1500);
-    await survoler(carte.getByRole("link", { name: "Prévenir" }), 1800);
-    await cliquer(carte.getByRole("button", { name: "Fiche" }));
+    await survoler(carte.getByRole("link", { name: T("Prévenir") }), 1800);
+    await cliquer(carte.getByRole("button", { name: T("Fiche") }));
     await montrerImpression(3500);
   });
 
   // 11. Le retrait à la caisse : l'acompte est déduit, le reste payé en espèces.
   await sequence("retrait", async () => {
     await allerA("#/pos", 1800);
-    await cliquer(page.locator('button[title^="Commandes à l\'avance"]'));
-    const liste = fenetre("Commandes à retirer");
+    await cliquer(page.locator(`button[title^="${T("Commandes à l'avance")}"]`));
+    const liste = fenetre(T("Commandes à retirer"));
     const carte = liste.locator(".order-card").filter({ hasText: F.commande_du_jour });
     await carte.first().waitFor();
     await sleep(1000);
-    await cliquer(carte.getByRole("button", { name: "Retrait" }));
-    const retrait = page.locator(".modal").filter({ hasText: "Reste à payer" }).last();
+    await cliquer(carte.getByRole("button", { name: T("Retrait") }));
+    const retrait = page.locator(".modal").filter({ hasText: T("Reste à payer") }).last();
     await retrait.waitFor();
     await sleep(2200);
     await taper(retrait.locator("input.input-lg"), F.retrait_donne, 140);
     await sleep(1500);
-    await cliquer(retrait.getByRole("button", { name: "Valider le retrait" }));
+    await cliquer(retrait.getByRole("button", { name: T("Valider le retrait") }));
     await page.locator(".order-done").waitFor({ timeout: 60_000 });
     await sleep(2200);
-    await cliquer(page.getByRole("button", { name: "Terminer" }));
+    await cliquer(page.getByRole("button", { name: T("Terminer") }));
     await sleep(400);
     await page.keyboard.press("Escape").catch(() => {});
   });
@@ -702,7 +721,7 @@ try {
     await compte(admin, "#/customers");
     const ligne = page.locator("tr").filter({ hasText: F.fidelite_client });
     await survoler(ligne.locator("td").nth(4), 1800);
-    await cliquer(ligne.locator('button[title="Carte de fidélité"]'));
+    await cliquer(ligne.locator(`button[title="${T("Carte de fidélité")}"]`));
     await page.locator(".modal").last().waitFor();
     await sleep(3500);
     await page.keyboard.press("Escape");
@@ -713,13 +732,13 @@ try {
   await sequence("reception", async () => {
     const L = F.reception;
     await allerA("#/purchases", 1500);
-    await cliquer(page.getByRole("button", { name: "Nouvelle réception" }));
-    const modal = fenetre("Nouvelle réception de marchandises");
+    await cliquer(page.getByRole("button", { name: T("Nouvelle réception") }));
+    const modal = fenetre(T("Nouvelle réception de marchandises"));
     await modal.waitFor();
     await sleep(600);
-    await choisir(champ(modal, "Fournisseur").locator("select"), { label: L.fournisseur });
+    await choisir(champ(modal, T("Fournisseur")).locator("select"), { label: L.fournisseur });
     await sleep(500);
-    await taper(modal.getByPlaceholder("Ajouter un produit (recherche ou douchette)…"), L.recherche, 110);
+    await taper(modal.getByPlaceholder(T("Ajouter un produit (recherche ou douchette)…")), L.recherche, 110);
     await sleep(900);
     await cliquer(modal.locator(".picker-menu .picker-item").filter({ hasText: L.produit }));
     await sleep(700);
@@ -732,23 +751,23 @@ try {
     await cliquer(ligne.locator('input[type="date"]'));
     await ligne.locator('input[type="date"]').fill(jour(L.peremption_jours));
     await sleep(1200);
-    await cliquer(modal.getByRole("button", { name: "Valider la réception" }));
+    await cliquer(modal.getByRole("button", { name: T("Valider la réception") }));
     await sleep(900);
-    await cliquer(page.getByRole("button", { name: "Valider", exact: true }).last());
-    await fenetre("Nouvelle réception de marchandises").waitFor({ state: "detached", timeout: 30_000 }).catch(() => {});
+    await cliquer(page.getByRole("button", { name: T("Valider"), exact: true }).last());
+    await fenetre(T("Nouvelle réception de marchandises")).waitFor({ state: "detached", timeout: 30_000 }).catch(() => {});
     await sleep(1800);
   });
 
   // 14. Les alertes : le jus presque fini, les produits à vendre avant leur date.
   await sequence("alertes", async () => {
     await allerA("#/dashboard", 1500);
-    await survoler(page.locator(".stat-card").filter({ hasText: "Alertes stock" }), 1200);
-    const reappro = page.locator(".card").filter({ hasText: "Produits à réapprovisionner" });
+    await survoler(page.locator(".stat-card").filter({ hasText: T("Alertes stock") }), 1200);
+    const reappro = page.locator(".card").filter({ hasText: T("Produits à réapprovisionner") });
     await reappro.first().evaluate((e) => e.scrollIntoView({ block: "center", behavior: "smooth" }));
     await sleep(1200);
     await survoler(reappro.locator("tr").filter({ hasText: F.stock_alerte }), 2200);
     repere("alertes-peremption");
-    const peremption = page.locator(".card").filter({ hasText: "Péremption proche" });
+    const peremption = page.locator(".card").filter({ hasText: T("Péremption proche") });
     await peremption.first().evaluate((e) => e.scrollIntoView({ block: "center", behavior: "smooth" }));
     await sleep(1200);
     await survoler(peremption.locator("tr, li").filter({ hasText: F.reception.produit }), 2500);
@@ -758,13 +777,13 @@ try {
   await sequence("cloture", async () => {
     const session = await rpc("current_cash_session", {}, caissiere).catch(() => null);
     await compte(caissiere, "#/cash");
-    await cliquer(page.getByRole("button", { name: "Clôturer ma caisse" }));
-    const modal = fenetre("Clôture de caisse");
+    await cliquer(page.getByRole("button", { name: T("Clôturer ma caisse") }));
+    const modal = fenetre(T("Clôture de caisse"));
     await modal.waitFor();
     await sleep(2500);
     await taper(modal.locator("input.input-lg"), String(session?.expected_now ?? 0), 130);
     await sleep(2200);
-    await cliquer(modal.getByRole("button", { name: "Clôturer la caisse" }));
+    await cliquer(modal.getByRole("button", { name: T("Clôturer la caisse") }));
     await codePin(caisse.pin);
     await sleep(3500);
     await page.keyboard.press("Escape").catch(() => {});
@@ -773,12 +792,12 @@ try {
   // 16. Le rapport du jour : chiffre d'affaires, marge, moyens de paiement, catégories.
   await sequence("rapport", async () => {
     await compte(admin, "#/reports");
-    const auj = page.getByRole("button", { name: "Aujourd'hui" });
+    const auj = page.getByRole("button", { name: T("Aujourd'hui") });
     if (await auj.count()) await cliquer(auj);
     await sleep(2200);
-    await survoler(page.getByText("Chiffre d'affaires TTC").first(), 1500);
-    await survoler(page.getByText("Par mode de paiement").first(), 2000);
-    await survoler(page.getByText("Par catégorie").first(), 2200);
+    await survoler(page.getByText(T("Chiffre d'affaires TTC")).first(), 1500);
+    await survoler(page.getByText(T("Par mode de paiement")).first(), 2000);
+    await survoler(page.getByText(T("Par catégorie")).first(), 2200);
   });
 
   // 17. Le téléphone de la direction (capture prise maintenant ; posée au montage).
@@ -796,13 +815,15 @@ fs.writeFileSync(`${OUT}/reperes.json`, JSON.stringify(reperes, null, 2));
 await nav.close();
 await navTel.close();
 console.log("tournage terminé :", reperes.length, "repères");
+if (sansTraduction.size) console.log("textes sans traduction anglaise :", [...sansTraduction].join(" | "));
 
-// ───────────── 4. Commentaire provisoire (voix de synthèse Piper SIWIS, CC BY 4.0) ─────────────
+// ───────────── 4. Commentaire provisoire (voix de synthèse Piper : SIWIS en français, Lessac en anglais) ─────────────
 fs.writeFileSync(`${OUT}/commentaire.json`, JSON.stringify(S.commentaire, null, 2));
 if (process.env.PIPER_VOICES) {
   S.commentaire.forEach((texte, i) => {
     const fichier = `${OUT}/voix-${String(i + 1).padStart(2, "0")}.wav`;
-    const r = spawnSync("piper", ["--model", `${process.env.PIPER_VOICES}/fr_FR-siwis-medium.onnx`, "--length_scale", "1.04", "--output_file", fichier],
+    const r = spawnSync("piper", ["--model", `${process.env.PIPER_VOICES}/${LANGUE === "en" ? "en_US-lessac-medium" : "fr_FR-siwis-medium"}.onnx`,
+      "--length_scale", "1.04", "--output_file", fichier],
       { input: texte, encoding: "utf8" });
     console.log(r.status === 0 ? `voix ${i + 1}` : `voix ${i + 1} : ${r.stderr?.slice(0, 200)}`);
   });

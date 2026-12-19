@@ -11,24 +11,24 @@ import { tl } from "../lib/i18n";
 
 type Key = keyof ImportRow;
 
-/** En-têtes reconnus pour chaque champ (comparaison sans accents ni majuscules). */
+/** En-têtes reconnus pour chaque champ (comparaison sans accents ni majuscules), en français et en anglais. */
 const SYNONYMS: Record<Key, string[]> = {
-  barcode: ["code barres", "code barre", "codebarre", "code", "ean", "barcode", "gencod"],
-  name: ["designation", "nom", "produit", "libelle", "article", "name", "description"],
+  barcode: ["code barres", "code barre", "codebarre", "code", "ean", "barcode", "gencod", "bar code", "upc"],
+  name: ["designation", "nom", "produit", "libelle", "article", "name", "description", "product", "product name", "item", "item name"],
   category: ["categorie", "famille", "rayon", "category"],
-  subcategory: ["sous categorie", "souscategorie", "sous famille", "subcategory"],
+  subcategory: ["sous categorie", "souscategorie", "sous famille", "subcategory", "sub category"],
   unit: ["unite", "unit"],
-  purchase_price: ["prix d achat", "prix achat", "pa", "cout", "cout d achat", "prix de revient"],
-  sale_price: ["prix de vente", "prix vente", "pv", "prix", "prix ttc", "prix de vente ttc"],
-  tax_rate: ["tva", "taxe", "tva %", "taux tva"],
-  stock: ["stock", "quantite", "qte", "quantite en stock"],
-  min_stock: ["seuil", "seuil d alerte", "stock min", "stock minimum", "alerte"],
+  purchase_price: ["prix d achat", "prix achat", "pa", "cout", "cout d achat", "prix de revient", "purchase price", "cost", "cost price", "buying price"],
+  sale_price: ["prix de vente", "prix vente", "pv", "prix", "prix ttc", "prix de vente ttc", "sale price", "selling price", "price", "retail price"],
+  tax_rate: ["tva", "taxe", "tva %", "taux tva", "vat", "tax", "tax rate"],
+  stock: ["stock", "quantite", "qte", "quantite en stock", "quantity", "qty", "stock quantity"],
+  min_stock: ["seuil", "seuil d alerte", "stock min", "stock minimum", "alerte", "min stock", "minimum stock", "alert threshold", "reorder level"],
   bloc: ["bloc"],
-  etage: ["etage", "niveau"],
-  rangee: ["rangee", "rang", "allee", "rayonnage"],
-  expiry_date: ["peremption", "date de peremption", "dlc", "dluo", "expiration", "date d expiration"],
+  etage: ["etage", "niveau", "level", "shelf"],
+  rangee: ["rangee", "rang", "allee", "rayonnage", "row", "aisle"],
+  expiry_date: ["peremption", "date de peremption", "dlc", "dluo", "expiration", "date d expiration", "expiry", "expiry date", "expiration date", "best before"],
   brand: ["marque", "brand", "fabricant"],
-  sku: ["reference", "ref", "reference interne", "sku", "code article"],
+  sku: ["reference", "ref", "reference interne", "sku", "code article", "item code"],
 };
 
 const LABELS: Record<Key, string> = {

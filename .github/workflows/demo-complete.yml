@@ -1,6 +1,7 @@
 # Tournage de la « démo complète » restaurant et pâtisserie (e2e/demo-complete.mjs) : vrai logiciel en 1920x1080 sous Xvfb.
 #  - étiquette « democomplet-* » : scénario public e2e/scenarios/complet-exemple.json (restaurant fictif) ; pré-release
-#    « tournage-complet-N » avec les fichiers en clair ;
+#    « tournage-complet-N » avec les fichiers en clair ; « democomplet-en-* » : le même en anglais
+#    (e2e/scenarios/complet-example-en.json, interface en anglais), pré-release « tournage-complet-en-N » ;
 #  - étiquette « demoprive-* » : scénario privé (démo préparée pour un vrai commerce, avant son accord), chiffré dans
 #    e2e/scenarios/prive.json.enc. La clé est le secret DEMO_CLE. Le journal public n'en montre rien : la sortie du
 #    tournage et le journal de l'application sont chiffrés ensemble (tournage.bin) dans la pré-release « tournage-prive-N ».
@@ -31,6 +32,9 @@ jobs:
             echo "DEMO_SCENARIO=$RUNNER_TEMP/scenario.json" >> "$GITHUB_ENV"
             echo "DEMO_PRIVE=1" >> "$GITHUB_ENV"
             echo "scénario privé déchiffré"
+          elif [[ "$GITHUB_REF_NAME" == democomplet-en-* ]]; then
+            echo "DEMO_SCENARIO=e2e/scenarios/complet-example-en.json" >> "$GITHUB_ENV"
+            echo "DEMO_SUFFIXE=-en" >> "$GITHUB_ENV"
           else
             echo "DEMO_SCENARIO=e2e/scenarios/complet-exemple.json" >> "$GITHUB_ENV"
           fi
@@ -54,13 +58,16 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.10"
-      - name: Voix de synthèse Piper (SIWIS, commentaire provisoire)
+      - name: Voix de synthèse Piper (SIWIS en français, Lessac en anglais ; commentaire provisoire)
         run: |
           pip install piper-tts==1.2.0
           mkdir -p voices
           base=https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/siwis/medium
           curl -sSfL -o voices/fr_FR-siwis-medium.onnx "$base/fr_FR-siwis-medium.onnx"
           curl -sSfL -o voices/fr_FR-siwis-medium.onnx.json "$base/fr_FR-siwis-medium.onnx.json"
+          base=https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/lessac/medium
+          curl -sSfL -o voices/en_US-lessac-medium.onnx "$base/en_US-lessac-medium.onnx"
+          curl -sSfL -o voices/en_US-lessac-medium.onnx.json "$base/en_US-lessac-medium.onnx.json"
       - name: Compilation (debug)
         run: npx tauri build --debug --no-bundle
       - name: Lancement en mode serveur sous Xvfb
@@ -105,6 +112,6 @@ jobs:
             tail -n 40 pub/app.log || true
             cat pub/out/sortie.txt || true
             ls -l pub/out
-            gh release create "tournage-complet-$n" pub/out/* --target "${{ github.sha }}" --prerelease --latest=false \
-              --title "Tournage démo complète $n" --notes "Plans du logiciel pour la démo complète (restaurant fictif) : film.mp4, reperes.json, captures du téléphone et de l'écran client, commentaire et voix provisoire, journal."
+            gh release create "tournage-complet$DEMO_SUFFIXE-$n" pub/out/* --target "${{ github.sha }}" --prerelease --latest=false \
+              --title "Tournage démo complète$DEMO_SUFFIXE $n" --notes "Plans du logiciel pour la démo complète (restaurant fictif) : film.mp4, reperes.json, captures du téléphone et de l'écran client, commentaire et voix provisoire, journal."
           fi
