@@ -961,6 +961,8 @@ input, select, textarea { border-radius: 10px; }
 .auth-hero h1 { font-size: 34px; font-weight: 800; line-height: 1.1; }
 .auth-hero p { margin: 0; opacity: 0.8; font-size: 15px; }
 .auth-hero-foot { position: absolute; bottom: 22px; left: 44px; font-size: 12px; opacity: 0.55; letter-spacing: 0.12em; text-transform: uppercase; }
+a.auth-hero-foot { color: inherit; text-decoration: none; text-transform: none; letter-spacing: 0.04em; font-size: 13px; opacity: 0.7; }
+a.auth-hero-foot:hover { opacity: 1; text-decoration: underline; }
 .auth-shell .auth-card { width: auto; border-radius: 0; border: none; box-shadow: none; padding: 36px 34px; justify-content: center; }
 .auth-card h2 { font-size: 22px; }
 .auth-card > p { text-align: left; margin: -6px 0 4px; }
@@ -1248,6 +1250,7 @@ input, select, textarea { border-radius: 10px; }
   .auth-hero { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 10px; }
   .auth-hero > *:first-child { width: 48px !important; height: 48px !important; }
   .auth-hero-foot { display: none; }
+  a.auth-hero-foot { display: block; position: static; flex-basis: 100%; font-size: 12px; }
   .user-tiles { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); max-height: none; }
   .numpad-key { min-height: 52px; }
   .code-entry { grid-template-columns: 1fr 90px; }
@@ -1519,7 +1522,8 @@ input, select, textarea { border-radius: 10px; }
 .start-choice strong { font-size: 16.5px; }
 .start-choice span { color: var(--muted); font-size: 13.5px; line-height: 1.45; }
 .start-choice:hover, .start-choice:focus-visible { border-color: var(--accent-strong); background: var(--accent-tint); }
-.start-contact { text-align: center; margin-top: 10px; }
+.start-contact { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 18px; text-align: center; margin-top: 10px; }
+.start-contact a.link-btn { text-decoration: none; }
 
 .shop-finder { display: flex; flex-direction: column; gap: 12px; margin: 14px 0; }
 .shop-finder-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }

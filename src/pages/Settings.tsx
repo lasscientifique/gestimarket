@@ -16,7 +16,9 @@ import { Link, useLocation } from "react-router-dom";
 import QRCode from "qrcode";
 import { Badge } from "../components/ui";
 import { activitiesOf, BusinessTypeGrid, featuresOf, FeatureToggles, useBusinessProfiles } from "../components/BusinessType";
-import { Bot, Building2, Code2, Copy, FileText, Mail, MessageCircle, Phone, Rocket, Star } from "lucide-react";
+import { Bot, Building2, Code2, Copy, FileText, Globe, Mail, MessageCircle, Phone, Rocket, Star } from "lucide-react";
+import { SITE_LABEL, WindowsCard } from "../components/SiteLinks";
+import { SITE } from "../lib/videos";
 import { currencyDecimals, currencySymbol, dateTime, isoDate, minorToInput, money, toMinor } from "../lib/format";
 import { useLicense } from "../lib/license";
 import { Stars } from "../components/CustomerAccount";
@@ -474,6 +476,7 @@ const EDEN_WHATSAPP = "+223 97 12 62 02";
 const EDEN_PHONE = "+223 97 12 62 02";
 const EDEN_NAME = "Eden Dev";
 const EDEN_LINKS = {
+  site: SITE,
   email: `mailto:${EDEN_EMAIL}`,
   whatsapp: "https://wa.me/22397126202",
   phone: "tel:+22397126202",
@@ -496,8 +499,10 @@ function DeveloperTab({ version }: { version?: string }) {
     { kind: "email", icon: <Mail size={20} />, label: tl("E-mail"), value: EDEN_EMAIL, action: tl("Écrire un e-mail") },
     { kind: "whatsapp", icon: <MessageCircle size={20} />, label: tl("WhatsApp"), value: EDEN_WHATSAPP, action: tl("Ouvrir WhatsApp") },
     { kind: "phone", icon: <Phone size={20} />, label: tl("Téléphone"), value: EDEN_PHONE, action: tl("Appeler") },
+    { kind: "site", icon: <Globe size={20} />, label: tl("Site web"), value: SITE_LABEL, action: tl("Ouvrir le site") },
   ];
   return (
+    <>
     <div className="card">
       <h3 className="card-title"><Code2 size={18} />  {tl("Développeur Eden Dev")}</h3>
       <p className="muted">
@@ -522,6 +527,8 @@ function DeveloperTab({ version }: { version?: string }) {
         </p>
       )}
     </div>
+    {isMobileApp && <WindowsCard />}
+    </>
   );
 }
 

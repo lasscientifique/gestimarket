@@ -3179,4 +3179,12 @@ export const EN: Record<string, string> = {
   "Fauteuils en rotin": "Rattan armchairs",
   "Tabourets": "Stools",
   "Des fauteuils prennent plus de place : la table s'agrandit autour de son plateau.": "Armchairs take more room: the table grows around its top.",
+  "Version Windows pour PC": "Windows version for PC",
+  "GestiMarket pour PC Windows : {0}": "GestiMarket for Windows PCs: {0}",
+  "GestiMarket sur un PC Windows": "GestiMarket on a Windows PC",
+  "GestiMarket existe aussi pour les ordinateurs Windows. Ouvrez la page de téléchargement, ou envoyez-vous le lien sur WhatsApp pour l'ouvrir sur le PC.": "GestiMarket is also available for Windows computers. Open the download page, or send yourself the link on WhatsApp to open it on the PC.",
+  "Version Windows": "Windows version",
+  "Envoyer le lien sur WhatsApp": "Send the link on WhatsApp",
+  "Site web": "Website",
+  "Ouvrir le site": "Open the website",
 };

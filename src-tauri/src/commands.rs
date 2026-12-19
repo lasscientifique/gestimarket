@@ -36,6 +36,9 @@ pub async fn open_contact(app: AppHandle, kind: String, number: Option<String>) 
         "whatsapp" => "https://wa.me/22397126202".into(),
         "phone" => "tel:+22397126202".into(),
         "releases" => "https://github.com/lasscientifique/gestimarket/releases/latest".into(),
+        // Site d'Eden Dev et sa page de téléchargement (version Windows, liens de l'application mobile).
+        "site" => "https://gestimarket.shop".into(),
+        "windows" => "https://gestimarket.shop/telecharger/".into(),
         // Mode d'emploi de l'assistant IA (Paramètres → Réseau & mobile).
         "assistant_help" => "https://gestimarket.shop/assistant-ia/".into(),
         // Téléphone Android (Paramètres → Mise à jour) : l'APK de la version annoncée, ouvert dans le navigateur

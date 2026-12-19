@@ -9,6 +9,7 @@ import { Field, Modal } from "../components/ui";
 import { NetworkForm } from "../components/NetworkForm";
 import { BoutiquesPanel } from "../components/BoutiquesPanel";
 import { NumPad } from "../components/PinPad";
+import { SiteLink } from "../components/SiteLinks";
 import { BrandLogo } from "../components/Brand";
 import type { LoginInfo, LoginUser } from "../types";
 import { deviceLabel, setDeviceToken } from "../lib/device";
@@ -195,7 +196,7 @@ export default function LoginPage() {
           <BrandLogo size={84} />
           <h1>{settings.shop_name || tl("GestiMarket")}</h1>
           <p>{settings.shop_address || tl("Caisse et gestion de magasin")}</p>
-          <span className="auth-hero-foot">{tl("GestiMarket")}</span>
+          <SiteLink className="auth-hero-foot" icon={false} />
         </div>
 
         <div className="auth-card">

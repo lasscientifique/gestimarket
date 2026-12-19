@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import QRCode from "qrcode";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  ArrowLeft, AtSign, BadgeCheck, CircleOff, Gift, KeyRound, LogIn, LogOut, Mail, MessageCircle, Pencil, Phone, Power, RefreshCw, Smartphone, Store,
+  ArrowLeft, AtSign, BadgeCheck, CircleOff, Gift, Globe, KeyRound, LogIn, LogOut, Mail, MessageCircle, Pencil, Phone, Power, RefreshCw, Smartphone, Store,
   UserCog, WifiOff, Zap,
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
@@ -11,6 +11,8 @@ import { ChangePasswordModal, ForgotPasswordModal } from "../components/AccountP
 import { ChangeEmailModal, ChangePhoneModal, ConfirmCode, StoreInfoModal, WhatsAppWriteFirst } from "../components/AccountProfile";
 import { loginId, looksLikePhone, showPhone } from "../lib/phone";
 import { BrandLogo } from "../components/Brand";
+import { SITE_LABEL, WindowsCard } from "../components/SiteLinks";
+import { SITE } from "../lib/videos";
 import { Badge, Field, Modal } from "../components/ui";
 import { isConfirm, owner, pingShop, sameVersion, type OwnerPayment, type OwnerStore, type OwnerStores } from "../lib/owner";
 import { isTauri, remoteShop, setRemoteShop } from "../lib/transport";
@@ -159,7 +161,7 @@ export default function OwnerHubPage() {
           <ShopsTab data={data} busy={busy} reload={load} onSubscription={(code) => { setSelected(code); setTab("subscriptions"); }} />
         )}
         {connected && tab === "subscriptions" && data && <SubscriptionsTab data={data} selected={selected} setSelected={setSelected} />}
-        {tab === "contact" && <ContactCard />}
+        {tab === "contact" && <><ContactCard /><WindowsCard /></>}
         {connected === false && tab === "contact" && (
           <div className="row-start"><button className="btn" onClick={() => setTab("shops")}><LogIn size={16} />  {tl("Se connecter")}</button></div>
         )}
@@ -575,6 +577,7 @@ const EDEN = {
   email: { href: "mailto:edendev.gestimarket@gmail.com", value: "edendev.gestimarket@gmail.com" },
   whatsapp: { href: "https://wa.me/22397126202", value: "+223 97 12 62 02" },
   phone: { href: "tel:+22397126202", value: "+223 97 12 62 02" },
+  site: { href: SITE, value: SITE_LABEL },
 } as const;
 
 /** Contact Eden Dev (même adresses que Paramètres → Développeur Eden Dev). */
@@ -593,6 +596,7 @@ export function ContactCard() {
     { kind: "whatsapp", icon: <MessageCircle size={20} />, label: tl("WhatsApp"), action: tl("Ouvrir WhatsApp") },
     { kind: "phone", icon: <Phone size={20} />, label: tl("Téléphone"), action: tl("Appeler") },
     { kind: "email", icon: <Mail size={20} />, label: tl("E-mail"), action: tl("Écrire un e-mail") },
+    { kind: "site", icon: <Globe size={20} />, label: tl("Site web"), action: tl("Ouvrir le site") },
   ];
   return (
     <div className="card">
