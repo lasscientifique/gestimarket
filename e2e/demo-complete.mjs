@@ -365,8 +365,10 @@ async function allerA(hash, attente = 2500) {
 }
 async function compte(token, hash) {
   await page.evaluate((t) => sessionStorage.setItem("gm-token", t), token);
+  // Page rechargée de zéro : sinon l'app voit encore l'ancien compte, qui n'a pas forcément le droit d'ouvrir `hash`
+  // (une caissière renvoyée à l'accueil au lieu des rapports, prise 3).
+  await page.goto("about:blank");
   await page.goto(`${SRV}/${hash}`);
-  await page.reload();
   await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {});
   await sleep(2200);
 }
