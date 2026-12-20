@@ -417,10 +417,39 @@ export class StoreEngine {
     if (t.t >= t.total) {
       t.done = true;
       // Arrivée : face au meuble, regard vers la case qui clignote.
-      this.flyTo(t.target);
+      this.arriveAt(t.target);
       this.animate(720, () => undefined, () => this.lookAtFoundCell());
     }
     this.emitTour(t.done);
+  }
+
+  /**
+   * Fin de la visite : au bout du chemin (dans l'allée, devant le meuble), un pas de recul si la place le permet
+   * (jamais à travers un mur ou un autre meuble, même dans une petite réserve), puis tourné vers le meuble.
+   */
+  private arriveAt(id: number) {
+    const e = this.entries.get(id);
+    if (!e) return;
+    const f = e.fixture;
+    const c = { x: f.x + f.w / 2, y: f.y + f.h / 2 };
+    const n = Math.hypot(this.walk.x - c.x, this.walk.z - c.y) || 1;
+    const ux = (this.walk.x - c.x) / n;
+    const uz = (this.walk.z - c.y) / n;
+    let back = 0;
+    for (let k = 0.1; k <= 1.15 + 1e-6; k += 0.1) {
+      if (this.walkBlocked(this.walk.x + ux * k, this.walk.z + uz * k)) break;
+      back = k;
+    }
+    const p = { x: this.walk.x + ux * back, y: this.walk.z + uz * back };
+    const yaw = Math.atan2(-(c.x - p.x), -(c.y - p.y));
+    const from = { ...this.walk };
+    this.animate(700, (k) => {
+      this.walk.x = from.x + (p.x - from.x) * k;
+      this.walk.z = from.z + (p.y - from.z) * k;
+      this.walk.yaw = from.yaw + shortAngle(yaw - from.yaw) * k;
+      this.walk.pitch = from.pitch + (-0.12 - from.pitch) * k;
+      this.applyWalkCamera();
+    });
   }
 
   /** Incline le regard vers la case du produit (haute ou basse). */
@@ -1073,17 +1102,20 @@ export class StoreEngine {
   }
 
   /** Avance (ou recule) en glissant le long des meubles et des murs. */
+  /** Ce point est-il interdit à la marche (hors de la boutique, dans un meuble ou un mur, 25 cm de marge) ? */
+  private walkBlocked(x: number, z: number) {
+    if (this.floor && (x < 0.2 || z < 0.2 || x > this.floor.width - 0.2 || z > this.floor.depth - 0.2)) return true;
+    return this.fixtures.some((f) => {
+      if (!isObstacle(f)) return false;
+      const r = footprint(f);
+      return x > r.x - 0.25 && x < r.x + r.w + 0.25 && z > r.y - 0.25 && z < r.y + r.h + 0.25;
+    });
+  }
+
   private stepWalk(dist: number) {
     const dx = -Math.sin(this.walk.yaw) * dist;
     const dz = -Math.cos(this.walk.yaw) * dist;
-    const blocked = (x: number, z: number) => {
-      if (this.floor && (x < 0.2 || z < 0.2 || x > this.floor.width - 0.2 || z > this.floor.depth - 0.2)) return true;
-      return this.fixtures.some((f) => {
-        if (!isObstacle(f)) return false;
-        const r = footprint(f);
-        return x > r.x - 0.25 && x < r.x + r.w + 0.25 && z > r.y - 0.25 && z < r.y + r.h + 0.25;
-      });
-    };
+    const blocked = (x: number, z: number) => this.walkBlocked(x, z);
     if (!blocked(this.walk.x + dx, this.walk.z + dz)) {
       this.walk.x += dx;
       this.walk.z += dz;

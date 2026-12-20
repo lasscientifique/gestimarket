@@ -14,6 +14,8 @@ on:
       - "e2e/videos.mjs"
       - "e2e/boutique-exemple.mjs"
       - "e2e/voix-aide/**"
+      # La 3D (plan, visite) est filmée dans plusieurs vidéos.
+      - "src/components/plan3d/**"
       - ".github/workflows/aide-videos.yml"
   workflow_dispatch:
     inputs:
