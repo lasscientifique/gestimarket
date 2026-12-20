@@ -45,6 +45,13 @@ export interface TourState {
   remaining: number;
 }
 
+/** Position dans la visite guidée : distance parcourue (m), vitesse, pause. */
+export interface TourProgress {
+  t: number;
+  speed: number;
+  paused: boolean;
+}
+
 export interface Highlight {
   fixtureId: number;
   level?: number | null;
@@ -306,7 +313,7 @@ export class StoreEngine {
   // recherché (même chemin que les chevrons verts), puis se tourne vers la case qui clignote.
 
   /** Démarre (ou recommence) la visite guidée vers le meuble mis en évidence. Faux si aucun chemin. */
-  startTour(onState?: (s: TourState | null) => void): boolean {
+  startTour(onState?: (s: TourState | null) => void, from?: TourProgress | null): boolean {
     if (onState) this.onTourState = onState;
     const target = this.highlight ? this.entries.get(this.highlight.fixtureId)?.fixture : undefined;
     if (!target || !this.floor) return false;
@@ -316,17 +323,35 @@ export class StoreEngine {
     this.anims = [];
     const dist = [0];
     for (let i = 1; i < path.length; i++) dist.push(dist[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y));
-    const speed = this.tour?.speed ?? 1.1;
+    const speed = from?.speed ?? this.tour?.speed ?? 1.1;
     this.tour = { path, dist, total: dist[dist.length - 1], t: 0, speed, paused: false, done: false, target: target.id };
     this.walk.x = path[0].x;
     this.walk.z = path[0].y;
     this.walk.yaw = Math.atan2(-(path[1].x - path[0].x), -(path[1].y - path[0].y));
+    if (from && from.t > 0) {
+      // Reprise (moteur recréé, par exemple passage automatique en « Simple ») : au même endroit du chemin.
+      const t = this.tour;
+      t.t = Math.min(from.t, t.total);
+      t.paused = from.paused;
+      const p = this.tourPoint(t.t);
+      const ahead = this.tourPoint(t.t + 0.9);
+      this.walk.x = p.x;
+      this.walk.z = p.y;
+      if (Math.hypot(ahead.x - p.x, ahead.y - p.y) > 0.05) this.walk.yaw = Math.atan2(-(ahead.x - p.x), -(ahead.y - p.y));
+    }
     this.walk.pitch = -0.05;
     this.applyWalkCamera();
     this.lastTick = performance.now();
+    if (this.tour.t >= this.tour.total) this.stepTour(0); // déjà arrivé : face au meuble
     this.emitTour();
     this.render();
     return true;
+  }
+
+  /** Où en est la visite guidée (pour la reprendre sur un moteur recréé). */
+  tourProgress(): TourProgress | null {
+    const t = this.tour;
+    return t ? { t: t.t, speed: t.speed, paused: t.paused } : null;
   }
 
   /** Pause ou reprise de la visite guidée. */

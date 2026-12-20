@@ -142,6 +142,9 @@ async function openPage(token, hash) {
     sessionStorage.setItem("gm-token", t);
     localStorage.setItem("gm-lang", l);
     localStorage.setItem("gm-update-dismissed", "99.0.0");
+    // 3D en « Simple » dès le départ : l'écran virtuel est lent, la 3D y passerait toute seule pendant la visite
+    // (avec un message à l'écran).
+    localStorage.setItem("gm-plan3d", JSON.stringify({ quality: "simple" }));
   }, [token, LANG]);
   await ctx.addInitScript({ content: overlay });
   const page = await ctx.newPage();
@@ -387,7 +390,10 @@ function actionVideos(tok) {
           { say: { fr: "En 3D, le chemin vert part de l'entrée de la boutique.", en: "In 3D, the green path starts at the shop's entrance." },
             do: async (p) => { await moveTo(p, p.locator(".finder-views button").nth(1), true); await sleep(3000); } },
           { say: { fr: "Visite : la caméra marche toute seule jusqu'au produit, à hauteur des yeux.", en: "Walk: the camera walks by itself to the product, at eye level." },
-            do: async (p) => { await moveTo(p, p.locator(".finder-views button").nth(2), true); await sleep(1200); await moveTo(p, p.locator(".finder-tour .icon-btn").last(), true); await sleep(8000); } },
+            do: async (p) => { await moveTo(p, p.locator(".finder-views button").nth(2), true); await sleep(1200); await moveTo(p, p.locator(".finder-tour .icon-btn").last(), true);
+              // Jusqu'à l'arrivée devant le meuble (« Vous y êtes »), au plus 30 s.
+              await p.locator(".finder-tour-text").filter({ hasText: T("Vous y êtes :") }).waitFor({ timeout: 30_000 }).catch(() => console.log("  [localiser] visite non terminée"));
+              await sleep(1200); } },
           { say: { fr: "Devant le meuble, la case du produit clignote. Avec Regarder autour, vous marchez librement.", en: "In front of the fixture, the product's slot blinks. With Look around, you can walk freely." },
             do: async (p) => moveTo(p, p.locator(".finder-tour .btn").last()) },
         ],

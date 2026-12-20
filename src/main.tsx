@@ -1,8 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import { HashRouter } from "react-router-dom";
-import App from "./App";
-import { AppProvider } from "./context/AppContext";
 import { getNetwork, initTransport, isMobileApp, posteName } from "./lib/transport";
 import { startPresence } from "./lib/presence";
 import { getLang, loadDictionary } from "./lib/i18n";
@@ -38,9 +36,16 @@ window.addEventListener("load", () => setTimeout(() => {
 
 // Le mode réseau (poste unique / serveur / client / navigateur) est déterminé avant tout affichage.
 // (Fonction plutôt qu'« await » au premier niveau : les moteurs d'avant Chrome 89 / iOS 15 ne le lisent pas.)
+// Le programme (App et ses écrans) est lu après le dictionnaire anglais : ses menus et ses listes sont traduits au
+// chargement du code (menu de gauche, onglets…). Lu avant, il restait en français pour une interface en anglais.
+const programme = () => Promise.all([import("./App"), import("./context/AppContext")]);
+
 async function start() {
-  // Interface en anglais : dictionnaire chargé avant le premier affichage.
-  await Promise.all([initTransport(), getLang() === "en" ? loadDictionary() : Promise.resolve()]);
+  // Interface en anglais : dictionnaire chargé avant le programme et le premier affichage.
+  const [, [{ default: App }, { AppProvider }]] = await Promise.all([
+    initTransport(),
+    getLang() === "en" ? loadDictionary().then(programme) : programme(),
+  ]);
   // Téléphone serveur (Android) : service permanent, le serveur continue écran verrouillé.
   if (isMobileApp && hasAndroidBridge()) serverService(getNetwork()?.config.mode === "server");
   // Chaque poste se signale au serveur (liste des postes connectés, état de la liaison).

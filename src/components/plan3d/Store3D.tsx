@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, Image, Layers, Maximize, Package, RotateCcw, Rotate
 import { useApp } from "../../context/AppContext";
 import type { CellFill, Fixture, Floor } from "../../types";
 import { DRAG_TYPE, geometryOf, problemMessage, type Geometry } from "../plan/StoreMap";
-import { StoreEngine, type EngineOptions, type Highlight, type TourState, type ViewMode } from "./engine";
+import { StoreEngine, type EngineOptions, type Highlight, type TourProgress, type TourState, type ViewMode } from "./engine";
 import type { Point } from "./geometry";
 import { markSlow3d, slow3d } from "./support";
 import { tl } from "../../lib/i18n";
@@ -88,6 +88,10 @@ export default function Store3D(p: Store3DProps) {
   optsRef.current = opts;
   // Même en « Simple », la 3D est lente : proposer le plan vu de dessus (une fois par appareil).
   const [tooSlow, setTooSlow] = useState(false);
+  // Moteur recréé (changement de qualité, par exemple « Simple » choisi tout seul sur un appareil lent) : la
+  // visite guidée en cours reprend sur le nouveau moteur, au même endroit (sinon elle restait figée).
+  const [generation, setGeneration] = useState(0);
+  const resumeTour = useRef<TourProgress | null>(null);
 
   // Le moteur est recréé quand la qualité change (anticrénelage et ombres se choisissent à la création).
   useEffect(() => {
@@ -145,8 +149,10 @@ export default function Store3D(p: Store3DProps) {
     if (c.highlight) e.setHighlight({ fixtureId: c.highlight.fixtureId, level: c.highlight.level, section: c.highlight.section }, !!c.showPath);
     if (c.snapshotRef) c.snapshotRef.current = () => e.snapshot();
     if (c.viewCenterRef) c.viewCenterRef.current = () => e.viewCenter();
+    setGeneration((g) => g + 1);
     return () => {
       if (props.current.snapshotRef) props.current.snapshotRef.current = null;
+      resumeTour.current = e.tourProgress();
       e.dispose();
       engine.current = null;
     };
@@ -179,11 +185,13 @@ export default function Store3D(p: Store3DProps) {
   useEffect(() => {
     const e = engine.current;
     if (!e) return;
+    const from = resumeTour.current;
+    resumeTour.current = null;
     if (!p.tour) {
       e.stopTour();
       return;
     }
-    const started = e.startTour((st) => props.current.onTourState?.(st));
+    const started = e.startTour((st) => props.current.onTourState?.(st), from);
     if (!started) props.current.onTourState?.(null);
     if (props.current.tourRef) {
       props.current.tourRef.current = {
@@ -193,7 +201,7 @@ export default function Store3D(p: Store3DProps) {
         stop: () => e.stopTour(),
       };
     }
-  }, [p.tour, h?.fixtureId, h?.level, h?.section, fixturesKey]);
+  }, [p.tour, h?.fixtureId, h?.level, h?.section, fixturesKey, generation]);
   useEffect(() => {
     engine.current?.setOptions(opts);
     try {
