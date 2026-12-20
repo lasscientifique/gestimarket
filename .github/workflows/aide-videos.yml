@@ -1,5 +1,6 @@
-# Vidéos d'aide de GestiMarket (e2e/videos.mjs) : le vrai logiciel filmé sous Xvfb, voix de synthèse Piper
-# (SIWIS en français, LibriTTS-R en anglais, licence CC BY 4.0), sous-titres incrustés, en français et en anglais.
+# Vidéos d'aide de GestiMarket (e2e/videos.mjs) : le vrai logiciel filmé sous Xvfb, sous-titres incrustés, en français
+# et en anglais. Vidéos pas à pas : voix de Tony (ElevenLabs), phrases enregistrées dans e2e/voix-aide. Présentations
+# d'écran : voix de synthèse Piper (SIWIS en français, LibriTTS-R en anglais, licence CC BY 4.0).
 # Publiées dans la pré-release « aide » (adresse fixe lue par l'application), avec le manuel PDF.
 # Déclenché par une étiquette de version « v* », par un changement du tournage sur main, ou à la main.
 name: Vidéos d'aide
@@ -12,6 +13,7 @@ on:
     paths:
       - "e2e/videos.mjs"
       - "e2e/boutique-exemple.mjs"
+      - "e2e/voix-aide/**"
       - ".github/workflows/aide-videos.yml"
   workflow_dispatch:
     inputs:
@@ -98,6 +100,6 @@ jobs:
           ls -l aide/out
           gh release view aide > /dev/null 2>&1 \
             || gh release create aide --prerelease --target "${{ github.sha }}" --title "Aide GestiMarket (vidéos et manuel)" \
-                 --notes "Vidéos d'aide et manuel d'utilisation, mis à jour automatiquement. Voix de synthèse Piper : SIWIS (français) et LibriTTS-R (anglais), licence CC BY 4.0."
+                 --notes "Vidéos d'aide et manuel d'utilisation, mis à jour automatiquement. Vidéos pas à pas : voix de Tony (ElevenLabs). Présentations d'écran : voix de synthèse Piper, SIWIS (français) et LibriTTS-R (anglais), licence CC BY 4.0."
           gh release upload aide aide/out/*.mp4 aide/out/videos.json --clobber
           echo "::notice title=Vidéos d'aide::$(ls aide/out/*.mp4 | wc -l) vidéos publiées, $(du -sh aide/out | cut -f1)"

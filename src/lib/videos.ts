@@ -1,7 +1,7 @@
 // Vidéos d'aide et manuel d'utilisation.
 //
 // Les vidéos sont filmées toutes seules sur GitHub à chaque version (e2e/videos.mjs) : le vrai logiciel,
-// avec une voix de synthèse et des sous-titres incrustés, en français et en anglais. Elles sont publiées
+// avec des sous-titres incrustés, en français et en anglais (voix de Tony pour les tâches pas à pas, Piper ailleurs). Elles sont publiées
 // avec le manuel PDF dans la pré-release « aide » (adresse fixe). Le PC de la boutique peut les
 // télécharger une fois (Paramètres → Aide hors ligne) : il les sert ensuite aux téléphones et tablettes
 // de la boutique, même sans Internet.

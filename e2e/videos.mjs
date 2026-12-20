@@ -9,6 +9,8 @@
 // montre l'action. Le son est posé ensuite au bon moment. Sorties : aide/out/<id>-<langue>.mp4.
 //   - « ecran-<clé> » : présentation de chaque écran, commentée avec le texte de son bouton « Aide ».
 //   - vidéos d'action : une tâche pas à pas (vente, Orange Money, compte client, caisse, produit, visite).
+//     Leurs phrases sont aussi enregistrées par Tony (e2e/voix-aide) : sous-titre = phrase écrite (F9, Ctrl + K),
+//     la voix dit la même chose à voix haute (« F neuf », « Contrôle K »). Garder le même ordre et le même nombre.
 import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -63,6 +65,26 @@ function speak(text, lang) {
   const data = wav.indexOf(Buffer.from("data"));
   const size = data > 0 ? wav.readUInt32LE(data + 4) : wav.length - 44;
   return { file, seconds: size / byteRate };
+}
+
+// ───────────── Voix de Tony (ElevenLabs), enregistrée par Eden Dev ─────────────
+// e2e/voix-aide/<langue>/<id>-NN.mp3 (une phrase par étape, dans l'ordre) et fin.mp3 (phrase de fin commune).
+// Une vidéo n'utilise la voix de Tony que si toutes ses phrases existent ; sinon toute la vidéo garde Piper.
+const TONY = "e2e/voix-aide";
+const tonyFile = (id, lang, n) => path.join(TONY, lang, `${id}-${String(n).padStart(2, "0")}.mp3`);
+
+function audioSeconds(file) {
+  const r = spawnSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file], { encoding: "utf8" });
+  const s = parseFloat(r.stdout);
+  if (!(s > 0)) throw new Error(`durée illisible : ${file}`);
+  return s;
+}
+
+function tonyVoices(id, lang, count) {
+  const files = Array.from({ length: count }, (_, i) => tonyFile(id, lang, i + 1));
+  const end = path.join(TONY, lang, "fin.mp3");
+  if (!files.every((f) => fs.existsSync(f)) || !fs.existsSync(end)) return null;
+  return { steps: files.map((file) => ({ file, seconds: audioSeconds(file), keep: true })), end: { file: end, seconds: audioSeconds(end), keep: true } };
 }
 
 // ───────────── Page filmée : curseur visible, sous-titre ─────────────
@@ -170,14 +192,16 @@ async function film({ id, token, hash, steps }) {
     "-i", `${DISPLAY}.0`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p", raw], { stdio: ["pipe", "inherit", "inherit"] });
   const t0 = Date.now();
   await sleep(700);
+  const tony = tonyVoices(id, LANG, steps.length);
+  if (tony) console.log(`  [${name}] voix de Tony`);
   const voices = [];
-  for (const step of steps) {
+  for (const [i, step] of steps.entries()) {
     const text = typeof step.say === "string" ? step.say : step.say[LANG] ?? step.say.fr;
     if (!text) continue;
-    const v = speak(text, LANG);
+    const v = tony ? tony.steps[i] : speak(text, LANG);
     const at = Date.now() - t0;
     await caption(page, text);
-    voices.push({ file: v.file, at });
+    voices.push({ file: v.file, at, keep: v.keep });
     const action = (async () => {
       try {
         await step.do?.(page);
@@ -187,11 +211,18 @@ async function film({ id, token, hash, steps }) {
       // Une fenêtre a pu s'ouvrir pendant l'action : le sous-titre se replace au-dessus.
       await caption(page, text);
     })();
-    await Promise.all([action, sleep(v.seconds * 1000 + 450)]);
+    await Promise.all([action, sleep(v.seconds * 1000 + (tony ? 550 : 450))]);
   }
-  // Fin : nom du logiciel et crédit des voix (licence CC BY 4.0).
-  await caption(page, LANG === "fr" ? "GestiMarket · Eden Dev — voix de synthèse Piper (SIWIS, LibriTTS-R, CC BY 4.0)" : "GestiMarket · Eden Dev — Piper synthetic voice (SIWIS, LibriTTS-R, CC BY 4.0)");
-  await sleep(2600);
+  if (tony) {
+    // Fin : la phrase de Tony qui cite le site.
+    await caption(page, LANG === "fr" ? "GestiMarket, par Eden Dev — toutes les vidéos d'aide sur gestimarket.shop" : "GestiMarket, by Eden Dev — all the help videos on gestimarket.shop");
+    voices.push({ file: tony.end.file, at: Date.now() - t0, keep: true });
+    await sleep(tony.end.seconds * 1000 + 1200);
+  } else {
+    // Fin : nom du logiciel et crédit des voix (licence CC BY 4.0).
+    await caption(page, LANG === "fr" ? "GestiMarket · Eden Dev — voix de synthèse Piper (SIWIS, LibriTTS-R, CC BY 4.0)" : "GestiMarket · Eden Dev — Piper synthetic voice (SIWIS, LibriTTS-R, CC BY 4.0)");
+    await sleep(2600);
+  }
   ff.stdin.write("q");
   await new Promise((r) => ff.on("close", r));
   await ctx.close();
@@ -206,7 +237,7 @@ async function film({ id, token, hash, steps }) {
     "-c:v", "libx264", "-preset", "medium", "-crf", "26", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", out], { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`ffmpeg : ${r.stderr?.slice(0, 400)}`);
   fs.rmSync(raw, { force: true });
-  for (const v of voices) fs.rmSync(v.file, { force: true });
+  for (const v of voices) if (!v.keep) fs.rmSync(v.file, { force: true });
   const seconds = (Date.now() - t0) / 1000;
   console.log(`vidéo ${name} : ${seconds.toFixed(0)} s, ${Math.round(fs.statSync(out).size / 1024)} Ko`);
   return { name, seconds };
@@ -274,15 +305,15 @@ function actionVideos(tok) {
       film({
         id: "vente", token: tok.cashier, hash: "#/pos",
         steps: [
-          { say: { fr: "Pour vendre, scannez l'article avec la douchette ou la caméra, ou tapez son nom.", en: "To sell, scan the item with the barcode scanner or the camera, or type its name." },
+          { say: { fr: "Pour vendre, scannez l'article avec la douchette ou la caméra du téléphone, ou tapez son nom.", en: "To sell, scan the item with the barcode scanner or the phone's camera, or type its name." },
             do: async (p) => { await typeSlowly(p, p.locator(".pos-search input"), "Riz"); await sleep(900); await moveTo(p, p.locator(".product-tile"), true); } },
-          { say: { fr: "Tapez six, étoile, puis le code-barres : six articles d'un coup.", en: "Type six, star, then the barcode: six items at once." },
+          { say: { fr: "Pour plusieurs articles identiques, tapez 6*, puis le code-barres : six articles d'un coup.", en: "For several identical items, type 6*, then the barcode: six items at once." },
             do: async (p) => { await typeSlowly(p, p.locator(".pos-search input"), "6*5449000000996"); await p.keyboard.press("Enter"); } },
-          { say: { fr: "Le ticket montre les articles, le prix de gros à partir de vingt-quatre, et les promotions.", en: "The ticket shows the items, the wholesale price from twenty-four, and the promotions." },
+          { say: { fr: "Le ticket montre les articles, le prix de gros à partir de 24, et les promotions.", en: "The ticket shows the items, the wholesale price from 24, and the promotions." },
             do: async (p) => p.mouse.move(1080, 300, { steps: 25 }) },
-          { say: { fr: "Touche F9 pour encaisser. Choisissez espèces : le montant reçu et la monnaie s'affichent.", en: "Press F9 to take payment. Choose cash: the amount received and the change are shown." },
+          { say: { fr: "Appuyez sur F9 pour encaisser, puis choisissez Espèces : le montant reçu et la monnaie à rendre s'affichent.", en: "Press F9 to charge, then choose Cash: the amount received and the change are shown." },
             do: async (p) => { await p.keyboard.press("F9"); await sleep(800); await moveTo(p, p.locator(".method-grid .method"), true); } },
-          { say: { fr: "Validez la vente. Le ticket peut s'imprimer, puis on passe au client suivant.", en: "Confirm the sale. The receipt can be printed, then on to the next customer." },
+          { say: { fr: "Validez la vente. Le ticket peut s'imprimer, et vous passez au client suivant.", en: "Confirm the sale. The receipt can be printed, and you move on to the next customer." },
             do: async (p) => { await moveTo(p, byText(p, ".modal-footer .btn-primary", "Valider la vente (Entrée)"), true); await sleep(1800); await moveTo(p, byText(p, ".modal-footer .btn", "Nouvelle vente"), true); } },
         ],
       }),
@@ -290,15 +321,15 @@ function actionVideos(tok) {
       film({
         id: "paiement-mobile", token: tok.cashier, hash: "#/pos",
         steps: [
-          { say: { fr: "Le client veut payer par Orange Money. Ajoutez les articles comme d'habitude.", en: "The customer wants to pay with Orange Money. Add the items as usual." },
+          { say: { fr: "Le client veut payer par Orange Money ? Ajoutez les articles comme d'habitude.", en: "The customer wants to pay with Orange Money? Add the items as usual." },
             do: async (p) => { await typeSlowly(p, p.locator(".pos-search input"), "Huile"); await sleep(900); await moveTo(p, p.locator(".product-tile"), true); } },
-          { say: { fr: "Touche F9, puis Orange Money.", en: "Press F9, then Orange Money." },
+          { say: { fr: "Appuyez sur F9, puis choisissez Orange Money.", en: "Press F9, then choose Orange Money." },
             do: async (p) => { await p.keyboard.press("F9"); await sleep(800); await moveTo(p, p.locator(".method-grid .method").filter({ hasText: "Orange" }), true); } },
-          { say: { fr: "Le QR code du marchand s'affiche, ici et sur l'écran client. Le client le scanne et paie avec son téléphone.", en: "The merchant QR code is shown, here and on the customer display. The customer scans it and pays with the phone." },
+          { say: { fr: "Le QR code de la boutique s'affiche ici et sur l'écran client. Le client le scanne et paie avec son téléphone.", en: "The shop's QR code is shown here and on the customer display. The customer scans it and pays with their phone." },
             do: async (p) => p.mouse.move(820, 380, { steps: 25 }) },
-          { say: { fr: "Saisissez la référence reçue par SMS, puis validez la vente : le paiement est noté dans Paiements mobiles.", en: "Enter the reference received by SMS, then confirm the sale: the payment is recorded in Mobile payments." },
+          { say: { fr: "Vérifiez que l'argent est bien arrivé, saisissez l'ID de transaction reçu par SMS, puis validez : le paiement est noté dans Paiements mobiles.", en: "Check that the money has arrived, enter the transaction ID received by SMS, then confirm: the payment is recorded in Mobile payments." },
             do: async (p) => { const ref = p.locator(".modal input").last(); await typeSlowly(p, ref, "MP251110.1520.C88812"); } },
-          { say: { fr: "Paiement partiel : un client peut payer une partie en espèces et le reste par Orange Money.", en: "Partial payment: a customer can pay part in cash and the rest with Orange Money." },
+          { say: { fr: "Paiement partiel : le client peut payer une partie en espèces, et le reste par Orange Money.", en: "Partial payment: the customer can pay part in cash, and the rest with Orange Money." },
             do: async (p) => { await moveTo(p, byText(p, ".modal-footer .btn", "Paiement partiel")); await sleep(1500); await p.keyboard.press("Escape"); } },
         ],
       }),
@@ -308,26 +339,26 @@ function actionVideos(tok) {
         steps: [
           { say: { fr: "Chaque client a un compte. En rouge, il doit de l'argent à la boutique. En vert, il a déposé des fonds.", en: "Each customer has an account. In red, they owe the shop money. In green, they have deposited funds." },
             do: async (p) => moveTo(p, p.locator("table tbody tr")) },
-          { say: { fr: "Versement : l'argent rembourse d'abord la dette, le reste devient des fonds.", en: "Deposit: the money first repays the debt, the rest becomes funds." },
+          { say: { fr: "Versement : l'argent reçu rembourse d'abord la dette, et le reste devient des fonds.", en: "Deposit: the money received first repays the debt, and the rest becomes funds." },
             do: async (p) => { await moveTo(p, p.locator("table tbody tr .icon-btn").first(), true); await sleep(900); } },
-          { say: { fr: "Tapez le montant, choisissez le moyen de paiement et confirmez avec le code PIN.", en: "Type the amount, choose the payment method and confirm with the PIN." },
-            do: async (p) => { const amount = p.locator(".modal input").first(); await typeSlowly(p, amount, "10000"); await sleep(1200); await p.keyboard.press("Escape"); } },
-          { say: { fr: "En caisse, Compte client paie avec les fonds d'abord, puis en dette jusqu'au plafond de crédit.", en: "At the till, Customer account pays with the funds first, then as a debt up to the credit limit." } },
-          { say: { fr: "Le relevé montre tous les achats, versements et retours du client.", en: "The statement shows all the customer's purchases, deposits and returns." },
-            do: async (p) => moveTo(p, p.locator("table tbody tr .icon-btn").last()) },
+          { say: { fr: "Tapez le montant, choisissez le mode de paiement, puis Encaisser le versement.", en: "Type the amount, choose the payment method, then Take the deposit." },
+            do: async (p) => { const amount = p.locator(".modal input").first(); await typeSlowly(p, amount, "10000"); await sleep(600); await moveTo(p, byText(p, ".modal-footer .btn-primary", "Encaisser le versement")); await sleep(900); await p.keyboard.press("Escape"); } },
+          { say: { fr: "En caisse, Compte client paie d'abord avec les fonds, puis en dette, jusqu'au plafond de crédit du client.", en: "At the till, Customer account pays with the funds first, then as a debt, up to the customer's credit limit." } },
+          { say: { fr: "Le relevé de compte montre tous les achats, versements et retours du client.", en: "The account statement shows all the customer's purchases, deposits and returns." },
+            do: async (p) => moveTo(p, p.locator(`table tbody tr .icon-btn[title="${T("Relevé de compte")}"]`)) },
         ],
       }),
     caisse: () =>
       film({
         id: "caisse", token: tok.cashier, hash: "#/cash",
         steps: [
-          { say: { fr: "Le matin, ouvrez votre caisse en déclarant le fond de caisse, les espèces du tiroir.", en: "In the morning, open your till by declaring the opening float, the cash in the drawer." },
+          { say: { fr: "Le matin, ouvrez votre caisse en déclarant le fond de caisse : les espèces déjà dans le tiroir.", en: "In the morning, open your till by declaring the opening float: the cash already in the drawer." },
             do: async (p) => moveTo(p, p.locator(".page-header .btn").first()) },
-          { say: { fr: "Pendant la journée, les entrées et sorties d'espèces sont notées : dépenses, versements des clients.", en: "During the day, cash in and out is recorded: expenses, customer deposits." },
+          { say: { fr: "Pendant la journée, chaque entrée et sortie d'espèces est notée : les dépenses, les versements des clients.", en: "During the day, every cash movement in and out is recorded: expenses, customer deposits." },
             do: async (p) => moveTo(p, p.locator(".card").first()) },
-          { say: { fr: "Le soir, clôturez la caisse : comptez les espèces, GestiMarket calcule l'écart.", en: "In the evening, close the till: count the cash, GestiMarket computes the difference." },
+          { say: { fr: "Le soir, clôturez la caisse : comptez les espèces, et GestiMarket calcule l'écart.", en: "In the evening, close the till: count the cash, and GestiMarket works out the difference." },
             do: async (p) => { await moveTo(p, byText(p, ".btn", "Clôturer ma caisse"), true); await sleep(1500); } },
-          { say: { fr: "Le rapport Z de la journée est numéroté et ne peut plus être modifié.", en: "The day's Z report is numbered and can no longer be changed." },
+          { say: { fr: "Le rapport Z de la journée est numéroté, et il ne peut plus être modifié.", en: "The day's Z report is numbered, and it can no longer be changed." },
             do: async (p) => { await sleep(1200); await p.keyboard.press("Escape"); } },
         ],
       }),
@@ -335,13 +366,13 @@ function actionVideos(tok) {
       film({
         id: "produit", token: tok.admin, hash: "#/products",
         steps: [
-          { say: { fr: "Produits, puis Nouveau produit.", en: "Products, then New product." },
+          { say: { fr: "Ouvrez Produits, puis Nouveau produit.", en: "Open Products, then New product." },
             do: async (p) => { await moveTo(p, byText(p, ".page-header .btn", "Nouveau produit"), true); await sleep(900); } },
-          { say: { fr: "Tapez le nom, choisissez la catégorie, puis les prix d'achat et de vente.", en: "Type the name, choose the category, then the purchase and sale prices." },
+          { say: { fr: "Tapez le nom, choisissez la catégorie, puis le prix d'achat et le prix de vente.", en: "Type the name, choose the category, then the purchase price and the sale price." },
             do: async (p) => { await typeSlowly(p, p.locator(".modal input").first(), "Savon de Marseille 300 g"); } },
-          { say: { fr: "Le code-barres est créé tout seul si le produit n'en a pas. Ajoutez une photo et le stock de départ.", en: "A barcode is created automatically if the product has none. Add a photo and the starting stock." },
+          { say: { fr: "Pas de code-barres ? GestiMarket en crée un tout seul. Ajoutez une photo et le stock de départ.", en: "No barcode? GestiMarket creates one by itself. Add a photo and the starting stock." },
             do: async (p) => p.mouse.move(700, 420, { steps: 25 }) },
-          { say: { fr: "Enregistrez. Pour un catalogue entier, utilisez Importer avec un fichier Excel.", en: "Save. For a whole catalogue, use Import with an Excel file." },
+          { say: { fr: "Enregistrez. Pour tout un catalogue, utilisez Importer, avec un fichier Excel.", en: "Save. For a whole catalogue, use Import, with an Excel file." },
             do: async (p) => { await p.keyboard.press("Escape"); await sleep(600); await moveTo(p, byText(p, ".page-header .btn", "Importer")); } },
         ],
       }),
@@ -349,15 +380,15 @@ function actionVideos(tok) {
       film({
         id: "localiser", token: tok.admin, hash: "#/finder",
         steps: [
-          { say: { fr: "Où est ce produit ? Tapez son nom ou scannez son code-barres. Raccourci partout : Contrôle K.", en: "Where is this product? Type its name or scan its barcode. Shortcut everywhere: Control K." },
+          { say: { fr: "Où est ce produit ? Tapez son nom ou scannez son code-barres. Depuis n'importe quel écran : Ctrl + K.", en: "Where is this product? Type its name or scan its barcode. From any screen: Ctrl + K." },
             do: async (p) => { await typeSlowly(p, p.locator(".finder-search input"), "Riz"); await sleep(1200); } },
           { say: { fr: "Le meuble, l'étage et la case s'affichent, et le meuble clignote sur le plan.", en: "The fixture, the shelf and the slot are shown, and the fixture blinks on the plan." },
             do: async (p) => { await moveTo(p, p.locator(".finder-views button").first(), true); await sleep(1500); } },
-          { say: { fr: "En 3D, le chemin vert part de l'entrée.", en: "In 3D, the green path starts at the entrance." },
+          { say: { fr: "En 3D, le chemin vert part de l'entrée de la boutique.", en: "In 3D, the green path starts at the shop's entrance." },
             do: async (p) => { await moveTo(p, p.locator(".finder-views button").nth(1), true); await sleep(3000); } },
-          { say: { fr: "Visite : la caméra marche toute seule jusqu'au produit, à hauteur d'homme.", en: "Visit: the camera walks by itself to the product, at eye level." },
+          { say: { fr: "Visite : la caméra marche toute seule jusqu'au produit, à hauteur des yeux.", en: "Walk: the camera walks by itself to the product, at eye level." },
             do: async (p) => { await moveTo(p, p.locator(".finder-views button").nth(2), true); await sleep(1200); await moveTo(p, p.locator(".finder-tour .icon-btn").last(), true); await sleep(8000); } },
-          { say: { fr: "Arrivé devant le meuble, la case du produit clignote. Regarder autour permet de marcher librement.", en: "In front of the fixture, the product's slot blinks. Look around lets you walk freely." },
+          { say: { fr: "Devant le meuble, la case du produit clignote. Avec Regarder autour, vous marchez librement.", en: "In front of the fixture, the product's slot blinks. With Look around, you can walk freely." },
             do: async (p) => moveTo(p, p.locator(".finder-tour .btn").last()) },
         ],
       }),
