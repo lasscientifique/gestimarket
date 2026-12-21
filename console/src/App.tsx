@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BadgeCheck, Bell, CreditCard, FileKey2, FileSearch, LayoutDashboard, LogOut, Menu, ScrollText, Settings as SettingsIcon, ShieldAlert, Store, Ticket,
-  Users, X, Download, Link2, Wallet, Gavel,
+  Users, X, Download, Link2, Wallet, Gavel, ClipboardList,
 } from "lucide-react";
 import { APP_VERSION, deviceLabel, deviceToken, errText, isAndroid, isDesktopApp, platform, rpc, sb } from "./lib/sb";
 import { autoUpdate, checkUpdate, idleMs, installUpdate, type UpdateInfo } from "./lib/update";
@@ -20,6 +20,7 @@ import { Journal } from "./pages/Journal";
 import { Alerts } from "./pages/Alerts";
 import { ShopJournal } from "./pages/ShopJournal";
 import { Liens } from "./pages/Liens";
+import { Essais } from "./pages/Essais";
 import { AlertsProvider, useAlerts } from "./lib/alerts";
 import { SuguDashboard } from "./pages/sugu/SuguDashboard";
 import { SuguMoney } from "./pages/sugu/SuguMoney";
@@ -40,7 +41,7 @@ export type Me = {
 };
 
 export type Page =
-  | "dashboard" | "alerts" | "shops" | "stores" | "payments" | "cards" | "links" | "licences" | "team" | "settings" | "journal"
+  | "dashboard" | "alerts" | "shops" | "stores" | "payments" | "cards" | "links" | "licences" | "team" | "settings" | "journal" | "trials"
   | "sugu-dashboard" | "sugu-money" | "sugu-disputes" | "sugu-shops";
 type AppKey = "gestimarket" | "sugu";
 export type Nav = (page: Page, arg?: string) => void;
@@ -179,6 +180,7 @@ const NAV: { page: Page; label: string; icon: typeof Store; roles?: Me["role"][]
   { page: "alerts", label: "Alertes", icon: Bell },
   { page: "shops", label: "Journal des boutiques", icon: FileSearch },
   { page: "stores", label: "Boutiques", icon: Store },
+  { page: "trials", label: "Demandes d'essai", icon: ClipboardList, roles: ["direction", "assistance"] },
   { page: "payments", label: "Paiements", icon: CreditCard },
   { page: "cards", label: "Cartes de bon", icon: Ticket },
   { page: "links", label: "Téléchargements", icon: Link2, roles: ["direction", "assistance"] },
@@ -300,6 +302,7 @@ function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           {page === "payments" && <Payments me={me} nav={nav} />}
           {page === "cards" && <Cards me={me} nav={nav} tab={arg} />}
           {page === "links" && <Liens me={me} nav={nav} arg={arg} />}
+          {page === "trials" && <Essais me={me} nav={nav} id={arg} />}
           {page === "licences" && <Licences me={me} nav={nav} />}
           {page === "team" && <Team me={me} />}
           {page === "settings" && <Settings me={me} tab={arg} />}

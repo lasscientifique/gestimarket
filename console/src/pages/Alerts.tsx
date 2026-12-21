@@ -48,6 +48,11 @@ function Links({ a, nav }: { a: Alert; nav: Nav }) {
           Équipe et appareils
         </button>
       )}
+      {a.rule === "essai_demande" && typeof a.detail?.essai_id === "string" && (
+        <button className="link-btn" onClick={() => nav("trials", a.detail.essai_id as string)}>
+          Ouvrir la demande d'essai{typeof a.detail.numero === "string" ? ` ${a.detail.numero}` : ""}
+        </button>
+      )}
     </div>
   );
 }

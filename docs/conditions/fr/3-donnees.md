@@ -1,6 +1,6 @@
 # Données personnelles
 
-Version 2026-12-16 · Éditeur : Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com
+Version 2026-12-16, complétée le 2026-12-21 (demandes d'essai, point 2) · Éditeur : Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com
 
 ## 1. Qui est responsable de quoi
 
@@ -19,6 +19,7 @@ Version 2026-12-16 · Éditeur : Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 
 | Messages WhatsApp envoyés au numéro de GestiMarket : numéro et heure du dernier message, messages de GestiMarket non remis (jamais le texte des messages) | N'envoyer un code que si la personne a écrit dans les 24 heures, comme l'exige WhatsApp |
 | Version des conditions acceptée à la création du compte | Preuve de l'acceptation |
 | Adresse du poste serveur (si l'application mobile ou l'adresse Internet est activée) | Ouvrir la boutique à distance |
+| Demande d'essai gratuit envoyée depuis gestimarket.shop/essai : nom, fonction, téléphones, e-mail, boutique, pays, ville, quartier, réponses au questionnaire sur la boutique, nom tapé pour accepter les conditions, versions acceptées et date, empreinte de l'adresse IP (jamais l'adresse elle-même) | Préparer et suivre l'essai, prouver l'accord aux conditions, limiter les envois abusifs |
 | Rapports de panne : message d'erreur, écran, type d'appareil, version, sans aucune donnée commerciale (désactivable : Paramètres → Sécurité) | Corriger les erreurs |
 | Journal du compte : inscription, connexions (date, adresse IP, type d'appareil, manière de se connecter), mots de passe et e-mails changés, codes demandés, mots de passe ou codes faux tapés dans GestiMarket (jamais le mot de passe ni le code eux-mêmes) | Sécurité du compte : repérer un piratage et prévenir la boutique, aider en cas de problème de connexion |
 | Assistant IA, s'il est activé : heure de chaque question posée par l'assistant, pour le compte (jamais la question ni la réponse) | Limiter le nombre de questions (120 par heure) |
@@ -32,7 +33,7 @@ Chez Supabase, en Irlande (Union européenne). Le trafic de l'adresse Internet d
 
 ## 4. Combien de temps
 
-Les données du compte et des paiements sont gardées tant que le compte existe, puis pendant la durée exigée par la loi pour les pièces comptables. Les rapports de panne sont gardés 12 mois. L'heure des questions de l'assistant IA est effacée au bout d'une heure. Les traces des messages WhatsApp (heure du dernier message, messages non remis) sont effacées 30 jours après la dernière activité. Le journal du compte (connexions, adresses IP, appareils) est gardé 6 mois, puis effacé tout seul.
+Les données du compte et des paiements sont gardées tant que le compte existe, puis pendant la durée exigée par la loi pour les pièces comptables. Les rapports de panne sont gardés 12 mois. L'heure des questions de l'assistant IA est effacée au bout d'une heure. Les traces des messages WhatsApp (heure du dernier message, messages non remis) sont effacées 30 jours après la dernière activité. Le journal du compte (connexions, adresses IP, appareils) est gardé 6 mois, puis effacé tout seul. Une demande d'essai est gardée 12 mois, puis effacée toute seule, sauf si l'essai aboutit à un abonnement : elle est alors gardée tant que la boutique est abonnée ; l'empreinte de l'adresse IP est effacée au bout de 7 jours.
 
 ## 5. Vos droits
 
