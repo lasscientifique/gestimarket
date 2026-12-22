@@ -1,6 +1,6 @@
 # Personal data
 
-Version 2026-12-16, completed on 2026-12-21 (trial requests, point 2) · Publisher: Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com · Translation: the French version prevails.
+Version 2026-12-16, completed on 2026-12-21 and 2026-12-22 (trial requests on the website or on WhatsApp, point 2) · Publisher: Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com · Translation: the French version prevails.
 
 ## 1. Who is responsible for what
 
@@ -19,7 +19,7 @@ Version 2026-12-16, completed on 2026-12-21 (trial requests, point 2) · Publish
 | WhatsApp messages sent to GestiMarket's number: number and time of the last message, GestiMarket messages not delivered (never the message text) | Send a code only if the person wrote within 24 hours, as WhatsApp requires |
 | Version of the terms accepted when the account was created | Proof of acceptance |
 | Server station address (if the mobile app or the Internet address is enabled) | Open the shop remotely |
-| Free trial request sent from gestimarket.shop/en/trial: name, role, phone numbers, e-mail, shop, country, city, district, answers to the questionnaire about the shop, name typed to accept the terms, accepted versions and date, a fingerprint of the IP address (never the address itself) | Prepare and follow up the trial, prove agreement to the terms, limit abusive submissions |
+| Free trial request made on the website (gestimarket.shop/en/trial) or on WhatsApp (the word TRIAL to +223 97 12 62 02): name, role, phone numbers, e-mail, shop, country, city, district, answers to the questionnaire about the shop, name typed or given to accept the terms, accepted versions and date, a fingerprint of the IP address for the website (never the address itself); on WhatsApp, the answers of a request not yet finished, kept while it is being finished | Prepare and follow up the trial, prove agreement to the terms, limit abusive submissions |
 | Crash reports: error message, screen, device type, version, without any business data (can be turned off: Settings → Security) | Fix errors |
 | Account log: sign-up, sign-ins (date, IP address, device type, sign-in method), password and e-mail changes, codes requested, wrong passwords or codes typed in GestiMarket (never the password or code itself) | Account security: spot hacking and warn the shop, help with sign-in problems |
 | AI assistant, if turned on: time of each question asked by the assistant, for the account (never the question or the answer) | Limit the number of questions (120 per hour) |
@@ -33,7 +33,7 @@ At Supabase, in Ireland (European Union). Traffic to the shop's Internet address
 
 ## 4. How long
 
-Account and payment data is kept while the account exists, then for the period required by law for accounting records. Crash reports are kept for 12 months. The time of the AI assistant's questions is erased after one hour. WhatsApp message records (time of the last message, messages not delivered) are erased 30 days after the last activity. The account log (sign-ins, IP addresses, devices) is kept for 6 months, then erased automatically. A trial request is kept for 12 months, then erased automatically, unless the trial leads to a subscription: it is then kept for as long as the shop subscribes; the IP address fingerprint is erased after 7 days.
+Account and payment data is kept while the account exists, then for the period required by law for accounting records. Crash reports are kept for 12 months. The time of the AI assistant's questions is erased after one hour. WhatsApp message records (time of the last message, messages not delivered) are erased 30 days after the last activity. The account log (sign-ins, IP addresses, devices) is kept for 6 months, then erased automatically. A trial request is kept for 12 months, then erased automatically, unless the trial leads to a subscription: it is then kept for as long as the shop subscribes; the IP address fingerprint is erased after 7 days. The answers of a request started on WhatsApp but not finished are erased 7 days after the last message, or at once if you write STOP.
 
 ## 5. Your rights
 

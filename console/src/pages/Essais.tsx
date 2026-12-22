@@ -1,11 +1,14 @@
-// Demandes d'essai gratuit (Console 1.6) : envoyées depuis gestimarket.shop/essai/ (et /en/trial/).
-// Liste par statut, fiche complète (réponses au questionnaire, accord aux conditions), suivi Eden Dev (cadre
-// « Réservé à Eden Dev » du formulaire papier), liaison avec la boutique, effacement sur demande (Direction).
-// Base : supabase/gestimarket_demandes_essai.sql (gm_console_essais, gm_console_essai, gm_console_essai_suivi,
-// gm_console_essai_effacer). Rôles : Direction et Assistance.
+// Demandes d'essai gratuit (Console 1.6) : envoyées depuis gestimarket.shop/essai/ (et /en/trial/), ou par WhatsApp
+// (Console 1.7 : le commerçant écrit ESSAI, un robot pose les questions).
+// Liste par statut et par source, fiche complète (réponses au questionnaire, accord aux conditions), suivi Eden Dev
+// (cadre « Réservé à Eden Dev » du formulaire papier), liaison avec la boutique, effacement sur demande (Direction).
+// Conversations WhatsApp en cours (pas encore finies) : écrire au commerçant, arrêter ou rendre le robot, effacer.
+// Base : supabase/gestimarket_demandes_essai.sql et gestimarket_essai_whatsapp.sql (gm_console_essais,
+// gm_console_essai, gm_console_essai_suivi, gm_console_essai_effacer, gm_console_essais_wa,
+// gm_console_essai_wa_action). Rôles : Direction et Assistance.
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, ClipboardCheck, Link2, MessageCircle, Printer, RefreshCw, Save, Search, Store, Trash2 } from "lucide-react";
+import { ArrowLeft, Bot, ClipboardCheck, Link2, MessageCircle, Pause, Play, Printer, RefreshCw, Save, Search, Store, Trash2 } from "lucide-react";
 import type { Me, Nav } from "../App";
 import { openUrl, rpc, waLink } from "../lib/sb";
 import { ago, dateOnly, dateTime, type Tone } from "../lib/fmt";
@@ -20,6 +23,12 @@ export const ESSAI_STATUT: Record<string, [string, Tone]> = {
   perdue: ["Perdue", "default"],
 };
 
+const SOURCES: [string, string][] = [
+  ["", "Toutes sources"],
+  ["site", "Site"],
+  ["whatsapp", "WhatsApp"],
+];
+
 const FILTRES: [string, string][] = [
   ["a_traiter", "À traiter"],
   ["en_cours", "En cours"],
@@ -31,7 +40,12 @@ const FILTRES: [string, string][] = [
 type Row = {
   id: string; numero: string; created_at: string; statut: string; nom: string; boutique: string; ville: string; pays: string;
   types: string[]; whatsapp: string; email: string; formule: string; demarrage: string; langue: string; suivi_par_email: string;
-  debut: string | null; fin: string | null; store_code: string | null;
+  debut: string | null; fin: string | null; store_code: string | null; source?: string;
+};
+
+type Conversation = {
+  phone: string; nom: string | null; boutique: string | null; ville: string | null; langue: string | null; step: string | null;
+  pos: number | null; total: number | null; created_at: string; updated_at: string; paused_until: string | null;
 };
 
 type Suivi = Partial<Record<"serveur" | "appareils" | "produits" | "formule_conseillee" | "debut" | "fin" | "appel_j3" | "rappel" | "resultat" | "notes", string>>;
@@ -39,7 +53,7 @@ type Suivi = Partial<Record<"serveur" | "appareils" | "produits" | "formule_cons
 type Demande = Row & {
   updated_at: string; fonction: string; telephone: string; quartier: string; date_souhaitee: string;
   fiche: { titre: string; lignes: { q: string; r: string }[] }[];
-  accords: { signature: string; at: string; versions: Record<string, string> };
+  accords: { signature: string; at: string; canal?: string; versions: Record<string, string> };
   suivi: Suivi; store_id: string | null;
 };
 
@@ -67,15 +81,28 @@ export function Essais({ me, nav, id }: { me: Me; nav: Nav; id?: string }) {
 
 function EssaiList({ nav }: { nav: Nav }) {
   const [filtre, setFiltre] = useState("a_traiter");
+  const [source, setSource] = useState("");
   const [q, setQ] = useState("");
   const [search, setSearch] = useState("");
-  const { data, error, busy, reload } = useLoad(() => rpc<Liste>("gm_console_essais", { p_filtre: filtre, p_search: search }), [filtre, search]);
+  const { data, error, busy, reload } = useLoad(
+    () => rpc<Liste>("gm_console_essais", { p_filtre: filtre, p_search: search, p_source: source }),
+    [filtre, search, source],
+  );
   return (
     <div className="stack-lg">
       <p className="muted">
-        Demandes envoyées depuis la page <strong>gestimarket.shop/essai</strong>. Prenez une demande en main dès qu'elle arrive : le commerçant
-        attend un message sur WhatsApp sous 1 jour ouvré.
+        Demandes envoyées depuis la page <strong>gestimarket.shop/essai</strong> ou par <strong>WhatsApp</strong> (le commerçant écrit ESSAI au
+        +223 97 12 62 02 et un robot pose les questions). Prenez une demande en main dès qu'elle arrive : le commerçant attend un message sur
+        WhatsApp sous 1 jour ouvré.
       </p>
+      <Conversations />
+      <div className="chips">
+        {SOURCES.map(([k, l]) => (
+          <button key={k || "toutes"} className={`chip-btn${source === k ? " active" : ""}`} onClick={() => setSource(k)}>
+            {l}
+          </button>
+        ))}
+      </div>
       <div className="chips">
         {FILTRES.map(([k, l]) => (
           <button key={k} className={`chip-btn${filtre === k ? " active" : ""}`} onClick={() => setFiltre(k)}>
@@ -106,6 +133,7 @@ function EssaiList({ nav }: { nav: Nav }) {
                   <strong>{d.boutique}</strong> · {d.ville} ({d.pays}){" "}
                   <Badge tone={ESSAI_STATUT[d.statut]?.[1]}>{ESSAI_STATUT[d.statut]?.[0] ?? d.statut}</Badge>
                   {d.langue === "en" && <> <Badge>EN</Badge></>}
+                  {d.source === "whatsapp" && <> <Badge tone="success">WhatsApp</Badge></>}
                 </div>
                 <div>
                   {d.nom} · {phone(d.whatsapp)}{d.email ? ` · ${d.email}` : ""}
@@ -131,6 +159,94 @@ function EssaiList({ nav }: { nav: Nav }) {
         </div>
       )}
     </div>
+  );
+}
+
+/** Conversations WhatsApp pas encore finies : le robot pose les questions ; Eden Dev peut reprendre la main. */
+function Conversations() {
+  const toast = useToast();
+  const { data, error, reload } = useLoad(() => rpc<Conversation[]>("gm_console_essais_wa", {}), []);
+  const [efface, setEfface] = useState<Conversation | null>(null);
+  const [busy, setBusy] = useState("");
+  if (error) return <ErrorBox error={error} retry={reload} />;
+  if (!data?.length) return null;
+
+  const act = async (c: Conversation, action: "pause" | "reprendre" | "effacer") => {
+    setBusy(c.phone);
+    try {
+      await rpc("gm_console_essai_wa_action", { p_phone: c.phone, p_action: action });
+      toast.ok(action === "pause" ? "Robot arrêté pour 24 heures : vous répondez vous-même." : action === "reprendre"
+        ? "Robot rendu : il répond au prochain message du commerçant." : "Conversation effacée.");
+      reload();
+    } catch (e) {
+      toast.fail(e);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <section className="card">
+      <div className="card-head">
+        <h3 className="card-title"><Bot size={17} /> Conversations WhatsApp en cours ({data.length})</h3>
+        <button className="btn btn-sm" onClick={reload} aria-label="Actualiser"><RefreshCw size={15} /></button>
+      </div>
+      <p className="muted small">
+        Le robot pose les questions ; la demande arrive dans la liste quand le commerçant touche « J'accepte ». Si vous lui écrivez depuis
+        l'application WhatsApp Business, le robot se tait 24 heures pour ce numéro. Une conversation sans nouvelles est effacée après 7 jours.
+      </p>
+      <div className="pay-list">
+        {data.map((c) => (
+          <article key={c.phone} className="pay-card">
+            <div className="pay-main">
+              <div>
+                <strong>{c.boutique || c.nom || phone(c.phone)}</strong>
+                {c.ville ? ` · ${c.ville}` : ""}{" "}
+                {c.paused_until ? <Badge tone="warning">Robot arrêté</Badge> : <Badge tone="info">Robot actif</Badge>}
+                {c.langue === "en" && <> <Badge>EN</Badge></>}
+              </div>
+              <div>{[c.nom, phone(c.phone)].filter(Boolean).join(" · ")}</div>
+              <div className="muted small">
+                {c.step === "recap" ? "au résumé, n'a pas encore accepté" : c.pos ? `question ${c.pos} sur ${c.total}` : "vient de commencer"}
+                {" · "}dernier message {ago(c.updated_at)}
+                {c.paused_until && ` · robot muet jusqu'au ${dateTime(c.paused_until)}`}
+              </div>
+            </div>
+            <div className="pay-actions">
+              <button className="btn btn-sm" title="Écrire sur WhatsApp" onClick={() => void openUrl(waLink(c.phone))}>
+                <MessageCircle size={14} />
+              </button>
+              {c.paused_until ? (
+                <button className="btn btn-sm" disabled={busy === c.phone} onClick={() => void act(c, "reprendre")}>
+                  <Play size={14} /> Rendre au robot
+                </button>
+              ) : (
+                <button className="btn btn-sm" disabled={busy === c.phone} onClick={() => void act(c, "pause")}>
+                  <Pause size={14} /> Arrêter le robot
+                </button>
+              )}
+              <button className="btn btn-sm btn-danger-outline" title="Effacer la conversation" disabled={busy === c.phone} onClick={() => setEfface(c)}>
+                <Trash2 size={14} />
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
+      {efface && (
+        <ActionModal
+          title="Effacer la conversation"
+          intro={<>Les réponses déjà données par {efface.nom || phone(efface.phone)} sont effacées. S'il écrit de nouveau ESSAI, le robot recommence au début.</>}
+          reason={false}
+          confirm="Effacer"
+          danger
+          onClose={() => setEfface(null)}
+          onSubmit={async () => {
+            await act(efface, "effacer");
+            setEfface(null);
+          }}
+        />
+      )}
+    </section>
   );
 }
 
@@ -209,7 +325,8 @@ function EssaiDetail({ id, nav, me }: { id: string; nav: Nav; me: Me }) {
           </h3>
           <span className="muted small">
             {x.numero} · reçue {dateTime(x.created_at)}
-            {x.langue === "en" ? " · page en anglais" : ""}
+            {x.source === "whatsapp" ? " · par WhatsApp" : " · par le site"}
+            {x.langue === "en" ? (x.source === "whatsapp" ? " · conversation en anglais" : " · page en anglais") : ""}
           </span>
         </div>
         <div className="grid-2">
@@ -229,7 +346,8 @@ function EssaiDetail({ id, nav, me }: { id: string; nav: Nav; me: Me }) {
           </dl>
         </div>
         <p className="muted small">
-          Conditions acceptées le {dateTime(x.accords?.at)} par « {x.accords?.signature} » · versions : essai {x.accords?.versions?.essai},
+          Conditions acceptées {x.accords?.canal === "whatsapp" ? "sur WhatsApp (bouton « J'accepte ») " : ""}le {dateTime(x.accords?.at)} par
+          « {x.accords?.signature} » · versions : essai {x.accords?.versions?.essai},
           conditions d'utilisation {x.accords?.versions?.conditions}, données personnelles {x.accords?.versions?.donnees}.
         </p>
       </section>
