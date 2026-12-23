@@ -398,7 +398,7 @@ export async function exportPdf(opts: {
   const k = Math.min(boxW / canvas.width, boxH / canvas.height);
   const iw = canvas.width * k;
   const ih = canvas.height * k;
-  doc.addImage(canvas.toDataURL("image/png"), "PNG", 12 + (boxW - iw) / 2, 24 + (boxH - ih) / 2, iw, ih);
+  doc.addImage(canvas.toDataURL("image/png"), "PNG", 12 + (boxW - iw) / 2, 24 + (boxH - ih) / 2, iw, ih, undefined, "FAST");
 
   // 2. Liste des meubles.
   newPage();
@@ -465,7 +465,7 @@ export async function exportPdf(opts: {
       i.src = shot;
     });
     const s = Math.min(boxW / img.width, (PH - 34) / img.height);
-    doc.addImage(shot, "PNG", 12 + (boxW - img.width * s) / 2, 24, img.width * s, img.height * s);
+    doc.addImage(shot, "PNG", 12 + (boxW - img.width * s) / 2, 24, img.width * s, img.height * s, undefined, "FAST");
   }
 
   // 4. Contenu des meubles (en option).
