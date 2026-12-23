@@ -44,6 +44,7 @@ export const PAGE_HELP: Record<string, PageHelp> = {
     steps: [
       tl("Tapez le nom, la catégorie, ou scannez le code-barres."),
       tl("Lisez le meuble, l'étage et la case en grand ; le meuble clignote sur le plan. Ses autres emplacements (réserve, frigo) sont listés."),
+      tl("Vue 3D : l'article sort du rayon et tourne devant vous, avec son prix et son stock ; « Remettre en rayon » (✕) le range."),
     ],
     tips: [
       tl("Disponible depuis n'importe quel écran avec Ctrl+K, même pour les caissiers."),
@@ -125,6 +126,7 @@ export const PAGE_HELP: Record<string, PageHelp> = {
       tl("Créez les produits ou importez votre fichier Excel (« Importer »). Chaque produit a un code-barres : scannez l'emballage ou gardez le code interne proposé."),
       tl("Conditionnements : ajoutez « Carton de 12 » ou « Sac de 50 kg » avec leur propre code-barres et prix ; la caisse décompte le stock automatiquement."),
       tl("Cochez des produits pour imprimer leurs étiquettes ou les ranger en une fois dans un emplacement."),
+      tl("Avec une photo, la fiche montre l'article en 3D, tel qu'il paraîtra dans les rayons. « Préparer la 3D » passe tous les produits en revue : bonnes photos, photos à reprendre, produits sans photo."),
     ],
     tips: [
       tl("Le stock ne se modifie pas ici : utilisez « Achats / réceptions » ou « Stock & inventaire » pour garder la traçabilité."),
@@ -148,7 +150,9 @@ export const PAGE_HELP: Record<string, PageHelp> = {
     tips: [
       tl("En 3D, un meuble déplacé s'aligne tout seul sur les murs et ses voisins ; s'il chevauche un autre meuble, il revient à sa place."),
       tl("« Répéter ×3 » crée une rangée de meubles identiques avec des allées de 1,30 m."),
-      tl("Appareil lent : la 3D passe en qualité « Simple » ; si elle reste lente, GestiMarket propose le plan vu de dessus."),
+      tl("En 3D, les rayons montrent vos vrais produits, à leur taille, avec leur prix ; ils se vident quand le stock baisse. Une case en rupture reste vide avec son étiquette."),
+      tl("Une photo qui donne un bel article en 3D : l'article seul, de face, bien éclairé, sur un fond uni. « Préparer les produits » montre celles à reprendre."),
+      tl("Trois qualités de 3D : « Réaliste », « Équilibrée » et « Simple ». Sur un appareil lent, GestiMarket descend tout seul d'une qualité ; si la 3D reste lente, il propose le plan vu de dessus."),
       tl("Ctrl+C puis Ctrl+V copie des meubles, aussi vers un autre niveau ; « Dupliquer le niveau » copie tout un étage avec ses meubles."),
       tl("Cochez « Entrée principale du niveau » sur une porte : le chemin de « Localiser un produit » part de là."),
       tl("Créez vos propres meubles (« Meuble personnalisé ») et choisissez leur dessin en 3D : vous n'êtes pas limité à la palette."),
@@ -272,6 +276,8 @@ export const TIPS: Record<string, string> = {
   categories:
     tl("Arborescence sans limite : Catégorie (Alimentation) → Sous-catégorie (Riz) → Famille (Riz local)… Filtrer sur une catégorie affiche les produits de toute sa descendance."),
   sku: tl("Code article interne de votre magasin (ex. RIZ-001). Il complète le code-barres et se cherche partout."),
+  shape3d:
+    tl("L'article tel qu'il paraîtra dans les rayons en 3D. GestiMarket devine sa forme et sa taille avec la photo, le nom et la catégorie ; corrigez-les seulement si besoin. Une bonne photo : l'article seul, de face, bien éclairé, sur un fond uni."),
   packagings:
     tl("Le même produit vendu en plusieurs formats : « Carton de 12 » contient 12 bouteilles. Scanner le code du carton ajoute 1 carton au ticket et retire 12 bouteilles du stock."),
   variants:

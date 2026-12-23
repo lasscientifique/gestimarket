@@ -584,7 +584,7 @@ fn migration_from_version_1_keeps_existing_data() {
     .unwrap();
     db::migrate_for_test(&conn).unwrap();
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-    assert_eq!(count("PRAGMA user_version"), 20);
+    assert_eq!(count("PRAGMA user_version"), 21);
     assert_eq!(count("SELECT COUNT(*) FROM sales"), 3);
     assert_eq!(count("SELECT COUNT(*) FROM sale_items"), 2, "pas de suppression en cascade");
     assert_eq!(count("SELECT COUNT(*) FROM sale_payments"), 2);
@@ -1158,7 +1158,7 @@ fn migration_6_turns_blocs_into_plan_fixtures() {
     .unwrap();
     db::migrate_for_test(&conn).unwrap();
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-    assert_eq!(count("PRAGMA user_version"), 20);
+    assert_eq!(count("PRAGMA user_version"), 21);
     assert_eq!(count("SELECT COUNT(*) FROM pragma_foreign_key_check"), 0);
     assert_eq!(count("SELECT COUNT(*) FROM fixtures"), 2);
     // Bloc A : 2 étages × 2 cases (la case manquante de l'étage 2 est créée).
@@ -1262,11 +1262,65 @@ fn plan_3d_heights_models_and_layout_wizard() {
     let fill = plan::floor_fill(&conn, gondola.floor_id).unwrap();
     assert_eq!(fill.len(), 1);
     assert_eq!((fill[0].fixture_id, fill[0].level, fill[0].section, fill[0].products), (gondola.id, 1, 1, 1));
+    let it = &fill[0].items[0];
+    assert_eq!((it.id, it.name.as_str(), it.price, it.stock, it.primary), (prod, "Lait UHT", 700, Some(10.0), true));
+    assert_eq!((it.shape.as_deref(), it.height_cm), (None, None), "forme et taille automatiques au départ");
     let again = plan::LayoutInput {
         floor_id: Some(gondola.floor_id), name: None, width: 10.0, depth: 8.0, entry: "bottom".into(), storage_room: false,
         business_type: None, ..Default::default()
     };
     assert!(plan::generate_layout(&mut conn, &admin, again).is_err());
+}
+
+/// 0.43 « Rayons vrais » : forme et taille d'un article, contenu réel de chaque case, nouvelle photo.
+#[test]
+fn products_in_3d_shape_height_and_shelf_contents() {
+    let (mut conn, admin) = setup();
+    let set = |conn: &mut Connection, id: i64, shape: Option<&str>, height_cm: Option<f64>, image_id: Option<i64>| {
+        catalog::set_shape3d(conn, &admin, id, &catalog::Shape3dInput { shape: shape.map(Into::into), height_cm, image_id })
+    };
+    let huile = product(&mut conn, &admin, "Huile 1 L", 900, 1200, 6.0);
+    let sucre = product(&mut conn, &admin, "Sucre 1 kg", 500, 650, 3.0);
+    let p = set(&mut conn, huile, Some("round"), Some(28.5), None).unwrap();
+    assert_eq!((p.shape3d.as_deref(), p.height_cm), (Some("round"), Some(28.5)));
+    assert!(set(&mut conn, huile, Some("cube"), None, None).is_err(), "forme inconnue");
+    assert!(set(&mut conn, huile, None, Some(900.0), None).is_err(), "taille impossible");
+    assert!(set(&mut conn, huile, None, None, Some(9999)).is_err(), "photo inconnue");
+    let kept = catalog::get_product(&conn, huile).unwrap();
+    assert_eq!((kept.shape3d.as_deref(), kept.height_cm), (Some("round"), Some(28.5)), "un refus ne change rien");
+
+    // Nouvelle photo : l'ancienne est effacée quand plus rien ne l'utilise. Enregistrer la fiche ensuite (comme le
+    // ferait un appareil resté en 0.42) garde la forme et la taille.
+    let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    let (one, two) = (media::save(&conn, "image/png", png).unwrap(), media::save(&conn, "image/png", png).unwrap());
+    set(&mut conn, huile, Some("round"), Some(28.5), Some(one)).unwrap();
+    let p = set(&mut conn, huile, Some("round"), Some(28.5), Some(two)).unwrap();
+    assert_eq!(p.image_id, Some(two));
+    assert!(media::get(&conn, one).unwrap().is_none(), "ancienne photo effacée");
+    // Sans photo donnée, celle du produit reste ; zéro centimètre veut dire « automatique ».
+    let p = set(&mut conn, huile, None, Some(0.0), None).unwrap();
+    assert_eq!((p.shape3d, p.height_cm, p.image_id), (None, None, Some(two)));
+
+    // Deux produits dans la même case, l'un des deux aussi dans une autre : emplacement principal reconnu.
+    let types = plan::get(&conn).unwrap().types;
+    let shelf = types.iter().find(|t| t.code == "gondole").unwrap().id;
+    let go = plan::create_fixture(&conn, None, plan::FixtureInput { type_id: Some(shelf), ..Default::default() }).unwrap();
+    let slots = plan::contents(&conn, go.id).unwrap().slots;
+    for (pid, slot) in [(sucre, 0), (huile, 0), (huile, 1)] {
+        plan::put(&mut conn, &admin, plan::PutInput { product_id: pid, location_id: slots[slot].id, from_location_id: None, primary: None }).unwrap();
+    }
+    let fill = plan::floor_fill(&conn, go.floor_id).unwrap();
+    assert_eq!(fill.len(), 2);
+    let names = |c: &plan::CellFill| c.items.iter().map(|i| (i.name.clone(), i.primary)).collect::<Vec<_>>();
+    let shared = fill.iter().find(|c| c.products == 2).unwrap();
+    assert_eq!(names(shared), vec![("Huile 1 L".to_string(), true), ("Sucre 1 kg".to_string(), true)], "photo d'abord");
+    let other = fill.iter().find(|c| c.products == 1).unwrap();
+    assert_eq!(names(other), vec![("Huile 1 L".to_string(), false)]);
+    // Vente du dernier sucre : la case reste, son stock tombe à zéro.
+    conn.execute("UPDATE products SET stock = 0 WHERE id = ?1", [sucre]).unwrap();
+    let fill = plan::floor_fill(&conn, go.floor_id).unwrap();
+    let empty = fill.iter().flat_map(|c| &c.items).find(|i| i.id == sucre).unwrap();
+    assert_eq!(empty.stock, Some(0.0));
 }
 
 #[test]
@@ -1437,7 +1491,7 @@ fn migration_to_pin_only_staff() {
     .unwrap();
     db::migrate_for_test(&conn).unwrap();
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-    assert_eq!(count("PRAGMA user_version"), 20);
+    assert_eq!(count("PRAGMA user_version"), 21);
     // Plus de mot de passe, sauf pour l'administrateur qui n'a pas encore de PIN.
     assert_eq!(count("SELECT COUNT(*) FROM users WHERE password_hash <> ''"), 1);
     assert_eq!(count("SELECT internet_access FROM users WHERE id = 1"), 1);

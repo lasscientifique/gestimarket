@@ -1043,4 +1043,6 @@ export const EN_MESSAGES: Record<string, string> = {
   "Salon 4 places (canapé, fauteuils et table basse)": "4-seat lounge (sofa, armchairs and coffee table)",
   "Sièges inconnus : chaises, fauteuils club, rotin ou plastique, tabourets.": "Unknown seats: chairs, club, rattan or plastic armchairs, stools.",
   "Sièges inconnus : chaises, fauteuils, fauteuils plastique ou mixte.": "Unknown seats: chairs, armchairs, plastic armchairs or mixed.",
+  "Forme inconnue : choisissez boîte, bouteille ou conserve, ou souple.": "Unknown shape: choose box, bottle or can, or soft.",
+  "La hauteur de l'article doit être comprise entre 1 et 300 cm.": "The height of the item must be between 1 and 300 cm.",
 };

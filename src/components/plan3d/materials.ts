@@ -81,37 +81,49 @@ export const isTransparent = (key: string) => key.startsWith("glass") || key.sta
 
 const floorCache = new Map<string, THREE.CanvasTexture>();
 
-/** Texture du sol (carrelage, béton, parquet, lino) ; un motif couvre `size` mètres. */
-export function floorTexture(style: string): { texture: THREE.CanvasTexture; size: number } {
+/** Couleur moyenne de chaque sol (reflets de la pièce). */
+export const FLOOR_COLOR: Record<string, string> = { tiles: "#e9e6e0", wood: "#b78a5c", concrete: "#aeaca7", lino: "#ddd6c9" };
+
+/** Texture du sol (carrelage, béton, parquet, lino) ; un motif couvre `size` mètres. `fine` : dessin quatre fois plus net. */
+export function floorTexture(style: string, fine = false): { texture: THREE.CanvasTexture; size: number } {
   const size = style === "wood" ? 2.4 : style === "tiles" ? 1.2 : 2;
-  let tex = floorCache.get(style);
+  const key = `${style}|${fine}`;
+  let tex = floorCache.get(key);
   if (!tex) {
     const c = document.createElement("canvas");
-    c.width = c.height = 256;
+    const k = fine ? 4 : 1;
+    c.width = c.height = 256 * k;
     const g = c.getContext("2d")!;
+    g.scale(k, k);
     const rand = mulberry(7);
+    // Grain : points quatre fois plus fins et plus nombreux sur le dessin net.
+    const dot = 2 / k;
+    const many = fine ? 5 : 1;
     if (style === "tiles") {
-      // 2 × 2 carreaux de 60 cm, joints gris clair.
+      // 2 × 2 carreaux de 60 cm, joints gris clair, légère nuance d'un carreau à l'autre.
       for (let i = 0; i < 2; i++) {
         for (let j = 0; j < 2; j++) {
-          const v = 236 + Math.floor(rand() * 10);
-          g.fillStyle = `rgb(${v},${v - 2},${v - 6})`;
+          const v = 234 + Math.floor(rand() * 10);
+          const l = g.createLinearGradient(i * 128, j * 128, i * 128 + 128, j * 128 + 128);
+          l.addColorStop(0, `rgb(${v + 2},${v},${v - 4})`);
+          l.addColorStop(1, `rgb(${v - 3},${v - 5},${v - 9})`);
+          g.fillStyle = l;
           g.fillRect(i * 128, j * 128, 128, 128);
-          for (let k = 0; k < 160; k++) {
-            const s = 225 + Math.floor(rand() * 25);
-            g.fillStyle = `rgba(${s},${s},${s - 4},0.5)`;
-            g.fillRect(i * 128 + rand() * 128, j * 128 + rand() * 128, 2, 2);
+          for (let n = 0; n < 160 * many; n++) {
+            const s = 218 + Math.floor(rand() * 32);
+            g.fillStyle = `rgba(${s},${s},${s - 4},0.45)`;
+            g.fillRect(i * 128 + rand() * 128, j * 128 + rand() * 128, dot, dot);
           }
         }
       }
-      g.strokeStyle = "#c9c4bb";
-      g.lineWidth = 3;
-      for (let k = 0; k <= 2; k++) {
+      g.strokeStyle = "#c3beb5";
+      g.lineWidth = fine ? 1.1 : 3;
+      for (let n = 0; n <= 2; n++) {
         g.beginPath();
-        g.moveTo(k * 128, 0);
-        g.lineTo(k * 128, 256);
-        g.moveTo(0, k * 128);
-        g.lineTo(256, k * 128);
+        g.moveTo(n * 128, 0);
+        g.lineTo(n * 128, 256);
+        g.moveTo(0, n * 128);
+        g.lineTo(256, n * 128);
         g.stroke();
       }
     } else if (style === "wood") {
@@ -124,42 +136,57 @@ export function floorTexture(style: string): { texture: THREE.CanvasTexture; siz
           const t = 150 + Math.floor(rand() * 40);
           g.fillStyle = `rgb(${t + 40},${t},${t - 50})`;
           g.fillRect(x, r * plank, len, plank);
-          g.strokeStyle = "rgba(60,35,15,0.35)";
+          g.lineWidth = fine ? 0.6 : 1;
+          g.strokeStyle = "rgba(60,35,15,0.4)";
           g.strokeRect(x, r * plank, len, plank);
-          for (let k = 0; k < 6; k++) {
-            g.strokeStyle = `rgba(90,55,25,${0.08 + rand() * 0.1})`;
+          for (let n = 0; n < 6 * many; n++) {
+            g.lineWidth = fine ? 0.25 + rand() * 0.5 : 1;
+            g.strokeStyle = `rgba(90,55,25,${0.06 + rand() * 0.12})`;
             g.beginPath();
             const yy = r * plank + rand() * plank;
             g.moveTo(x, yy);
-            g.lineTo(x + len, yy + (rand() - 0.5) * 4);
+            g.bezierCurveTo(x + len * 0.3, yy + (rand() - 0.5) * 3, x + len * 0.7, yy + (rand() - 0.5) * 3, x + len, yy + (rand() - 0.5) * 3);
             g.stroke();
           }
           x += len;
         }
       }
     } else if (style === "concrete") {
-      g.fillStyle = "#b8b6b1";
+      g.fillStyle = "#b2b0ab";
       g.fillRect(0, 0, 256, 256);
-      for (let k = 0; k < 4000; k++) {
+      // Grandes taches pâles, puis grain.
+      for (let n = 0; n < 26; n++) {
+        const [x, y, r] = [rand() * 256, rand() * 256, 18 + rand() * 40];
+        const v = rand() > 0.5 ? 255 : 90;
+        for (const ox of [-256, 0, 256])
+          for (const oy of [-256, 0, 256]) {
+            const l = g.createRadialGradient(x + ox, y + oy, 0, x + ox, y + oy, r);
+            l.addColorStop(0, `rgba(${v},${v},${v},0.07)`);
+            l.addColorStop(1, `rgba(${v},${v},${v},0)`);
+            g.fillStyle = l;
+            g.fillRect(x + ox - r, y + oy - r, r * 2, r * 2);
+          }
+      }
+      for (let n = 0; n < 4000 * many; n++) {
         const s = 150 + Math.floor(rand() * 70);
-        g.fillStyle = `rgba(${s},${s},${s - 3},0.35)`;
-        g.fillRect(rand() * 256, rand() * 256, 1 + rand() * 2, 1 + rand() * 2);
+        g.fillStyle = `rgba(${s},${s},${s - 3},0.3)`;
+        g.fillRect(rand() * 256, rand() * 256, (1 + rand() * 2) / k, (1 + rand() * 2) / k);
       }
     } else {
       // Lino clair moucheté.
-      g.fillStyle = "#e7e1d6";
+      g.fillStyle = "#e4ddd1";
       g.fillRect(0, 0, 256, 256);
-      for (let k = 0; k < 1800; k++) {
-        const s = 190 + Math.floor(rand() * 50);
+      for (let n = 0; n < 1800 * many; n++) {
+        const s = 185 + Math.floor(rand() * 55);
         g.fillStyle = `rgba(${s},${s - 6},${s - 14},0.5)`;
-        g.fillRect(rand() * 256, rand() * 256, 2, 2);
+        g.fillRect(rand() * 256, rand() * 256, dot, dot);
       }
     }
     tex = new THREE.CanvasTexture(c);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
-    floorCache.set(style, tex);
+    tex.anisotropy = fine ? 8 : 4;
+    floorCache.set(key, tex);
   }
   return { texture: tex, size };
 }

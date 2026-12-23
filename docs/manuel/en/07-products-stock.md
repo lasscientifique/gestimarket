@@ -40,6 +40,12 @@ With the **PRO** and **BUSINESS** plans, the shop shows the products it chooses 
 
 Shop plan: place the fixtures (gondolas, fridges, displays…) at their real size, on one or several floors, then store the products on their **shelves** and **slots**. The plan is shown from above or in **3D**, with the stock state or the sales of each fixture.
 
+**Your real products in 3D**: in the 3D view, each slot shows its products, at their real size, with their photo and a price label. The shelf **empties as the stock goes down**; when out of stock, the spot stays empty with its label. A product without a photo gets a simple packaging in the colour of its category, with its name.
+
+- **A good photo**: the item **alone**, **from the front**, **well lit**, on a **plain background** (a white sheet of paper is enough). GestiMarket removes the background and builds the 3D item on the device, without the Internet.
+- **Product sheet**, **In 3D on the shelves** box: the preview turns, and a message says if the photo must be retaken. The **shape** (box, bottle or can, soft) and the **height** are worked out from the photo, the name ("1 L", "5 kg") and the category; correct them only if needed.
+- **Prepare the products** (Shop plan) or **Prepare the 3D** (Products): the list of good photos, photos to retake and products without a photo. Change the photo, the shape or the height right there; it is saved at once.
+
 **Placing a fixture**: drag it from the palette onto the plan, or click it: it is placed in the centre of the view, at the nearest free spot. By touch (tablet, phone): tap the fixture in the palette, then the spot on the plan. On a phone, the palette opens with the **Fixtures** button; search for a fixture by name. The fixture panel sets its position (**X**, **Y**), **angle**, **level** and **seats**. **Select** (by touch): a box or taps pick several fixtures. **Ctrl + C** then **Ctrl + V** copies fixtures, also to another level; **Duplicate level** copies a whole floor with its fixtures.
 
 **Restaurant, pastry shop, bar**: the palette has two more families. **Dining room**: round, square and rectangular tables, booths, benches, standing tables, chairs, stools, armchairs (club, rattan, plastic), 2- and 3-seat sofas, poufs, baby high chairs, lounge corners (armchairs and coffee table, or sofa, armchairs and coffee table) and parasols. **Kitchen and bakehouse**: worktops, cooker, ovens, bread oven, pastry rack trolley, sink. A table is numbered by its code (**T1**, **T2**…); its number of seats can be changed in its panel (a table for 4 pushed to 5), like its **seats**: chairs, club armchairs, rattan armchairs or plastic armchairs (stools for a standing table). Armchairs take more room: the table grows around its top, and a message warns if there is no room. A lounge corner is numbered like a table. The plan counts the **covers on the level**; the printout and the PDF list the tables and their seats. In **Create my shop**, a restaurant, pastry shop or bar picks its **format** (table service or fast food; sales or tea room; bar or maquis), the **covers wanted**, a **terrace** in front of the entrance, the **kitchen** or **bakehouse** at the back and the **seats**: chairs, armchairs, plastic armchairs (offered by default for a maquis) or chairs and lounge corners near the entrance.
@@ -48,12 +54,12 @@ Shop plan: place the fixtures (gondolas, fridges, displays…) at their real siz
 
 **Plan versions**: in edit mode, the **Versions** button saves the plan as it is, under a name (for example "Before the holidays"). **Go back** puts the levels, fixtures and placed products back as they were in that version (manager PIN). The current plan is first kept in the versions, so you can undo this. Stock does not change. An **auto** copy is also made automatically before a big change: stocked fixture or level deleted, plan redrawn by the assistant, building drawing changed.
 
-**Slow 3D**: if the 3D stutters in "Realistic", it switches to "Simple" on its own (once per device); the button at the top of the 3D switches it back to "Realistic". If it is still slow in "Simple", a banner offers the top view, which is smoother; this choice is remembered on the device.
+**Slow 3D**: the 3D has three qualities, **Realistic**, **Balanced** and **Simple**; the button at the top of the 3D changes it. A computer starts in "Realistic", a phone in "Balanced". If the 3D stutters, GestiMarket goes down one quality on its own. If it is still slow in "Simple", a banner offers the top view, which is smoother; this choice is remembered on the device.
 
 ## Locating a product
 
 **Ctrl + K** or Locate a product: type the name or scan the barcode.
 
 - **Top**: the fixture blinks on the plan.
-- **3D and path**: the shop in 3D, with the path from the entrance. **I am here**: tap the floor where you are; the path and the visit start from there.
+- **3D and path**: the shop in 3D, with the path from the entrance. The item **comes off the shelf and turns** in front of you, with its price and stock; ✕ puts it back. **I am here**: tap the floor where you are; the path and the visit start from there.
 - **Visit**: the camera starts at the entrance, at eye level, and **walks by itself** to the fixture, then shows the shelf and slot. Pause, restart, ×2 speed, “Look around” to walk freely, full screen on phones.

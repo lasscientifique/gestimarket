@@ -352,6 +352,17 @@ try {
     places.length === 1 && places[0].primary && places[0].fixture_code === "FR1" && places[0].level === 3,
     JSON.stringify(places[0] ?? {}),
   );
+  // 0.43 « Rayons vrais » : forme et hauteur de l'article, contenu réel de la case avec son prix et son stock.
+  const shaped = await rpc("product_shape_set", { id: coca.id, input: { shape: "round", height_cm: 11.5 } }, admin);
+  const badShape = await rpc("product_shape_set", { id: coca.id, input: { shape: "cube", height_cm: null } }, admin).then(() => "accepté", (e) => e.message);
+  check("article en 3D : forme et hauteur enregistrées, forme inconnue refusée", shaped.shape3d === "round" && shaped.height_cm === 11.5 && /Forme inconnue/.test(badShape), badShape);
+  const cell = (await rpc("plan_floor_fill", { floor_id: fridge.floor_id }, admin)).find((x) => x.items?.some((i) => i.id === coca.id));
+  const onShelf = cell?.items.find((i) => i.id === coca.id);
+  check(
+    "rayons vrais : la case du frigo contient l'article, son prix, son stock et sa forme",
+    cell?.level === 3 && onShelf?.price === 500 && onShelf?.stock === 48 && onShelf?.shape === "round",
+    JSON.stringify(cell ?? {}),
+  );
   await pc.goto(`${SRV}/#/locations`);
   // Vue 3D (par défaut si WebGL) : canevas affiché, visite ; puis plan vu de dessus pour la suite.
   const view3d = pc.getByRole("button", { name: "3D", exact: true });
@@ -367,6 +378,11 @@ try {
     }
     await pc.waitForTimeout(2500);
     await shot(pc, "12-plan-3d.png");
+    // Écran « Préparer les produits » : l'article rangé y est, sans photo.
+    await pc.getByRole("button", { name: "Préparer les produits" }).click();
+    await seen(pc, "Préparer les produits pour la 3D", "Coca-Cola 33 cl");
+    await shot(pc, "12b-preparer-les-produits.png");
+    await pc.getByRole("button", { name: "Terminé", exact: true }).click();
     await pc.getByRole("button", { name: "Visite", exact: true }).click();
     await pc.waitForTimeout(2000);
     await shot(pc, "13-plan-visite.png");
@@ -391,6 +407,13 @@ try {
   await shot(pc, "09-localiser-un-produit.png");
   // Visite guidée : la caméra marche toute seule de l'entrée jusqu'au frigo du produit.
   if (has3d) {
+    // En 3D, l'article sort du rayon : carte avec son prix et son stock (moteur 3D logiciel : lent).
+    await pc.locator(".finder-views button").filter({ hasText: "3D" }).click();
+    const card = pc.locator(".plan3d-found");
+    await card.waitFor({ timeout: 40_000 }).catch(() => {});
+    const cardText = await card.innerText().catch(() => "");
+    check("Localiser un produit : l'article sort du rayon en 3D", /Coca-Cola/.test(cardText) && /500/.test(cardText) && /48/.test(cardText), cardText.replace(/\s+/g, " "));
+    await shot(pc, "09c-article-sorti-du-rayon.png");
     await pc.locator(".finder-views button").filter({ hasText: "Visite" }).click();
     await pc.locator(".finder-tour").waitFor({ timeout: 20_000 }).catch(() => {});
     // La caméra avance (moteur 3D logiciel, peu d'images par seconde) : progression lue jusqu'à 25 s.

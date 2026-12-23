@@ -58,6 +58,7 @@ import type {
   SessionInfo,
   SessionUser,
   Settings,
+  Shape3d,
   StatementLine,
   LoyaltyMove,
   StockMovement,
@@ -384,6 +385,9 @@ export const api = {
   suguTaxonomy: () => call<SuguTaxonomy>("sugu_taxonomy"),
   suguSuggest: (name: string, aisle: string, brand: string) => call<SuguSuggestion[]>("sugu_suggest", { name, aisle, brand }),
   suguClassify: (ids: number[], code: string) => call<number>("sugu_classify", { ids, code }),
+  /** Article en 3D : forme (vide : automatique), hauteur en cm et, si elle est donnée, nouvelle photo principale. */
+  productShapeSet: (id: number, input: { shape: Shape3d | null; height_cm: number | null; image_id?: number }) =>
+    call<Product>("product_shape_set", { id, input }),
   productPhotosSet: (id: number, photos: number[]) => call<Product>("product_photos_set", { id, photos }),
   /** Couleurs et tailles : le PIN d'un responsable est demandé si le stock ou le prix d'une déclinaison change. */
   productVariantsSet: (id: number, axis: string | null, variants: VariantInput[], pin?: string) =>

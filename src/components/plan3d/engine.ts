@@ -3,20 +3,22 @@
 // Le dessin n'est recalculé que lorsque quelque chose bouge (ordinateurs modestes).
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import type { CellFill, Fixture, Floor } from "../../types";
-import { mediaUrl } from "../../lib/media";
+import type { CellFill, Fixture, Floor, ShelfItem } from "../../types";
 import { buildFixture, cellItems, disposeObject, type Built, type FixtureSpec, type Item } from "./models";
-import { floorTexture, surface, textTexture } from "./materials";
+import { floorTexture, FLOOR_COLOR, surface, textTexture } from "./materials";
+import { articleMesh, disposeMesh, makeArticle, photoCutout } from "./article";
+import { shopLight, StillRender } from "./light";
+import { Shelves, type FoundArticle, type ShelfCell } from "./shelves";
 import { approachPoints, entryPoint, findPath, footprint, frontDir, isObstacle, isTable, placementProblem, seatsOf, snapPosition, type PlacementProblem, type Point } from "./geometry";
-import { tl } from "../../lib/i18n";
+import { tl, tm } from "../../lib/i18n";
 
 export type ViewMode = "orbit" | "walk";
-export type Quality = "simple" | "realistic";
+/** Simple : ni ombres ni reflets. Équilibrée : ombres douces et reflets. Réaliste : en plus, image fine et creux assombris. */
+export type Quality = "simple" | "balanced" | "realistic";
 
 export interface EngineOptions {
   quality: Quality;
   products: boolean;
-  photos: boolean;
   /** Murs à pleine hauteur en vue d'ensemble (sinon coupés pour voir l'intérieur). */
   highWalls: boolean;
 }
@@ -26,12 +28,16 @@ export interface EngineCallbacks {
   onOpen: (id: number) => void;
   onMove: (id: number, x: number, y: number) => void;
   onBlocked: (problem: PlacementProblem) => void;
-  /** Qualité « Réaliste » trop lente sur cet appareil (mesurée pendant que la vue bouge). */
+  /** Qualité trop lente sur cet appareil (mesurée pendant que la vue bouge) : la page descend d'un niveau. */
   onSlow?: () => void;
   /** Même en « Simple », moins de 12 images par seconde : le plan vu de dessus sera plus agréable. */
   onTooSlow?: () => void;
   /** Mode « toucher le sol » (poser un meuble, « Je suis ici ») : point du plan touché. */
   onTap?: (p: Point) => void;
+  /** Texte du prix sur les étiquettes des rayons. */
+  price?: (item: ShelfItem) => string;
+  /** Produit recherché : il sort de son étagère (null : il y retourne). */
+  onFound?: (f: { item: ShelfItem; present: boolean } | null) => void;
 }
 
 /** Visite guidée (Localiser un produit) : où en est la marche jusqu'au produit. */
@@ -56,6 +62,8 @@ export interface Highlight {
   fixtureId: number;
   level?: number | null;
   section?: number | null;
+  /** Produit recherché : il sort de l'étagère. */
+  productId?: number | null;
 }
 
 interface Entry {
@@ -64,6 +72,18 @@ interface Entry {
   group: THREE.Group;
   key: string;
   label: THREE.Sprite | null;
+  /** Nom écrit sur les enseignes du meuble. */
+  sign: string;
+}
+
+/** Produit trouvé, sorti de son étagère : il vient devant la caméra et tourne. */
+interface Show {
+  item: ShelfItem;
+  pivot: THREE.Group;
+  mesh: THREE.Mesh;
+  from: THREE.Vector3;
+  t0: number;
+  done: boolean;
 }
 
 interface Anim {
@@ -71,6 +91,8 @@ interface Anim {
   ms: number;
   step: (k: number) => void;
   done?: () => void;
+  /** Déplace la caméra : arrêtée dès que l'utilisateur prend la main. */
+  camera?: boolean;
 }
 
 const EYE = 1.6;
@@ -78,6 +100,8 @@ const ease = (k: number) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 
 const ACCENT = "#2563eb";
 const DANGER = "#dc2626";
 const FIND = "#f97316";
+/** Le produit trouvé tourne un moment puis reste de face (batterie). */
+const TURN_MS = 13000;
 
 export class StoreEngine {
   private renderer: THREE.WebGLRenderer;
@@ -125,8 +149,16 @@ export class StoreEngine {
   private lastTick = 0;
   private resize: { disconnect(): void };
   private raycaster = new THREE.Raycaster();
-  private textureLoader = new THREE.TextureLoader();
-  private photoCache = new Map<number, THREE.Texture>();
+  private shelves: Shelves;
+  private env: { key: string; target: THREE.WebGLRenderTarget } | null = null;
+  private still: StillRender | null = null;
+  /** Rendu soigné de la vue arrêtée : force déjà affichée (0 à 1), et attente avant de commencer. */
+  private stillK = 0;
+  private stillTimer = 0;
+  private show: Show | null = null;
+  private showTimer = 0;
+  private busyUntil = 0;
+  private dead = false;
   /** Recherche d'un produit : début de l'animation (elle s'arrête après 10 s, à 30 images par seconde). */
   private findStart = 0;
   private timer = 0;
@@ -143,13 +175,15 @@ export class StoreEngine {
   ) {
     this.opts = { ...options };
     // « Simple » : sans anticrénelage, ni ombres, ni rendu photographique (la page recrée le moteur si la qualité change).
-    const fine = options.quality === "realistic";
-    this.renderer = new THREE.WebGLRenderer({ antialias: fine, powerPreference: fine ? "high-performance" : "default" });
+    const fine = options.quality !== "simple";
+    this.renderer = new THREE.WebGLRenderer({ antialias: fine, powerPreference: options.quality === "realistic" ? "high-performance" : "default" });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.toneMapping = fine ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMapping = fine ? THREE.NeutralToneMapping : THREE.NoToneMapping;
+    this.renderer.toneMappingExposure = 1;
     this.renderer.shadowMap.enabled = fine;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // Ombres recalculées seulement quand un objet bouge (pas quand la caméra bouge).
+    this.renderer.shadowMap.autoUpdate = false;
     this.applyQuality();
     const canvas = this.renderer.domElement;
     canvas.className = "plan3d-canvas";
@@ -157,24 +191,44 @@ export class StoreEngine {
     container.appendChild(canvas);
 
     this.scene.background = new THREE.Color("#dde5ee");
-    this.scene.add(new THREE.HemisphereLight("#ffffff", "#c9c2b6", 1.25));
-    const fill = new THREE.DirectionalLight("#dbeafe", 0.35);
-    fill.position.set(-10, 8, -6);
-    this.scene.add(fill);
-    this.sun.shadow.mapSize.set(2048, 2048);
+    if (fine) {
+      // La lumière ambiante et les reflets viennent de la « photo » de la pièce (voir buildLight).
+      this.sun.color.set("#fff8ee");
+      this.sun.intensity = 1.25;
+    } else {
+      this.sun.intensity = 1.1;
+      this.scene.add(new THREE.HemisphereLight("#ffffff", "#d9d4ca", 2.3));
+      const fill = new THREE.DirectionalLight("#eaf1fb", 0.5);
+      fill.position.set(-10, 8, -6);
+      this.scene.add(fill);
+    }
+    const map = options.quality === "realistic" ? 2048 : 1024;
+    this.sun.shadow.mapSize.set(map, map);
+    this.sun.shadow.radius = 4;
     this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.02;
-    this.scene.add(this.sun, this.sun.target, this.floorGroup, this.fixturesRoot, this.productsRoot, this.overlay);
-    this.textureLoader.setCrossOrigin("anonymous");
+    this.sun.shadow.normalBias = 0.015;
+    this.shelves = new Shelves(this.renderer, options.quality, {
+      changed: (shadows) => {
+        if (shadows) this.shadows();
+        this.render();
+      },
+      price: (i) => this.cb.price?.(i) ?? String(i.price),
+      moving: () => performance.now() < this.busyUntil,
+    });
+    this.scene.add(this.sun, this.sun.target, this.floorGroup, this.fixturesRoot, this.productsRoot, this.shelves.group, this.overlay);
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.12;
     this.controls.maxPolarAngle = Math.PI / 2 - 0.04;
-    this.controls.minDistance = 1.2;
+    this.controls.minDistance = 0.5;
     this.controls.screenSpacePanning = false;
     this.controls.addEventListener("change", this.render);
-    this.controls.addEventListener("start", () => (this.dampUntil = Infinity));
+    this.controls.addEventListener("start", () => {
+      // La main de l'utilisateur l'emporte sur un déplacement automatique de la caméra.
+      this.anims = this.anims.filter((a) => !a.camera);
+      this.dampUntil = Infinity;
+    });
     this.controls.addEventListener("end", () => {
       this.dampUntil = performance.now() + 900;
       this.render();
@@ -236,7 +290,9 @@ export class StoreEngine {
     }
     for (const [id, e] of this.entries) if (!seen.has(id)) this.removeEntry(e);
     this.fixturesRoot.updateMatrixWorld(true);
+    this.buildLight();
     this.buildProducts();
+    this.shadows();
     if (this.pendingReset && list.length) {
       this.pendingReset = false;
       this.resetView(false);
@@ -273,11 +329,19 @@ export class StoreEngine {
   }
 
   setHighlight(h: Highlight | null, path: boolean) {
-    const same = h && this.highlight && h.fixtureId === this.highlight.fixtureId && h.level === this.highlight.level && h.section === this.highlight.section;
+    const was = this.highlight;
+    const same = h && was && h.fixtureId === was.fixtureId && h.level === was.level && h.section === was.section && h.productId === was.productId;
     this.highlight = h;
     this.showPath = path;
     this.updateFind();
-    if (h && !same) this.flyTo(h.fixtureId);
+    if (!same) {
+      this.putBack();
+      if (h) {
+        this.flyTo(h.fixtureId);
+        // Le temps de voir le meuble et le chemin, puis l'article sort de son étagère (en visite guidée : à l'arrivée).
+        if (h.productId) this.showLater(this.mode === "walk" ? 1000 : 2000);
+      }
+    }
     this.render();
   }
 
@@ -290,7 +354,7 @@ export class StoreEngine {
       this.buildFloor();
     }
     if (prev.highWalls !== this.opts.highWalls || prev.quality !== this.opts.quality) this.setFixtures(this.fixtures);
-    else if (prev.products !== this.opts.products || prev.photos !== this.opts.photos) this.buildProducts();
+    else if (prev.products !== this.opts.products) this.buildProducts();
     this.render();
   }
 
@@ -298,6 +362,7 @@ export class StoreEngine {
     if (mode === this.mode) return;
     if (mode !== "walk" && this.tour) this.stopTour();
     this.mode = mode;
+    this.putBack();
     this.controls.enabled = mode === "orbit";
     this.keys.clear();
     this.walk.forward = this.walk.turn = 0;
@@ -321,6 +386,7 @@ export class StoreEngine {
     if (!path || path.length < 2) return false;
     if (this.mode !== "walk") this.setMode("walk");
     this.anims = [];
+    this.putBack();
     const dist = [0];
     for (let i = 1; i < path.length; i++) dist.push(dist[i - 1] + Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y));
     const speed = from?.speed ?? this.tour?.speed ?? 1.1;
@@ -418,7 +484,10 @@ export class StoreEngine {
       t.done = true;
       // Arrivée : face au meuble, regard vers la case qui clignote.
       this.arriveAt(t.target);
-      this.animate(720, () => undefined, () => this.lookAtFoundCell());
+      this.animate(720, () => undefined, () => {
+        this.lookAtFoundCell();
+        if (this.highlight?.productId) this.showLater(1100);
+      });
     }
     this.emitTour(t.done);
   }
@@ -460,9 +529,11 @@ export class StoreEngine {
     box.getWorldPosition(w);
     const horiz = Math.hypot(w.x - this.walk.x, w.z - this.walk.z) || 1;
     const pitch = Math.max(-0.75, Math.min(0.5, Math.atan2(w.y - EYE, horiz)));
-    const from = this.walk.pitch;
+    const yaw = Math.atan2(-(w.x - this.walk.x), -(w.z - this.walk.z));
+    const from = { pitch: this.walk.pitch, yaw: this.walk.yaw };
     this.animate(500, (k) => {
-      this.walk.pitch = from + (pitch - from) * k;
+      this.walk.pitch = from.pitch + (pitch - from.pitch) * k;
+      this.walk.yaw = from.yaw + shortAngle(yaw - from.yaw) * k;
       this.applyWalkCamera();
     });
   }
@@ -488,7 +559,9 @@ export class StoreEngine {
     const dir = new THREE.Vector3(entry.x - W / 2, 0, entry.y - D / 2);
     if (dir.lengthSq() < 0.01) dir.set(0, 0, 1);
     dir.normalize();
-    const pos = target.clone().addScaledVector(dir, size * 0.75).add(new THREE.Vector3(0, size * 0.8, 0));
+    // Écran plus haut que large (téléphone) : la caméra recule pour garder toute la boutique.
+    const back = Math.min(1.8, Math.max(1, 1.05 / this.camera.aspect));
+    const pos = target.clone().addScaledVector(dir, size * 0.75 * back).add(new THREE.Vector3(0, size * 0.8 * back, 0));
     this.controls.maxDistance = size * 3 + 10;
     this.moveCamera(pos, target, animate);
   }
@@ -539,7 +612,7 @@ export class StoreEngine {
     this.flyTo(id);
     this.openId = id;
     if (e.built.doors.length) {
-      this.animate(550, (k) => e.built.doors.forEach((d) => (d.pivot.rotation.y = d.open * k)), () => this.cb.onOpen(id));
+      this.animate(550, (k) => this.swing(e, (d) => d.open * k), () => this.cb.onOpen(id));
     } else {
       window.setTimeout(() => this.cb.onOpen(id), 450);
     }
@@ -550,7 +623,12 @@ export class StoreEngine {
     this.openId = null;
     if (!e || !e.built.doors.length) return;
     const from = e.built.doors.map((d) => d.pivot.rotation.y);
-    this.animate(400, (k) => e.built.doors.forEach((d, i) => (d.pivot.rotation.y = from[i] * (1 - k))));
+    this.animate(400, (k) => this.swing(e, (_, i) => from[i] * (1 - k)));
+  }
+
+  private swing(e: Entry, angle: (d: Built["doors"][number], i: number) => number) {
+    e.built.doors.forEach((d, i) => (d.pivot.rotation.y = angle(d, i)));
+    this.shadows();
   }
 
   /** Point du sol (mètres du plan) sous le pointeur (dépôt d'un meuble de la palette). */
@@ -596,8 +674,15 @@ export class StoreEngine {
   }
 
   dispose() {
+    this.dead = true;
     cancelAnimationFrame(this.frame);
     window.clearTimeout(this.timer);
+    window.clearTimeout(this.stillTimer);
+    window.clearTimeout(this.showTimer);
+    this.dropShow();
+    this.shelves.dispose();
+    this.still?.dispose();
+    this.env?.target.dispose();
     this.resize.disconnect();
     this.controls.dispose();
     const canvas = this.renderer.domElement;
@@ -613,7 +698,6 @@ export class StoreEngine {
     this.clearGroup(this.productsRoot);
     this.clearGroup(this.overlay);
     this.clearGroup(this.floorGroup);
-    this.photoCache.forEach((t) => t.dispose());
     this.renderer.dispose();
     canvas.remove();
   }
@@ -621,9 +705,27 @@ export class StoreEngine {
   // ───────────────────────────── Construction de la scène ─────────────────────────────
 
   private applyQuality() {
-    const fine = this.opts.quality === "realistic";
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, fine ? 2 : 1));
-    this.sun.castShadow = fine;
+    const q = this.opts.quality;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q === "realistic" ? 2 : q === "balanced" ? 1.5 : 1));
+    this.sun.castShadow = q !== "simple";
+  }
+
+  /** Lumière ambiante et reflets de la pièce, aux couleurs du sol et des meubles (sauf en « Simple »). */
+  private buildLight() {
+    if (this.opts.quality === "simple" || !this.floor) return;
+    const colors = [...new Set(this.fixtures.filter((f) => f.storage).map((f) => f.color))].slice(0, 6);
+    const key = `${this.floor.floor_style}|${colors.join()}`;
+    if (this.env?.key === key) return;
+    this.env?.target.dispose();
+    const target = shopLight(this.renderer, colors, FLOOR_COLOR[this.floor.floor_style] ?? "#dcd8d0", this.opts.quality === "realistic" ? 256 : 128);
+    this.env = { key, target };
+    this.scene.environment = target.texture;
+    this.scene.environmentIntensity = 0.9;
+  }
+
+  /** Un objet a bougé : ombres à recalculer à la prochaine image. */
+  private shadows() {
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   private specOf(f: Fixture): FixtureSpec {
@@ -661,7 +763,7 @@ export class StoreEngine {
       label.raycast = () => undefined;
       group.add(label);
     }
-    const e: Entry = { fixture: f, built, group, key, label };
+    const e: Entry = { fixture: f, built, group, key, label, sign: "" };
     this.entries.set(f.id, e);
     this.fixturesRoot.add(group);
     return e;
@@ -685,18 +787,19 @@ export class StoreEngine {
     this.clearGroup(this.floorGroup);
     if (!this.floor) return;
     const { width: W, depth: D } = this.floor;
-    const { texture, size: motif } = floorTexture(this.floor.floor_style);
+    const light = this.opts.quality === "simple";
+    const { texture, size: motif } = floorTexture(this.floor.floor_style, !light);
     const tex = texture.clone();
     tex.needsUpdate = true;
     tex.repeat.set(W / motif, D / motif);
-    const light = this.opts.quality === "simple";
-    const floorMat = surface({ map: tex, roughness: 0.85 }, light);
+    // Sol ciré : il reflète un peu la lumière (béton : mat).
+    const floorMat = surface({ map: tex, ...(light ? {} : { color: "#d6d6d6" }), roughness: this.floor.floor_style === "concrete" ? 0.55 : 0.34 }, light);
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(W, D), floorMat);
     plane.rotation.x = -Math.PI / 2;
     plane.position.set(W / 2, 0, D / 2);
     plane.receiveShadow = true;
     plane.userData.ground = true;
-    const outside = new THREE.Mesh(new THREE.PlaneGeometry(W * 4 + 40, D * 4 + 40), surface({ color: "#c9d1da", roughness: 1 }, light));
+    const outside = new THREE.Mesh(new THREE.PlaneGeometry(W * 4 + 40, D * 4 + 40), surface({ color: light ? "#c9d1da" : "#aeb6bf", roughness: 1 }, light));
     outside.rotation.x = -Math.PI / 2;
     outside.position.set(W / 2, -0.01, D / 2);
     outside.receiveShadow = true;
@@ -720,24 +823,62 @@ export class StoreEngine {
     cam.updateProjectionMatrix();
   }
 
-  /** Produits dans les cases : quelques maillages « instanciés » pour des milliers d'articles. */
+  /**
+   * Produits dans les cases : les vrais articles, d'après leur photo (voir shelves.ts). Appareil serveur d'une
+   * version avant la 0.43 (contenu des cases inconnu) : articles colorés comme avant.
+   */
   private buildProducts() {
     this.clearGroup(this.productsRoot, true);
-    if (!this.opts.products) return;
+    const on = this.opts.products;
+    const cells: ShelfCell[] = [];
+    const old: CellFill[] = [];
+    const places = new Map<number, number>();
+    const names = new Map<number, Map<string, number>>();
+    for (const cell of this.fill) {
+      const e = this.entries.get(cell.fixture_id);
+      if (!e) continue;
+      for (const i of cell.items ?? []) {
+        places.set(i.id, (places.get(i.id) ?? 0) + 1);
+        const c = i.category ?? i.parent_category;
+        if (!c) continue;
+        const count = names.get(e.fixture.id) ?? new Map<string, number>();
+        names.set(e.fixture.id, count.set(c, (count.get(c) ?? 0) + 1));
+      }
+      if (!on || cell.fixture_id === this.hiddenFixture) continue;
+      if (!cell.items) {
+        old.push(cell);
+        continue;
+      }
+      if (!cell.items.length) continue;
+      const boxes = e.built.cells(cell.level, cell.section);
+      const seed = cell.fixture_id * 977 + cell.level * 131 + cell.section * 17;
+      // Gondole à deux faces : les produits sont partagés entre les deux allées, ou répétés s'il y en a peu.
+      const share = boxes.length > 1 && cell.items.length > 5;
+      boxes.forEach((box, bi) => {
+        const items = share ? cell.items!.filter((_, k) => k % boxes.length === bi) : bi ? cell.items!.map((i) => ({ ...i, primary: false })) : cell.items!;
+        cells.push({ fixtureId: cell.fixture_id, level: cell.level, section: cell.section, matrix: e.group.matrixWorld.clone(), box, items, seed: seed + bi });
+        if (!share && bi) for (const i of items) places.set(i.id, (places.get(i.id) ?? 0) + 1);
+      });
+    }
+    this.shelves.setPlaces(places);
+    this.shelves.set(cells, this.camera.position);
+    this.buildOldProducts(old);
+    for (const e of this.entries.values()) this.writeSigns(e, names.get(e.fixture.id));
+  }
+
+  private buildOldProducts(fill: CellFill[]) {
+    if (!fill.length) return;
     const shapes: Record<Item["shape"], { m: THREE.Matrix4; c: THREE.Color }[]> = { box: [], cyl: [], sphere: [] };
-    const photos: { e: Entry; x: number; y: number; z: number; size: number; facing: number; image: number }[] = [];
     const base = new THREE.Color();
     const carton = new THREE.Color("#b98b5a");
     const pallet = new THREE.Color("#c9a46a");
     const q = new THREE.Quaternion();
     // « Simple » : moins d'articles dessinés par case.
     const light = this.opts.quality === "simple";
-    for (const cell of this.fill) {
-      const e = this.entries.get(cell.fixture_id);
-      if (!e || cell.fixture_id === this.hiddenFixture) continue;
-      const boxes = e.built.cells(cell.level, cell.section);
+    for (const cell of fill) {
+      const e = this.entries.get(cell.fixture_id)!;
       const colour = cell.color ?? e.fixture.color;
-      boxes.forEach((b, bi) => {
+      e.built.cells(cell.level, cell.section).forEach((b, bi) => {
         const items = cellItems(b, light ? Math.min(1, cell.products) : cell.products, cell.fixture_id * 977 + cell.level * 131 + cell.section * 17 + bi);
         for (const it of items) {
           base.set(colour);
@@ -748,10 +889,6 @@ export class StoreEngine {
           const m = new THREE.Matrix4().compose(new THREE.Vector3(it.x, it.y, it.z), q, new THREE.Vector3(it.sx, it.sy, it.sz));
           m.premultiply(e.group.matrixWorld);
           shapes[it.shape].push({ m, c });
-        }
-        if (this.opts.photos && cell.image_id && b.kind !== "tag" && b.kind !== "heap" && b.kind !== "hanger" && photos.length < 300) {
-          const size = Math.min(b.w * 0.9, b.h * 0.75, 0.3);
-          photos.push({ e, x: b.x, y: b.y - b.h / 2 + size / 2 + 0.01, z: b.z + b.facing * (b.d / 2 + 0.012), size, facing: b.facing, image: cell.image_id });
         }
       });
     }
@@ -777,25 +914,158 @@ export class StoreEngine {
       mesh.raycast = () => undefined;
       this.productsRoot.add(mesh);
     }
-    // Photos des produits sur la façade des cases.
-    for (const p of photos) {
-      const url = mediaUrl(p.image, 160);
-      if (!url) continue;
-      let tex = this.photoCache.get(p.image);
-      if (!tex) {
-        tex = this.textureLoader.load(url, () => this.render());
-        tex.colorSpace = THREE.SRGBColorSpace;
-        this.photoCache.set(p.image, tex);
-      }
-      const mat = new THREE.MeshBasicMaterial({ map: tex });
-      mat.userData.own = false;
-      const plane = new THREE.Mesh(new THREE.PlaneGeometry(p.size, p.size), mat);
-      plane.position.set(p.x, p.y, p.z);
-      if (p.facing < 0) plane.rotation.y = Math.PI;
-      plane.applyMatrix4(p.e.group.matrixWorld);
-      plane.raycast = () => undefined;
-      this.productsRoot.add(plane);
+  }
+
+  /**
+   * Nom du rayon sur les enseignes : le nom donné au meuble ; s'il a gardé son nom de départ (« Gondole GO1 »),
+   * la catégorie d'au moins la moitié de ses produits.
+   */
+  private writeSigns(e: Entry, categories?: Map<string, number>) {
+    if (!e.built.signs.length) return;
+    const f = e.fixture;
+    let text = f.name;
+    if (f.name.endsWith(f.code) || f.name === f.type_name) {
+      const list = [...(categories ?? [])].sort((a, b) => b[1] - a[1]);
+      const total = list.reduce((s, [, n]) => s + n, 0);
+      if (list.length && list[0][1] * 2 >= total) text = list[0][0];
     }
+    if (e.sign === text) return;
+    e.sign = text;
+    for (const old of e.group.children.filter((c) => c.userData.sign)) {
+      e.group.remove(old);
+      disposeObject(old);
+    }
+    const { texture, aspect } = textTexture(tm(text), { color: "#ffffff", height: 96 });
+    for (const s of e.built.signs) {
+      const h = Math.min(s.h * 0.86, (s.w * 0.94) / aspect);
+      const mat = new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false });
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(h * aspect, h), mat);
+      m.position.set(s.x, s.y, s.z + s.facing * 0.002);
+      if (s.facing < 0) m.rotation.y = Math.PI;
+      m.raycast = () => undefined;
+      m.userData.sign = true;
+      e.group.add(m);
+    }
+  }
+
+  // ───────────────────────────── Produit trouvé ─────────────────────────────
+
+  private showLater(ms: number) {
+    window.clearTimeout(this.showTimer);
+    this.showTimer = window.setTimeout(() => void this.takeOut(), ms);
+  }
+
+  /** L'article recherché sort de son étagère, vient devant la caméra et tourne sur lui-même. */
+  private async takeOut() {
+    const h = this.highlight;
+    const e = h ? this.entries.get(h.fixtureId) : null;
+    if (!h?.productId || !e || this.show || !this.opts.products) return;
+    // En visite guidée, on attend d'être arrivé.
+    if (this.tour && !this.tour.done) return;
+    const at = this.fill.filter((c) => c.fixture_id === h.fixtureId && c.items?.some((i) => i.id === h.productId));
+    const cell = at.find((c) => c.level === h.level && c.section === h.section) ?? at[0];
+    const item = cell?.items?.find((i) => i.id === h.productId);
+    if (!cell || !item) return;
+    const photo = item.image_id ? await photoCutout(item.image_id, 512) : null;
+    if (this.highlight !== h || this.show || this.dead) return;
+    const found = this.shelves.take(item.id, { fixtureId: h.fixtureId, level: cell.level, section: cell.section }) ?? this.cellPlace(e, cell, item);
+    const article = makeArticle(item, photo, 512);
+    const mesh = articleMesh(article, this.opts.quality === "simple");
+    mesh.raycast = () => undefined;
+    mesh.castShadow = false;
+    if (!found.present) {
+      // Rupture : l'article paraît en transparence devant sa place vide.
+      const m = mesh.material as THREE.Material;
+      m.transparent = true;
+      m.opacity = 0.55;
+    }
+    const pivot = new THREE.Group();
+    pivot.add(mesh);
+    const from = new THREE.Vector3().setFromMatrixPosition(found.matrix);
+    pivot.position.copy(from);
+    pivot.quaternion.setFromRotationMatrix(new THREE.Matrix4().extractRotation(found.matrix));
+    pivot.scale.setScalar(found.scale);
+    this.scene.add(pivot);
+    // Le cadre et la flèche ont fait leur travail : ils cacheraient l'article.
+    if (this.findBits) for (const o of [this.findBits.box, this.findBits.arrow, this.findBits.outline]) if (o) o.visible = false;
+    this.show = { item, pivot, mesh, from, t0: performance.now(), done: false };
+    const view = this.mode === "walk" ? this.camera.position.clone() : this.standBack(e, from, found.outward);
+    // Place de l'article : entre la caméra et l'étagère, un peu moins de la moitié de la hauteur de l'image.
+    const toCell = from.clone().sub(view);
+    const reach = toCell.length();
+    const dir = toCell.normalize();
+    const D = Math.max(0.35, Math.min(0.85, reach * 0.55));
+    const to = view.clone().addScaledVector(dir, D);
+    const size = 2 * D * Math.tan((this.camera.fov * Math.PI) / 360);
+    const scale = Math.min((size * 0.46) / article.h, (size * Math.min(1, this.camera.aspect) * 0.5) / Math.max(article.w, article.d));
+    const side = new THREE.Vector3(0, 1, 0).cross(dir).normalize();
+    // Face vers la caméra.
+    const face = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.atan2(view.x - to.x, view.z - to.z), 0));
+    const q0 = pivot.quaternion.clone();
+    const s0 = found.scale;
+    const mid = from.clone().addScaledVector(found.outward, Math.min(0.35, reach * 0.3));
+    if (this.mode !== "walk") this.moveCamera(view, from.clone(), true, 900);
+    this.animate(1500, (k) => {
+      if (this.show?.pivot !== pivot) return;
+      // D'abord droit hors de l'étagère, puis vers la caméra.
+      const a = Math.min(1, k * 2.2);
+      const b = Math.max(0, (k - 0.35) / 0.65);
+      pivot.position.lerpVectors(from, mid, a).lerp(to, b);
+      pivot.position.addScaledVector(side, Math.sin(Math.PI * b) * -0.04);
+      pivot.quaternion.slerpQuaternions(q0, face, a);
+      pivot.scale.setScalar(s0 + (scale - s0) * b);
+    });
+    this.cb.onFound?.({ item, present: found.present });
+    this.render();
+  }
+
+  /** Place de l'article si les rayons ne sont pas encore prêts : le milieu de sa case. */
+  private cellPlace(e: Entry, cell: CellFill, item: ShelfItem): FoundArticle {
+    const box = e.built.cells(cell.level, cell.section)[0];
+    const m = new THREE.Matrix4();
+    if (box) m.setPosition(box.x, box.y, box.z);
+    m.premultiply(e.group.matrixWorld);
+    const outward = new THREE.Vector3(0, 0, box?.facing ?? 1).transformDirection(e.group.matrixWorld);
+    return { item, matrix: m, scale: 1, outward, present: (item.stock ?? 1) > 0 };
+  }
+
+  /** Point de vue devant une case, sans traverser le meuble d'en face ni le mur. */
+  private standBack(e: Entry, at: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    let free = 0.7;
+    for (let k = 0.7; k <= 2.1; k += 0.1) {
+      const x = at.x + out.x * k;
+      const z = at.z + out.z * k;
+      if (this.floor && (x < 0.1 || z < 0.1 || x > this.floor.width - 0.1 || z > this.floor.depth - 0.1)) break;
+      const hit = this.fixtures.some((f) => {
+        if (f.id === e.fixture.id || !isObstacle(f)) return false;
+        const r = footprint(f);
+        return x > r.x - 0.05 && x < r.x + r.w + 0.05 && z > r.y - 0.05 && z < r.y + r.h + 0.05;
+      });
+      if (hit) break;
+      free = k;
+    }
+    // À hauteur d'homme, sans jamais passer sous le sol ; légère vue de côté.
+    const y = Math.max(0.55, Math.min(EYE, at.y + 0.28));
+    const side = new THREE.Vector3(out.z, 0, -out.x);
+    return new THREE.Vector3(at.x, y, at.z).addScaledVector(out, free).addScaledVector(side, free * 0.12);
+  }
+
+  private dropShow() {
+    if (!this.show) return;
+    this.scene.remove(this.show.pivot);
+    disposeMesh(this.show.mesh);
+    this.show = null;
+  }
+
+  /** L'article retourne dans son étagère. */
+  putBack() {
+    window.clearTimeout(this.showTimer);
+    if (!this.show) return;
+    this.dropShow();
+    if (this.findBits) for (const o of [this.findBits.box, this.findBits.arrow, this.findBits.outline]) if (o) o.visible = true;
+    this.shelves.take(null);
+    this.cb.onFound?.(null);
+    this.render();
   }
 
   private updateSelection() {
@@ -959,7 +1229,9 @@ export class StoreEngine {
 
   private render = () => {
     window.clearTimeout(this.timer);
-    this.timer = 0;
+    window.clearTimeout(this.stillTimer);
+    this.timer = this.stillTimer = 0;
+    this.stillK = 0;
     if (!this.frame) this.frame = requestAnimationFrame(this.tick);
   };
 
@@ -1006,6 +1278,16 @@ export class StoreEngine {
       if (this.findBits.box) ((this.findBits.box.material as THREE.MeshBasicMaterial).opacity = 0.2 + 0.25 * (0.5 + 0.5 * Math.sin(t * 6)));
       slowAnim = true;
     }
+    const show = this.show;
+    if (show && !show.done) {
+      // Un tour complet, lentement, puis l'article reste de face.
+      const t = Math.max(0, now - show.t0 - 1200) / TURN_MS;
+      show.mesh.rotation.y = -Math.PI * 2 * (t < 1 ? t * t * (3 - 2 * t) : 1);
+      show.done = t >= 1;
+      if (this.mode === "orbit" || !show.done) slowAnim = true;
+    }
+    if (more) this.busyUntil = now + 160;
+    this.shelves.look(this.camera.position);
     // Étiquettes masquées tout près de la caméra (elles cacheraient le meuble regardé).
     const wp = new THREE.Vector3();
     for (const e of this.entries.values()) {
@@ -1014,21 +1296,34 @@ export class StoreEngine {
       e.label.visible = wp.distanceTo(this.camera.position) > 3.2;
     }
     this.renderer.render(this.scene, this.camera);
-    // Seules les images qui se suivent (vue en mouvement) disent si la 3D est fluide.
-    this.perf.last = more ? now : 0;
+    // Seules les images qui se suivent (vue en mouvement, photos déjà prêtes) disent si la 3D est fluide.
+    this.perf.last = more && !this.shelves.pending ? now : 0;
     if (more) this.render();
     else if (slowAnim) this.timer = window.setTimeout(this.render, 33);
+    if (!more && !(show && !show.done)) this.stillTimer = window.setTimeout(this.finish, 180);
+  };
+
+  /** Vue arrêtée : photos fines des articles proches, puis (« Réaliste ») creux assombris, en douceur. */
+  private finish = () => {
+    this.stillTimer = 0;
+    if (this.dead) return;
+    if (!this.stillK) this.shelves.sharpen(this.camera, this.renderer.domElement.clientHeight);
+    if (this.opts.quality !== "realistic" || (this.findBits && performance.now() - this.findStart < 10000)) return;
+    this.still ??= new StillRender(this.renderer, this.scene, this.camera);
+    this.stillK = Math.min(1, this.stillK + 0.25);
+    this.still.render(this.stillK);
+    if (this.stillK < 1) this.stillTimer = window.setTimeout(this.finish, 30);
   };
 
   /**
    * Fluidité mesurée une fois, sur les premières images en mouvement : moins de 20 images par seconde en
-   * « Réaliste » (ombres, image fine), la 3D passe en « Simple » ; moins de 12 en « Simple », la page propose
+   * « Réaliste » ou « Équilibrée », la 3D descend d'un niveau ; moins de 12 en « Simple », la page propose
    * le plan vu de dessus.
    */
   private measure(now: number) {
     const p = this.perf;
-    const realistic = this.opts.quality === "realistic";
-    if (p.done || !p.last || !(realistic ? this.cb.onSlow : this.cb.onTooSlow)) return;
+    const fine = this.opts.quality !== "simple";
+    if (p.done || !p.last || !(fine ? this.cb.onSlow : this.cb.onTooSlow)) return;
     const dt = now - p.last;
     // Onglet caché ou appareil en veille : écart sans rapport avec la fluidité.
     if (dt > 1000) return;
@@ -1037,26 +1332,37 @@ export class StoreEngine {
     p.done = true;
     const sorted = [...p.samples].sort((a, b) => a - b);
     const median = sorted[Math.floor(sorted.length / 2)];
-    if (realistic && median > 50) this.cb.onSlow?.();
-    else if (!realistic && median > 83) this.cb.onTooSlow?.();
+    if (fine && median > 50) this.cb.onSlow?.();
+    else if (!fine && median > 83) this.cb.onTooSlow?.();
+  }
+
+  /** Attend que les rayons soient garnis (export du plan), au plus `ms`. */
+  async filled(ms: number) {
+    const end = performance.now() + ms;
+    do await new Promise((r) => window.setTimeout(r, 150));
+    while (this.shelves.pending && performance.now() < end);
   }
 
   /** Image PNG de la vue actuelle (export du plan) ; vide si le navigateur la refuse (photos d'une autre origine). */
   snapshot(): string | null {
     try {
-      this.renderer.render(this.scene, this.camera);
+      if (this.opts.quality === "realistic") {
+        this.still ??= new StillRender(this.renderer, this.scene, this.camera);
+        this.still.render(1);
+      } else this.renderer.render(this.scene, this.camera);
       return this.renderer.domElement.toDataURL("image/png");
     } catch {
       return null;
     }
   }
 
-  private animate(ms: number, step: (k: number) => void, done?: () => void) {
-    this.anims.push({ t0: performance.now(), ms, step, done });
+  private animate(ms: number, step: (k: number) => void, done?: () => void, camera = false) {
+    this.anims.push({ t0: performance.now(), ms, step, done, camera });
     this.render();
   }
 
-  private moveCamera(pos: THREE.Vector3, target: THREE.Vector3, animate: boolean) {
+  private moveCamera(pos: THREE.Vector3, target: THREE.Vector3, animate: boolean, ms = 700) {
+    this.anims = this.anims.filter((a) => !a.camera);
     if (!animate) {
       this.camera.position.copy(pos);
       this.controls.target.copy(target);
@@ -1066,11 +1372,16 @@ export class StoreEngine {
     }
     const p0 = this.camera.position.clone();
     const t0 = this.controls.target.clone();
-    this.animate(700, (k) => {
-      this.camera.position.lerpVectors(p0, pos, k);
-      this.controls.target.lerpVectors(t0, target, k);
-      this.camera.lookAt(this.controls.target);
-    });
+    this.animate(
+      ms,
+      (k) => {
+        this.camera.position.lerpVectors(p0, pos, k);
+        this.controls.target.lerpVectors(t0, target, k);
+        this.camera.lookAt(this.controls.target);
+      },
+      undefined,
+      true,
+    );
   }
 
   private onResize() {
@@ -1198,6 +1509,7 @@ export class StoreEngine {
       }
       this.drag.pos = s;
       this.place(e, s.x, s.y);
+      this.shadows();
       this.drag.blocked = placementProblem(this.fixtures, { [f.id]: { ...f, x: s.x, y: s.y } }, this.floor);
       if (this.selectionBox) (this.selectionBox.material as THREE.LineBasicMaterial).color.set(this.drag.blocked ? DANGER : ACCENT);
       canvas.style.cursor = "grabbing";

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, Search, Pencil, Archive, Tags, Download, Wand2, Trash2, Upload, Printer, MapPin, Package, Camera, ShoppingBag, Palette, PackagePlus, EyeOff } from "lucide-react";
+import { Plus, Search, Pencil, Archive, Tags, Box, Download, Wand2, Trash2, Upload, Printer, MapPin, Package, Camera, ShoppingBag, Palette, PackagePlus, EyeOff } from "lucide-react";
 import { api } from "../api";
 import { useApp } from "../context/AppContext";
 import { Badge, Empty, Field, ImageField, LocationBadge, Modal, PageHeader, Thumb, useShowMore } from "../components/ui";
@@ -12,12 +12,15 @@ import { HelpTip } from "../components/Help";
 import { CameraScanner } from "../components/CameraScanner";
 import { exportCsv } from "../lib/files";
 import { csvMoney, currencySymbol, dateOnly, daysUntil, minorToInput, money, parseNumber, percent, qty, taxRates, toCsv, toMinor, UNIT_GROUPS } from "../lib/format";
-import type { Category, FreeItem, Location, Packaging, Product, Supplier } from "../types";
+import type { Category, FreeItem, Location, Packaging, Product, Shape3d, Supplier } from "../types";
 import { tl } from "../lib/i18n";
 import { useLicense } from "../lib/license";
 import { SuguPicker } from "../components/SuguPicker";
 import { ProductPhotos } from "../components/ProductPhotos";
+import { Product3D, heightOf, heightText } from "../components/Product3D";
 import { VariantsEditor, rowsFromVariants, rowsToInput, variantsNeedPin, type VariantRow } from "../components/Variants";
+
+const PrepareProducts = lazy(() => import("../components/PrepareProducts"));
 
 export default function ProductsPage() {
   const { toast, confirm, askPin } = useApp();
@@ -33,7 +36,7 @@ export default function ProductsPage() {
   const [filter, setFilter] = useState<"" | "low" | "unplaced" | "nocat" | "archived" | "sugu">("");
   const [classify, setClassify] = useState(false);
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [modal, setModal] = useState<null | "new" | "import" | "labels" | Product>(null);
+  const [modal, setModal] = useState<null | "new" | "import" | "labels" | "3d" | Product>(null);
   const shown = useShowMore(products, `${search}|${categoryId}|${filter}`);
   // Articles vendus à la caisse sans fiche (article libre) : le gestionnaire crée leur fiche ou les ignore.
   const [freeItems, setFreeItems] = useState<FreeItem[]>([]);
@@ -158,6 +161,7 @@ export default function ProductsPage() {
             <button className="btn" onClick={doExport}><Download size={16} />  {tl("Exporter")}</button>
             <button className="btn" onClick={() => navigate("/categories")}><Tags size={16} />  {tl("Catégories")}</button>
             <HelpTip k="categories" />
+            <button className="btn" onClick={() => setModal("3d")} title={tl("Photos, formes et tailles des articles dans les rayons en 3D")}><Box size={16} />  {tl("Préparer la 3D")}</button>
             <button className="btn btn-primary" onClick={() => setModal("new")}><Plus size={16} />  {tl("Nouveau produit")}</button>
           </>
         }
@@ -372,6 +376,16 @@ export default function ProductsPage() {
           }}
         />
       )}
+      {modal === "3d" && (
+        <Suspense fallback={null}>
+          <PrepareProducts
+            onClose={(changed) => {
+              setModal(null);
+              if (changed) load();
+            }}
+          />
+        </Suspense>
+      )}
       {modal === "import" && <ImportModal onClose={() => setModal(null)} onDone={() => { load(); loadRefs(); }} />}
       {modal === "labels" && <LabelsModal products={selectedProducts} onClose={() => setModal(null)} />}
       {classify && (
@@ -479,6 +493,11 @@ function ProductForm({
     sugu_keywords: product?.sugu_keywords ?? "",
   });
   const [photos, setPhotos] = useState<number[]>(product?.photos ?? []);
+  // Article en 3D : forme et hauteur choisies (vides : automatiques). Absentes si l'appareil serveur est plus ancien.
+  const [shape, setShape] = useState<Shape3d | null>(product?.shape3d ?? null);
+  const [height, setHeight] = useState(() => heightText(product?.height_cm));
+  const shown3d = !product || product.shape3d !== undefined;
+  const category = categories.find((c) => c.id === f.category_id);
   // Couleurs et tailles, type de taille (second axe) et liens de vidéos.
   const [variantRows, setVariantRows] = useState<VariantRow[]>(() => rowsFromVariants(product?.variants ?? []));
   const [axis, setAxis] = useState<string | null>(product?.variant_axis ?? null);
@@ -526,6 +545,8 @@ function ProductForm({
 
   const submit = async () => {
     if (!f.barcode.trim()) return toast.error(tl("Le code-barres est obligatoire : scannez le produit ou générez un code."));
+    const cm = heightOf(height);
+    if (Number.isNaN(cm)) return toast.error(tl("La hauteur doit être comprise entre 1 et 300 cm."));
     setBusy(true);
     try {
       // Changer un prix ou désactiver un produit existant demande une confirmation par PIN ; changer le stock ou le
@@ -600,6 +621,7 @@ function ProductForm({
       if (JSON.stringify(sugu) !== JSON.stringify(before)) await api.suguProduct(saved.id, sugu);
       // Autres photos (Sugu Eden les montre toutes).
       if (JSON.stringify(photos) !== JSON.stringify(product?.photos ?? [])) await api.productPhotosSet(saved.id, photos);
+      if (shape !== (product?.shape3d ?? null) || cm !== (product?.height_cm ?? null)) await api.productShapeSet(saved.id, { shape, height_cm: cm });
       // Couleurs et tailles (après les photos : une couleur montre une des photos du produit).
       const variantsInput = rowsToInput(variantRows);
       const variantAxis = variantRows.length ? axis : null;
@@ -643,6 +665,16 @@ function ProductForm({
         <div className="product-form-side">
           <ImageField value={f.image_id} onChange={(id) => set("image_id", id)} size={180} maxSize={1000} label={tl("Photo principale")} />
           <ProductPhotos value={photos} onChange={setPhotos} />
+          {shown3d && (
+            <Product3D
+              info={{ name: f.name, category: category?.name, parent_category: category?.parent_name, sugu_code: f.sugu_code, color: category?.color }}
+              imageId={f.image_id}
+              shape={shape}
+              height={height}
+              onShape={setShape}
+              onHeight={setHeight}
+            />
+          )}
           <div className="side-box">
             <span className="field-label"><MapPin size={14} />  {tl("Emplacement en magasin")}</span>
             <LocationSelect locations={locations} value={f.location_id} onChange={(id) => set("location_id", id)} />

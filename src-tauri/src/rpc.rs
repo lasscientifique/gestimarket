@@ -968,6 +968,16 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
             crate::sugu::wake();
             out(catalog::get_product(c, id)?)
         }),
+        // Article en 3D dans les rayons : forme, hauteur et, depuis « Préparer les produits », nouvelle photo.
+        "product_shape_set" => run(Manager, &|c, u| {
+            let input: catalog::Shape3dInput = arg(&a, "input")?;
+            let new_photo = input.image_id.is_some();
+            let p = catalog::set_shape3d(c, u, arg(&a, "id")?, &input)?;
+            if new_photo {
+                crate::sugu::wake();
+            }
+            out(p)
+        }),
         // Photos en plus de la photo principale (7 au plus), dans l'ordre.
         "product_photos_set" => run(Manager, &|c, u| {
             let photos: Vec<i64> = arg(&a, "photos")?;

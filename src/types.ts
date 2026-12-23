@@ -283,6 +283,29 @@ export interface Fixture {
   seat_style: string | null;
 }
 
+/** Forme d'un article en 3D : boîte, bouteille ou conserve, article souple (sachet, vêtement, fruit). */
+export type Shape3d = "box" | "round" | "soft";
+
+/** Produit rangé dans une case (vue 3D). Champs absents : vides. */
+export interface ShelfItem {
+  id: number;
+  name: string;
+  price: number;
+  unit: string;
+  /** Absent : stock non suivi, le rayon paraît plein. */
+  stock?: number;
+  image_id?: number;
+  /** Forme et hauteur choisies par le commerçant ; absentes : automatiques. */
+  shape?: Shape3d;
+  height_cm?: number;
+  category?: string;
+  parent_category?: string;
+  color?: string;
+  sugu_code?: string;
+  /** Emplacement principal : garni en premier. */
+  primary: boolean;
+}
+
 /** Case garnie (vue 3D) : nombre de produits, couleur de leur catégorie, photo du premier. */
 export interface CellFill {
   fixture_id: number;
@@ -291,6 +314,8 @@ export interface CellFill {
   products: number;
   color: string | null;
   image_id: number | null;
+  /** Produits de la case (absents si l'appareil serveur a une version avant la 0.43). */
+  items?: ShelfItem[];
 }
 
 /** État du stock d'un meuble (affichage « État du stock » du plan). */
@@ -506,6 +531,9 @@ export interface Product {
   variant_axis: string | null;
   /** Liens de vidéos (TikTok, YouTube, Facebook, Instagram). */
   video_links: string[];
+  /** Vue 3D : forme de l'article (vide : automatique) et hauteur réelle en centimètres. */
+  shape3d?: Shape3d | null;
+  height_cm?: number | null;
   created_at: string;
   updated_at: string;
 }

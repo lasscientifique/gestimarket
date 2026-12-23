@@ -1,26 +1,33 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { ArrowDown, ArrowUp, Image, Layers, Maximize, Package, RotateCcw, RotateCw, Sparkles } from "lucide-react";
+import { ArrowDown, ArrowUp, Layers, Maximize, Package, RotateCcw, RotateCw, Sparkles, X } from "lucide-react";
 import { useApp } from "../../context/AppContext";
-import type { CellFill, Fixture, Floor } from "../../types";
+import type { CellFill, Fixture, Floor, ShelfItem } from "../../types";
 import { DRAG_TYPE, geometryOf, problemMessage, type Geometry } from "../plan/StoreMap";
-import { StoreEngine, type EngineOptions, type Highlight, type TourProgress, type TourState, type ViewMode } from "./engine";
+import { StoreEngine, type EngineOptions, type Highlight, type Quality, type TourProgress, type TourState, type ViewMode } from "./engine";
 import type { Point } from "./geometry";
 import { markSlow3d, slow3d } from "./support";
 import { tl } from "../../lib/i18n";
+import { money, qty } from "../../lib/format";
 import { isPhoneLike } from "../../lib/visibility";
 
 const PREFS = "gm-plan3d";
-/** La 3D est déjà passée toute seule en « Simple » sur cet appareil : on ne le refait pas. */
+/** La 3D est déjà descendue toute seule jusqu'à « Simple » sur cet appareil : on ne le refait pas. */
 const AUTO_SIMPLE = "gm-plan3d-auto-simple";
 
+const LEVELS: Quality[] = ["realistic", "balanced", "simple"];
+const levelName = (q: Quality) => (q === "realistic" ? tl("Réaliste") : q === "balanced" ? tl("Équilibrée") : tl("Simple"));
+
 function loadPrefs(): EngineOptions {
+  // Au départ : « Réaliste » sur un ordinateur, « Équilibrée » sur téléphone et tablette ; la mesure de fluidité décide ensuite.
+  const phone = isPhoneLike();
+  const first: Quality = phone ? "balanced" : "realistic";
   try {
     const v = JSON.parse(localStorage.getItem(PREFS) ?? "{}");
-    // Qualité « Simple » (sans ombres) par défaut sur téléphone et tablette : plus fluide, moins de batterie.
-    const quality = v.quality === "simple" || v.quality === "realistic" ? v.quality : isPhoneLike() ? "simple" : "realistic";
-    return { quality, products: v.products !== false, photos: !!v.photos, highWalls: !!v.highWalls };
+    // Avant la 0.43, « Simple » était enregistré d'office sur téléphone : ce n'était pas un choix.
+    const kept = LEVELS.includes(v.quality) && !(phone && v.quality === "simple" && !v.v);
+    return { quality: kept ? v.quality : first, products: v.products !== false, highWalls: !!v.highWalls };
   } catch {
-    return { quality: isPhoneLike() ? "simple" : "realistic", products: true, photos: false, highWalls: false };
+    return { quality: first, products: true, highWalls: false };
   }
 }
 
@@ -88,6 +95,8 @@ export default function Store3D(p: Store3DProps) {
   optsRef.current = opts;
   // Même en « Simple », la 3D est lente : proposer le plan vu de dessus (une fois par appareil).
   const [tooSlow, setTooSlow] = useState(false);
+  // Produit recherché, sorti de son étagère : sa carte (nom, prix, stock).
+  const [found, setFound] = useState<{ item: ShelfItem; present: boolean } | null>(null);
   // Moteur recréé (changement de qualité, par exemple « Simple » choisi tout seul sur un appareil lent) : la
   // visite guidée en cours reprend sur le nouveau moteur, au même endroit (sinon elle restait figée).
   const [generation, setGeneration] = useState(0);
@@ -112,14 +121,15 @@ export default function Store3D(p: Store3DProps) {
           },
           onBlocked: (problem) => toast.error(problemMessage(problem)),
           onSlow: () => {
+            const next: Quality = optsRef.current.quality === "realistic" ? "balanced" : "simple";
             try {
               if (localStorage.getItem(AUTO_SIMPLE)) return;
-              localStorage.setItem(AUTO_SIMPLE, "1");
+              if (next === "simple") localStorage.setItem(AUTO_SIMPLE, "1");
             } catch {
-              // Mémoire du navigateur indisponible : on passe quand même en « Simple ».
+              // Mémoire du navigateur indisponible : on descend quand même d'un niveau.
             }
-            setOpts((o) => ({ ...o, quality: "simple" }));
-            toast.info(tl("La 3D passe en « Simple » : elle était lente sur cet appareil. Le bouton « Simple » en haut remet « Réaliste »."));
+            setOpts((o) => ({ ...o, quality: next }));
+            toast.info(tl("La 3D passe en « {0} » : elle était lente sur cet appareil. Le bouton en haut de la 3D change la qualité.", [levelName(next)]));
           },
           onTooSlow: () => {
             if (slow3d() || !props.current.onPreferPlan) return;
@@ -127,6 +137,8 @@ export default function Store3D(p: Store3DProps) {
             setTooSlow(true);
           },
           onTap: (pt) => props.current.onTap?.(pt),
+          price: (i) => money(i.price),
+          onFound: setFound,
         },
         optsRef.current,
       );
@@ -146,7 +158,7 @@ export default function Store3D(p: Store3DProps) {
     e.setMode(c.mode);
     e.setTapping(!!c.tapping);
     e.setStart(c.start ?? null);
-    if (c.highlight) e.setHighlight({ fixtureId: c.highlight.fixtureId, level: c.highlight.level, section: c.highlight.section }, !!c.showPath);
+    if (c.highlight) e.setHighlight({ fixtureId: c.highlight.fixtureId, level: c.highlight.level, section: c.highlight.section, productId: c.highlight.productId }, !!c.showPath);
     if (c.snapshotRef) c.snapshotRef.current = () => e.snapshot();
     if (c.viewCenterRef) c.viewCenterRef.current = () => e.viewCenter();
     setGeneration((g) => g + 1);
@@ -155,6 +167,7 @@ export default function Store3D(p: Store3DProps) {
       resumeTour.current = e.tourProgress();
       e.dispose();
       engine.current = null;
+      setFound(null);
     };
     // Le moteur n'est recréé qu'au changement de qualité ; les données suivent par les effets ci-dessous.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -173,8 +186,8 @@ export default function Store3D(p: Store3DProps) {
   useEffect(() => engine.current?.setStart(sx == null || sy == null ? null : { x: sx, y: sy }), [sx, sy]);
   const h = p.highlight;
   useEffect(
-    () => engine.current?.setHighlight(h ? { fixtureId: h.fixtureId, level: h.level, section: h.section } : null, !!p.showPath),
-    [h?.fixtureId, h?.level, h?.section, p.showPath],
+    () => engine.current?.setHighlight(h ? { fixtureId: h.fixtureId, level: h.level, section: h.section, productId: h.productId } : null, !!p.showPath),
+    [h?.fixtureId, h?.level, h?.section, h?.productId, p.showPath],
   );
   useEffect(() => {
     if (p.openFixtureId == null) engine.current?.closeDoors();
@@ -205,13 +218,13 @@ export default function Store3D(p: Store3DProps) {
   useEffect(() => {
     engine.current?.setOptions(opts);
     try {
-      localStorage.setItem(PREFS, JSON.stringify(opts));
+      localStorage.setItem(PREFS, JSON.stringify({ ...opts, v: 2 }));
     } catch {
       // Préférences non mémorisées : sans conséquence.
     }
   }, [opts]);
 
-  const toggle = (k: "products" | "photos" | "highWalls") => setOpts((o) => ({ ...o, [k]: !o[k] }));
+  const toggle = (k: "products" | "highWalls") => setOpts((o) => ({ ...o, [k]: !o[k] }));
   const hold = (forward: number, turn: number) => ({
     onPointerDown: (e: ReactPointerEvent) => {
       e.preventDefault();
@@ -245,7 +258,7 @@ export default function Store3D(p: Store3DProps) {
     >
       <div className="plan3d-tools">
         <button type="button" className="plan3d-tool" onClick={() => engine.current?.resetView()} title={walk ? tl("Revenir à l'entrée") : tl("Vue d'ensemble de la boutique")}>
-          <Maximize size={14} /> {walk ? tl("Entrée") : tl("Vue d'ensemble")}
+          <Maximize size={14} /> {walk ? tl("Vers l'entrée") : tl("Vue d'ensemble")}
         </button>
         {!walk && (
           <button type="button" className={`plan3d-tool${opts.highWalls ? " active" : ""}`} onClick={() => toggle("highWalls")} title={tl("Murs à pleine hauteur ou coupés pour voir l'intérieur")}>
@@ -257,16 +270,13 @@ export default function Store3D(p: Store3DProps) {
             <button type="button" className={`plan3d-tool${opts.products ? " active" : ""}`} onClick={() => toggle("products")} title={tl("Afficher les produits rangés dans les cases")}>
               <Package size={14} /> {tl("Produits")}
             </button>
-            <button type="button" className={`plan3d-tool${opts.photos ? " active" : ""}`} onClick={() => toggle("photos")} title={tl("Photos des produits sur la façade des cases")}>
-              <Image size={14} /> {tl("Photos")}
-            </button>
             <button
               type="button"
-              className={`plan3d-tool${opts.quality === "realistic" ? " active" : ""}`}
-              onClick={() => setOpts((o) => ({ ...o, quality: o.quality === "realistic" ? "simple" : "realistic" }))}
-              title={tl("Réaliste : ombres et image fine. Simple : plus rapide sur un ordinateur modeste.")}
+              className={`plan3d-tool${opts.quality === "simple" ? "" : " active"}`}
+              onClick={() => setOpts((o) => ({ ...o, quality: LEVELS[(LEVELS.indexOf(o.quality) + 1) % LEVELS.length] }))}
+              title={tl("Qualité de l'image. Réaliste : la plus belle. Équilibrée : ombres douces, plus rapide. Simple : pour un appareil modeste.")}
             >
-              <Sparkles size={14} /> {opts.quality === "realistic" ? tl("Réaliste") : tl("Simple")}
+              <Sparkles size={14} /> {levelName(opts.quality)}
             </button>
           </>
         )}
@@ -276,6 +286,20 @@ export default function Store3D(p: Store3DProps) {
           <span>{tl("La 3D est lente sur cet appareil. Le plan vu de dessus est plus fluide.")}</span>
           <button type="button" className="btn btn-sm btn-primary" onClick={preferPlan}>{tl("Passer au plan vu de dessus")}</button>
           <button type="button" className="btn btn-sm" onClick={() => setTooSlow(false)}>{tl("Garder la 3D")}</button>
+        </div>
+      )}
+      {found && (
+        <div className={`plan3d-found${walk ? " walk" : ""}`} role="status">
+          <strong>{found.item.name}</strong>
+          <span className="plan3d-found-price">{money(found.item.price)}</span>
+          {found.item.stock !== undefined && (
+            <span className={`plan3d-found-stock${found.item.stock <= 0 ? " out" : ""}`}>
+              {found.item.stock <= 0 ? tl("Rupture : la place est vide") : tl("{0} {1} en stock", [qty(found.item.stock), found.item.unit])}
+            </span>
+          )}
+          <button type="button" className="icon-btn" onClick={() => engine.current?.putBack()} aria-label={tl("Remettre en rayon")} title={tl("Remettre en rayon")}>
+            <X size={15} />
+          </button>
         </div>
       )}
       {walk && (

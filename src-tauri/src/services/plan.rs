@@ -1077,7 +1077,37 @@ pub fn delete_type(conn: &Connection, user: &SessionUser, id: i64) -> AppResult<
 
 // ───────────────────────────── Vue 3D : contenu des cases d'un niveau ─────────────────────────────
 
-/// Case garnie d'un meuble (vue 3D) : nombre de produits, couleur de la catégorie et photo du premier.
+/// Produit rangé dans une case (vue 3D) : de quoi le dessiner à sa taille, avec sa photo, son prix et son stock.
+#[derive(Debug, Serialize)]
+pub struct ShelfItem {
+    pub id: i64,
+    pub name: String,
+    pub price: i64,
+    pub unit: String,
+    /// Vide : stock non suivi (service, plat) ; le rayon paraît plein.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stock: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub image_id: Option<i64>,
+    /// Forme et hauteur choisies par le commerçant (vide : automatique).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shape: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height_cm: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_category: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// Classement Sugu Eden, quand il est choisi : il précise le type de produit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sugu_code: Option<String>,
+    /// Emplacement principal : il est garni en premier quand le produit est rangé à plusieurs endroits.
+    pub primary: bool,
+}
+
+/// Case garnie d'un meuble (vue 3D) : nombre de produits, couleur de la catégorie, photo du premier et produits.
 #[derive(Debug, Serialize)]
 pub struct CellFill {
     pub fixture_id: i64,
@@ -1086,11 +1116,16 @@ pub struct CellFill {
     pub products: i64,
     pub color: Option<String>,
     pub image_id: Option<i64>,
+    /// Produits de la case, ceux qui ont une photo d'abord.
+    pub items: Vec<ShelfItem>,
 }
 
 pub fn floor_fill(conn: &Connection, floor_id: i64) -> AppResult<Vec<CellFill>> {
     let mut stmt = conn.prepare(
-        "SELECT l.fixture_id, l.level, l.section, c.color, p.image_id FROM (
+        "SELECT l.fixture_id, l.level, l.section, COALESCE(pc.color, c.color), p.image_id,
+                p.id, p.name, p.sale_price, p.unit, CASE WHEN p.track_stock = 1 THEN p.stock END,
+                p.shape3d, p.height_cm, c.name, pc.name, p.sugu_code, COALESCE(p.location_id = l.id, 0)
+         FROM (
              SELECT id AS pid, location_id AS lid FROM products WHERE active = 1 AND location_id IS NOT NULL
              UNION
              SELECT pl.product_id, pl.location_id FROM product_locations pl JOIN products pp ON pp.id = pl.product_id WHERE pp.active = 1
@@ -1099,18 +1134,46 @@ pub fn floor_fill(conn: &Connection, floor_id: i64) -> AppResult<Vec<CellFill>> 
          JOIN fixtures f ON f.id = l.fixture_id
          JOIN products p ON p.id = x.pid
          LEFT JOIN categories c ON c.id = p.category_id
+         LEFT JOIN categories pc ON pc.id = c.parent_id
          WHERE f.floor_id = ?1
          ORDER BY l.fixture_id, l.level, l.section, p.image_id IS NULL, p.name COLLATE NOCASE",
     )?;
     let rows = stmt.query_map([floor_id], |r| {
-        Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, Option<String>>(3)?, r.get::<_, Option<i64>>(4)?))
+        let color: Option<String> = r.get(3)?;
+        let item = ShelfItem {
+            id: r.get(5)?,
+            name: r.get(6)?,
+            price: r.get(7)?,
+            unit: r.get(8)?,
+            stock: r.get(9)?,
+            image_id: r.get(4)?,
+            shape: r.get(10)?,
+            height_cm: r.get(11)?,
+            category: r.get(12)?,
+            parent_category: r.get(13)?,
+            color,
+            sugu_code: r.get(14)?,
+            primary: r.get(15)?,
+        };
+        Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, item))
     })?;
     let mut cells: Vec<CellFill> = Vec::new();
     for row in rows {
-        let (fixture_id, level, section, color, image_id) = row?;
+        let (fixture_id, level, section, item) = row?;
         match cells.last_mut() {
-            Some(c) if c.fixture_id == fixture_id && c.level == level && c.section == section => c.products += 1,
-            _ => cells.push(CellFill { fixture_id, level, section, products: 1, color, image_id }),
+            Some(c) if c.fixture_id == fixture_id && c.level == level && c.section == section => {
+                c.products += 1;
+                c.items.push(item);
+            }
+            _ => cells.push(CellFill {
+                fixture_id,
+                level,
+                section,
+                products: 1,
+                color: item.color.clone(),
+                image_id: item.image_id,
+                items: vec![item],
+            }),
         }
     }
     Ok(cells)
