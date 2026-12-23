@@ -37,11 +37,49 @@ Without an account, the shop runs for **14 days as a free trial** (PRO plan, 3 s
 
 The licence is checked **without Internet** on the station. Reminders 7, 3 and 1 days before the end; after the end, GestiMarket becomes **read-only**: the data stays viewable, sales are blocked.
 
-## AI assistant: Claude, ChatGPT (PRO and BUSINESS)
+## Shop assistant
 
-Ask your AI assistant about the shop: “How much did I sell today?”, “What is out of stock?”, “Who owes me money?”, “Which orders are to be collected tomorrow?”. The assistant **reads** the shop when you ask; it **cannot sell, change or delete anything**.
+The round button at the bottom right opens the **Shop assistant**. Say what you want to do in your own words, or dictate with the keyboard microphone: the assistant **prepares**, you **check** and **confirm**. It saves nothing, takes no payment, cancels nothing and deletes nothing on its own.
 
-1. On the server device, with the administrator account: Settings → Network & mobile → **AI assistant**. Tick “Allow an AI assistant to read the shop”, choose what it can see (**sales**, **stock and products**, **customers**, **orders**, **tills**), then **Save** (PIN code). The device must be linked to the shop account and **Internet access** must be running.
+| You say or show | The assistant prepares | Credits |
+|---|---|---|
+| “3 soaps, 2 sugars and 1 milk” (till) | a basket; the cashier checks it, adds it to the sale and takes the payment | 1 |
+| “Where is the rice?”, “The customer wants to return an item” | a short answer | 1 |
+| “Add: soap 300 g at 500 F, 40 in stock” | the sheets of the new products | 1 |
+| A photo of products | the sheets, with the photo | 4 |
+| The photo of a supplier's invoice | the goods receipt: quantities, cost prices, new products | 8 |
+| “My shop is 6 m by 9 m…” or a sketch | the plan, to keep or not in “Create my shop” | 8 |
+
+Fields **in orange** are those it is not sure about: check them. A wrong proposal? Close it or say what to change.
+
+**Free help**: while you type, sheets from the user guide appear above. They work without Internet, cost no credit, and stay available even when the assistant is turned off.
+
+**Moving or hiding the button**: drag it wherever you like; it never covers the total or the payment button. To hide it on a device: Settings → Shop assistant.
+
+### Turning on the assistant
+
+1. With the administrator account: Settings → **Shop assistant** → **Turn on the assistant**. Read and accept its terms. The server device must be linked to the shop account and be online.
+2. Choose who uses it: **managers**, **cashiers**. A cashier never sees cost prices or margins; a manager does not see sales figures.
+
+### Credits and top-ups
+
+- Each successful request costs credits; the price is shown on the **Send** button, and confirmed before a request of 8 credits or more. A request that fails, or that the assistant cannot answer, costs nothing.
+- Credits are **included every month** in some plans and renewed on the 1st of the month. **Bought** credits stay valid for 12 months. The price list and your balance are in Settings → Shop assistant.
+- **Top up**: 16-character top-up card (credits at once), Orange Money or PI-SPI (credits after Eden Dev confirms).
+- With no credit, free help and the till keep working normally.
+
+### Good to know
+
+- The assistant is an artificial intelligence (Claude, from the company Anthropic): it can make mistakes.
+- Sent over the Internet: your text, your photos and only the information needed for the answer. Never sent: PIN codes, customers' names and phone numbers, the database.
+- Each proposal is recorded in the **activity log** with the person's name.
+- **Turning off the assistant**: Settings → Shop assistant → **Turn off the assistant** (immediate effect).
+
+## Connection to Claude and ChatGPT (PRO and BUSINESS)
+
+Ask about the shop from Claude or ChatGPT, wherever you are: “How much did I sell today?”, “What is out of stock?”, “Who owes me money?”, “Which orders are to be collected tomorrow?”. The assistant **reads** the shop when you ask; it **cannot sell, change or delete anything**.
+
+1. On the server device, with the administrator account: Settings → Network & mobile → **Connection to Claude and ChatGPT**. Tick “Allow an AI assistant to read the shop”, choose what it can see (**sales**, **stock and products**, **customers**, **orders**, **tills**), then **Save** (PIN code). The device must be linked to the shop account and **Internet access** must be running.
 2. In **Claude**: Settings → Connectors → **Add custom connector**, name “GestiMarket”, URL `https://mcp.gestimarket.shop/mcp` (**Copy** button in GestiMarket). For **ChatGPT**, adding a connector by its URL depends on the ChatGPT plan (developer mode).
 3. The assistant opens **gestimarket.shop/autoriser/**: sign in with the **shop's GestiMarket account** (e-mail or WhatsApp number, password or WhatsApp code), then **Allow**.
 

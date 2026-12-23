@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { LanguageSwitch } from "./LanguageSwitch";
 import { NavLink, useLocation } from "react-router-dom";
 import {
@@ -43,6 +43,9 @@ import { ROLE_LABELS } from "../lib/format";
 import { BrandLogo } from "./Brand";
 import type { Role } from "../types";
 import { ChangePinModal } from "./ChangePinModal";
+import { Barrier } from "./assistant/Barrier";
+import { ShopAssistant } from "./assistant/ShopAssistant";
+import { SAVED_EVENT, showsSavedList } from "../lib/assistant";
 import { ConnChip } from "../pages/Poste";
 import { tl } from "../lib/i18n";
 
@@ -124,6 +127,13 @@ export function Layout({ children }: { children: ReactNode }) {
     window.scrollTo(0, 0);
     document.querySelector(".content")?.scrollTo(0, 0);
   }, [location.pathname]);
+  // Fiches ou réception enregistrées par l'assistant boutique : la liste affichée est relue.
+  const [saved, setSaved] = useState(0);
+  useEffect(() => {
+    const on = () => showsSavedList(window.location.hash.slice(1).split("?")[0]) && setSaved((n) => n + 1);
+    window.addEventListener(SAVED_EVENT, on);
+    return () => window.removeEventListener(SAVED_EVENT, on);
+  }, []);
   // Menu repliable : replié par défaut pour les caissiers (plus de place pour la caisse).
   const [collapsedPref, setCollapsed] = useState<boolean>(() => {
     try {
@@ -268,7 +278,7 @@ export function Layout({ children }: { children: ReactNode }) {
         <PhoneBanners />
         <LicenceBanner />
         <UpdateBanner />
-        {children}
+        <Fragment key={saved}>{children}</Fragment>
       </main>
       {tabs.length > 0 && (
         <nav className="mobile-tabs">
@@ -284,6 +294,9 @@ export function Layout({ children }: { children: ReactNode }) {
           </button>
         </nav>
       )}
+      <Barrier>
+        <ShopAssistant />
+      </Barrier>
       {pwdOpen && <ChangePinModal onClose={() => setPwdOpen(false)} />}
       {finderOpen && (
         <Suspense fallback={null}>

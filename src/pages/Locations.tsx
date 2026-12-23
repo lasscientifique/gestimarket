@@ -61,6 +61,7 @@ import { saveView, savedView, webglAvailable, type PlanView } from "../component
 import { tl, tm } from "../lib/i18n";
 import { useFloorFill } from "../lib/useFloorFill";
 import { useFullScreen } from "../lib/useFullScreen";
+import { planSlot } from "../lib/assistant";
 
 const GROUPS: { key: FixtureCategory; label: string }[] = [
   { key: "rayon", label: tl("Rayons") },
@@ -133,6 +134,7 @@ export default function LocationsPage() {
   const [front, setFront] = useState<number | null>(null);
   const [undo, setUndo] = useState<UndoStep[]>([]);
   const [redo, setRedo] = useState<UndoStep[]>([]);
+  const [drafted, setDrafted] = useState<{ value: ProposalValue; kept: () => void } | null>(null);
   const [modal, setModal] = useState<null | "floor-new" | Floor | "type-new" | FixtureType | "generate" | "wizard" | "export" | "backdrop" | "versions" | "products3d">(null);
   // Capture de la vue 3D ouverte (export en photo ou PDF).
   const snapshotRef = useRef<(() => string | null) | null>(null);
@@ -175,6 +177,16 @@ export default function LocationsPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Plan préparé par l'assistant boutique : ouvert dans « Créer ma boutique », où l'on vérifie avant de garder.
+  useEffect(
+    () =>
+      planSlot.listen((d) => {
+        setDrafted(d);
+        setModal("wizard");
+      }),
+    [],
+  );
 
   const floor = plan?.floors.find((f) => f.id === floorId) ?? null;
   // Contenu des cases (produits dessinés dans les meubles en 3D).
@@ -788,11 +800,18 @@ export default function LocationsPage() {
       )}
       {modal === "wizard" && (
         <WizardModal
+          key={drafted ? JSON.stringify(drafted.value) : "wizard"}
           floor={floor}
           empty={emptyFloor}
-          onClose={() => setModal(null)}
+          initial={drafted?.value}
+          onClose={() => {
+            setModal(null);
+            setDrafted(null);
+          }}
           onDone={(id) => {
             setModal(null);
+            drafted?.kept();
+            setDrafted(null);
             setFloorId(id);
             select(null);
             if (webglAvailable()) setView("3d");
@@ -1424,10 +1443,10 @@ function GenerateModal({ onClose, onDone }: { onClose: () => void; onDone: () =>
 
 /** Assistant « Créer ma boutique » : activités, dimensions de la salle (longueur, largeur, hauteur), entrée ;
  *  aperçu du plan proposé avant de le garder. */
-function WizardModal({ floor, empty, onClose, onDone }: { floor: Floor; empty: boolean; onClose: () => void; onDone: (floorId: number) => void }) {
+function WizardModal({ floor, empty, initial, onClose, onDone }: { floor: Floor; empty: boolean; /** Plan préparé par l'assistant boutique. */ initial?: ProposalValue; onClose: () => void; onDone: (floorId: number) => void }) {
   const { toast, confirm, settings } = useApp();
   const profiles = useBusinessProfiles();
-  const [value, setValue] = useState<ProposalValue | null>(null);
+  const [value, setValue] = useState<ProposalValue | null>(initial ?? null);
   const [target, setTarget] = useState<"replace" | "new">(empty ? "replace" : "new");
   const [pick, setPick] = useState(false);
   const [busy, setBusy] = useState(false);

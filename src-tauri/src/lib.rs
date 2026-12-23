@@ -16,6 +16,7 @@ mod printer;
 mod report;
 mod rpc;
 mod services;
+mod shop_ai;
 mod state;
 mod sugu;
 mod sugu_tax;
@@ -193,6 +194,8 @@ pub fn run() {
             // Sugu Eden : le PC (ou le téléphone) qui garde la base publie les produits choisis par la boutique.
             if config.mode != "client" {
                 sugu::start(app.handle().clone());
+                // Assistant boutique : l'appareil qui garde la base parle à l'IA, chez Eden Dev, pour tous les postes.
+                shop_ai::start(app.handle().clone());
             }
 
             // Licence : horloge mémorisée chaque minute ; synchronisation avec Eden Dev toutes les 30 min

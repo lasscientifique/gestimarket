@@ -1,0 +1,14 @@
+{
+  "name": "essai-assistant-boutique",
+  "private": true,
+  "type": "module",
+  "description": "Essai comparé de l'Assistant boutique : 60 demandes, trois modèles, mêmes consignes et mêmes outils que la fonction gm-ai.",
+  "scripts": {
+    "verifier": "node essai.mjs --verifier",
+    "faux": "node essai.mjs --faux",
+    "essai": "node essai.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.25.0"
+  }
+}

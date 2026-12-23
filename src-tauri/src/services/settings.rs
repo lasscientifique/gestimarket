@@ -89,6 +89,8 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     // (formules PRO et BUSINESS). Désactivé par défaut ; catégories visibles : sales, stock, customers, orders, cash.
     ("assistant_enabled", "0"),
     ("assistant_scopes", "sales,stock,customers,orders,cash"),
+    // Assistant boutique (0.44, voir shop_ai.rs) : rôles qui s'en servent, en plus du propriétaire.
+    ("shop_ai_roles", "cashier,manager"),
 ];
 
 /// Clés internes, non modifiables depuis l'écran des paramètres.
@@ -116,6 +118,11 @@ const INTERNAL: &[&str] = &[
     "sugu_shop_sent_at",
     // Classement Sugu Eden reçu d'Eden Dev quand il est plus récent que celui de GestiMarket (voir sugu_tax.rs).
     "sugu_taxonomy_cache",
+    // Assistant boutique (voir shop_ai.rs) : réglés par « ai_configure » (accord du propriétaire daté).
+    "shop_ai_enabled",
+    "shop_ai_accepted_at",
+    "shop_ai_accepted_by",
+    "shop_ai_roles",
     // Licence et compte boutique (voir license.rs) : lus par « license_status », jamais par l'écran des paramètres.
     "license_file",
     "license_clock",

@@ -1,10 +1,10 @@
 # Personal data
 
-Version 2026-12-16, completed on 2026-12-21 and 2026-12-22 (trial requests on the website or on WhatsApp, point 2) · Publisher: Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com · Translation: the French version prevails.
+Version 2026-12-16, completed on 2026-12-21, 2026-12-22 (trial requests on the website or on WhatsApp, point 2) and 2026-12-23 (Shop assistant, point 9) · Publisher: Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com · Translation: the French version prevails.
 
 ## 1. Who is responsible for what
 
-- **The shop** is responsible for the data it records in GestiMarket: customers, debts, sales, staff. This data stays on its devices; Eden Dev has no access to it. The only exception, chosen by the owner: the AI assistant (point 8).
+- **The shop** is responsible for the data it records in GestiMarket: customers, debts, sales, staff. This data stays on its devices; Eden Dev has no access to it. The only exceptions, chosen by the owner: the connection to Claude or ChatGPT (point 8) and the Shop assistant (point 9).
 - **Eden Dev** is responsible only for the data sent to its online services (point 2).
 
 ## 2. Data received by Eden Dev, and why
@@ -22,18 +22,19 @@ Version 2026-12-16, completed on 2026-12-21 and 2026-12-22 (trial requests on th
 | Free trial request made on the website (gestimarket.shop/en/trial) or on WhatsApp (the word TRIAL to +223 97 12 62 02): name, role, phone numbers, e-mail, shop, country, city, district, answers to the questionnaire about the shop, name typed or given to accept the terms, accepted versions and date, a fingerprint of the IP address for the website (never the address itself); on WhatsApp, the answers of a request not yet finished, kept while it is being finished | Prepare and follow up the trial, prove agreement to the terms, limit abusive submissions |
 | Crash reports: error message, screen, device type, version, without any business data (can be turned off: Settings → Security) | Fix errors |
 | Account log: sign-up, sign-ins (date, IP address, device type, sign-in method), password and e-mail changes, codes requested, wrong passwords or codes typed in GestiMarket (never the password or code itself) | Account security: spot hacking and warn the shop, help with sign-in problems |
-| AI assistant, if turned on: time of each question asked by the assistant, for the account (never the question or the answer) | Limit the number of questions (120 per hour) |
+| Connection to Claude or ChatGPT, if turned on: time of each question asked by the assistant, for the account (never the question or the answer) | Limit the number of questions (120 per hour) |
+| Shop assistant, if turned on: date, type and status of each request, credits and cost; top-ups (price, method, reference, payer's number). Never the text, the photos or the answers | Count the credits, set limits, confirm top-ups |
 | Direct payment (CinetPay): amount, reference and status of the payment at CinetPay (never the card number or PIN, typed at CinetPay) | Activate the subscription automatically |
 
-Eden Dev never keeps sales, products, stock, customers, debts or PIN codes. If the owner turns on the AI assistant, the figures asked for pass through Eden Dev's gateway without being kept there (point 8).
+Eden Dev never keeps sales, products, stock, customers, debts or PIN codes. If the owner turns on the connection to Claude or ChatGPT, or the Shop assistant, the information needed for a request passes through Eden Dev's services without being kept there (points 8 and 9).
 
 ## 3. Where this data is
 
-At Supabase, in Ireland (European Union). Traffic to the shop's Internet address goes through Cloudflare; help videos and updates are downloaded from GitHub. Codes sent on WhatsApp go through Meta (WhatsApp Business Platform). Direct payment goes through CinetPay. The AI assistant gateway (mcp.gestimarket.shop) goes through Cloudflare and Supabase. These providers apply their own security rules.
+At Supabase, in Ireland (European Union). Traffic to the shop's Internet address goes through Cloudflare; help videos and updates are downloaded from GitHub. Codes sent on WhatsApp go through Meta (WhatsApp Business Platform). Direct payment goes through CinetPay. The gateway for Claude and ChatGPT (mcp.gestimarket.shop) goes through Cloudflare and Supabase. The Shop assistant goes through Supabase, then Anthropic (United States). These providers apply their own security rules.
 
 ## 4. How long
 
-Account and payment data is kept while the account exists, then for the period required by law for accounting records. Crash reports are kept for 12 months. The time of the AI assistant's questions is erased after one hour. WhatsApp message records (time of the last message, messages not delivered) are erased 30 days after the last activity. The account log (sign-ins, IP addresses, devices) is kept for 6 months, then erased automatically. A trial request is kept for 12 months, then erased automatically, unless the trial leads to a subscription: it is then kept for as long as the shop subscribes; the IP address fingerprint is erased after 7 days. The answers of a request started on WhatsApp but not finished are erased 7 days after the last message, or at once if you write STOP.
+Account and payment data is kept while the account exists, then for the period required by law for accounting records. Crash reports are kept for 12 months. The time of questions asked from Claude or ChatGPT is erased after one hour. The record of Shop assistant requests is kept for 12 months. WhatsApp message records (time of the last message, messages not delivered) are erased 30 days after the last activity. The account log (sign-ins, IP addresses, devices) is kept for 6 months, then erased automatically. A trial request is kept for 12 months, then erased automatically, unless the trial leads to a subscription: it is then kept for as long as the shop subscribes; the IP address fingerprint is erased after 7 days. The answers of a request started on WhatsApp but not finished are erased 7 days after the last message, or at once if you write STOP.
 
 ## 5. Your rights
 
@@ -57,9 +58,9 @@ If you record your customers' names, phone numbers or debts:
 
 On the shop network, use a password-protected Wi-Fi: exchanges between the tills and the shop server are not encrypted there yet.
 
-## 8. AI assistant
+## 8. Connection to Claude and ChatGPT
 
-- **Off at first**, included in the PRO and BUSINESS plans. The owner turns it on in GestiMarket (Settings → Network & mobile → AI assistant) and chooses what the assistant can see: sales, stock and products, customers, orders, tills.
+- **Off at first**, included in the PRO and BUSINESS plans. The owner turns it on in GestiMarket (Settings → Network & mobile → Connection to Claude and ChatGPT) and chooses what the assistant can see: sales, stock and products, customers, orders, tills.
 - **Connection**: the assistant (Claude, ChatGPT…) asks for consent on gestimarket.shop/autoriser/, with the shop's GestiMarket account. Only the account that owns the shop is accepted.
 - **Read-only**: the assistant cannot sell, change or delete anything.
 - **Path of a question**: the assistant → Eden Dev's gateway (mcp.gestimarket.shop) → the shop's server device, which checks the account, the setting and the categories before answering. The gateway keeps neither the questions nor the answers. The server device must be on, with Internet access running.
@@ -67,3 +68,14 @@ On the shop network, use a password-protected Wi-Fi: exchanges between the tills
 - **Assistant's publisher**: the figures asked for go to the publisher of the chosen assistant (Anthropic for Claude, OpenAI for ChatGPT…), which handles them under its own rules. Only turn on the assistant if you accept them.
 - **Record**: each question is written in the shop's activity log.
 - **Cutting access**: untick the box and save (immediate effect), then remove the connector in the assistant.
+
+## 9. Shop assistant
+
+- **Off at first**. The owner turns it on in Settings → Shop assistant, after accepting these rules, and chooses who uses it (managers, cashiers).
+- **It is an artificial intelligence**: Claude, from the American company Anthropic. It can make mistakes: the person checks and confirms each proposal. The assistant cannot take a payment, cancel, refund or delete anything.
+- **Path of a request**: the shop's server device → Eden Dev's service (Supabase) → Anthropic, then back.
+- **What is sent**: the text typed, the photos attached, the person's role and the type of business, and only the product sheets or totals needed for the answer. For a cashier, never cost prices or margins.
+- **What is never sent**: PIN codes, customers' names, phone numbers and debts, the shop's database. Do not type this information in a request, and do not photograph people, identity documents or bank cards.
+- **Retention**: Eden Dev keeps the number and type of requests, not their content. Anthropic may keep a request for up to 30 days for security, and does not use it to train its models. The conversation is kept for one hour in the server device's memory, then erased.
+- **Record**: each proposal is written in the shop's activity log, with the person's name.
+- **Turning off the assistant**: Settings → Shop assistant (immediate effect). Free help, searched on the server device, sends nothing over the Internet.

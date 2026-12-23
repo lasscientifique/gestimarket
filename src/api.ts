@@ -1,4 +1,5 @@
 import { local, rpc, setToken } from "./lib/transport";
+import type { AiKind, AiPhoto, AiPoll, AiStatus, GuideSection } from "./lib/assistant";
 import type {
   ApkWifiStatus,
   SuguSuggestion,
@@ -369,6 +370,19 @@ export const api = {
   cloudPublishNow: () => call<CloudStatus>("cloud_publish_now"),
   tunnelStatus: () => call<TunnelStatus>("tunnel_status"),
   assistantStatus: () => call<AssistantStatus>("assistant_status"),
+  // Assistant boutique (0.44) : carte flottante ; l'appareil serveur parle à l'IA chez Eden Dev.
+  aiStatus: (refresh = false) => call<AiStatus>("ai_status", { refresh }),
+  aiGuide: (query: string, lang: string) => call<GuideSection[]>("ai_guide", { query, lang }),
+  aiAsk: (input: { conversation: string; kind: AiKind; text: string; images: AiPhoto[]; page: string; accept?: boolean }) =>
+    call<{ task: number; conversation: string }>("ai_ask", { input }),
+  aiPoll: (task: number) => call<AiPoll>("ai_poll", { task }),
+  aiReset: (conversation: string) => call<void>("ai_reset", { conversation }),
+  aiDecision: (conversation: string, tool: string, count: number, accepted: boolean) =>
+    call<void>("ai_decision", { conversation, tool, count, accepted }),
+  aiConfigure: (input: { enabled?: boolean; accept?: boolean; roles?: string[] }) => call<AiStatus>("ai_configure", { ...input }),
+  aiRedeem: (code: string) => call<{ credits: number; left: number }>("ai_redeem", { code }),
+  aiTopup: (input: { price: number; method: string; reference: string; payer_phone: string }) =>
+    call<{ credits: number }>("ai_topup", { ...input }),
   tunnelSetup: (email: string, password: string) => call<TunnelStatus>("tunnel_setup", { email, password }),
   tunnelRemove: () => call<TunnelStatus>("tunnel_remove"),
   internetSet: (on: boolean) => call<TunnelStatus>("internet_set", { on }),

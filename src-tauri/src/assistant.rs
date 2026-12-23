@@ -1,6 +1,6 @@
 //! Assistant IA (0.41) : Claude, ChatGPT… lisent la boutique pour la propriétaire, par la passerelle
 //! d'Eden Dev (https://mcp.gestimarket.shop/mcp). Lecture seule, désactivé par défaut
-//! (Paramètres → Réseau & mobile → Assistant IA, formules PRO et BUSINESS).
+//! (Paramètres → Réseau & mobile → Connexion à Claude et ChatGPT, formules PRO et BUSINESS).
 //!
 //! Chaque question arrive par l'adresse Internet de la boutique, sur `/assistant/{outil}`, avec le jeton
 //! que le compte GestiMarket a donné à l'assistant après l'accord de la propriétaire. Ce poste serveur
@@ -273,7 +273,7 @@ pub fn handle(state: &AppState, token: Option<&str>, tool: &str, args: &Value) -
         return Err(refuse(
             403,
             "L'assistant IA est désactivé dans cette boutique : la propriétaire l'active dans GestiMarket, \
-             Paramètres → Réseau & mobile → Assistant IA.",
+             Paramètres → Réseau & mobile → Connexion à Claude et ChatGPT.",
         ));
     }
     if let Some(scope) = scope {
@@ -281,7 +281,7 @@ pub fn handle(state: &AppState, token: Option<&str>, tool: &str, args: &Value) -
             return Err(refuse(
                 403,
                 format!(
-                    "La propriétaire n'a pas autorisé l'assistant à voir {} (Paramètres → Réseau & mobile → Assistant IA).",
+                    "La propriétaire n'a pas autorisé l'assistant à voir {} (Paramètres → Réseau & mobile → Connexion à Claude et ChatGPT).",
                     scope_label(scope)
                 ),
             ));
@@ -295,19 +295,19 @@ pub fn handle(state: &AppState, token: Option<&str>, tool: &str, args: &Value) -
 // ───────────────────────────── Lectures ─────────────────────────────
 
 /// Montants : unités de la monnaie de la boutique (les prix sont gardés en unités mineures).
-struct Money {
+pub(crate) struct Money {
     decimals: i32,
     code: String,
 }
 
 impl Money {
-    fn of(conn: &Connection) -> Money {
+    pub(crate) fn of(conn: &Connection) -> Money {
         Money {
             decimals: settings::get_i64(conn, "currency_decimals").unwrap_or(0).clamp(0, 3) as i32,
             code: settings::get(conn, "currency_code").unwrap_or_default(),
         }
     }
-    fn v(&self, minor: &Value) -> Value {
+    pub(crate) fn v(&self, minor: &Value) -> Value {
         match minor.as_i64() {
             Some(n) if self.decimals == 0 => json!(n),
             Some(n) => json!(n as f64 / 10f64.powi(self.decimals)),
@@ -607,7 +607,7 @@ fn customer_statement(conn: &Connection, a: &Value, m: &Money) -> Result<Value, 
 /// Adresse du connecteur à ajouter dans Claude, ChatGPT…
 pub const MCP_URL: &str = "https://mcp.gestimarket.shop/mcp";
 
-/// État affiché dans Paramètres → Réseau & mobile → Assistant IA.
+/// État affiché dans Paramètres → Réseau & mobile → Connexion à Claude et ChatGPT.
 pub fn status(conn: &Connection) -> Value {
     let last: Option<(String, String)> = conn
         .query_row(

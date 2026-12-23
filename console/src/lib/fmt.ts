@@ -116,6 +116,12 @@ export const EVENT: Record<string, string> = {
   plan_changed: "Formule changée",
   store_suspended: "Boutique suspendue",
   store_reactivated: "Boutique réactivée",
+  ai_topup_declared: "Recharge d'assistant déclarée",
+  ai_topup_validate: "Recharge d'assistant validée",
+  ai_topup_refuse: "Recharge d'assistant refusée",
+  ai_voucher_used: "Carte de recharge d'assistant utilisée",
+  ai_voucher_failed: "Carte de recharge d'assistant refusée",
+  ai_gift: "Crédits d'assistant offerts",
 };
 
 /** Journal des comptes (gm_journal_comptes) et autres sources du journal des boutiques. */

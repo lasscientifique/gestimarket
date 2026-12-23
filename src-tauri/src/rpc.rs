@@ -1231,6 +1231,39 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
         "dashboard" => run(Admin, &|c, _| out(reports::dashboard(c)?)),
         // Assistant IA (0.41) : état, adresse du connecteur et dernières questions (Paramètres → Réseau & mobile).
         "assistant_status" => run(Admin, &|c, _| out(crate::assistant::status(c))),
+        // Assistant boutique (0.44, voir shop_ai.rs) : carte flottante d'aide, crédits et réglages du propriétaire.
+        "ai_status" => out(crate::shop_ai::status(state, origin, arg::<Option<bool>>(&a, "refresh")?.unwrap_or(false))?),
+        "ai_guide" => {
+            let u = state.require(origin, Any)?;
+            let lang = arg::<Option<String>>(&a, "lang")?.or(u.lang).unwrap_or_default();
+            out(crate::shop_ai::guide(&arg::<String>(&a, "query")?, &lang, 6))
+        }
+        "ai_ask" => out(crate::shop_ai::ask(state, origin, arg(&a, "input")?)?),
+        "ai_poll" => out(crate::shop_ai::poll(state, origin, arg(&a, "task")?)?),
+        "ai_reset" => out(crate::shop_ai::reset(state, origin, &arg::<String>(&a, "conversation")?)?),
+        "ai_decision" => out(crate::shop_ai::decision(
+            state,
+            origin,
+            &arg::<String>(&a, "conversation")?,
+            arg(&a, "accepted")?,
+            &arg::<String>(&a, "tool")?,
+            arg(&a, "count")?,
+        )?),
+        "ai_configure" => {
+            let accept = arg::<Option<bool>>(&a, "accept")?.unwrap_or(false);
+            crate::shop_ai::configure(state, origin, arg(&a, "enabled")?, accept, arg(&a, "roles")?)?;
+            out(crate::shop_ai::status(state, origin, true)?)
+        }
+        "ai_redeem" => out(crate::shop_ai::recharge(state, origin, "redeem", json!({ "code": arg::<String>(&a, "code")? }))?),
+        "ai_topup" => {
+            let fields = json!({
+                "price": arg::<i64>(&a, "price")?,
+                "method": arg::<String>(&a, "method")?,
+                "reference": arg::<Option<String>>(&a, "reference")?.unwrap_or_default(),
+                "payer_phone": arg::<Option<String>>(&a, "payer_phone")?.unwrap_or_default(),
+            });
+            out(crate::shop_ai::recharge(state, origin, "topup", fields)?)
+        }
         "sales_report" => run(Admin, &|c, _| {
             out(reports::sales_report(c, &arg::<String>(&a, "from")?, &arg::<String>(&a, "to")?)?)
         }),

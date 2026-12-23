@@ -2818,3 +2818,147 @@ fn assistant_ia_lit_sans_rien_changer() {
     values.insert("assistant_scopes".to_string(), "sales,mots_de_passe".to_string());
     assert!(settings::update(&mut conn, &admin, values).is_err());
 }
+
+/// Assistant boutique (0.44) : l'IA consulte avec les droits de la personne, propose un panier, et n'enregistre rien.
+#[test]
+fn assistant_boutique_propose_sans_rien_enregistrer() {
+    use crate::shop_ai::{self, AskInput};
+    use crate::state::{AppState, Origin};
+    use serde_json::{json, Value};
+    use std::cell::RefCell;
+    let (mut conn, admin) = setup();
+    let sucre = product(&mut conn, &admin, "Sucre 1 kg", 500, 700, 20.0);
+    cashier(&conn, &admin);
+    let state = AppState::new(conn, std::path::PathBuf::from(":memory:"));
+    let login = |name: &str, pin: &str| {
+        let r = crate::rpc::dispatch(&state, &Origin::Remote(None), "login", json!({ "username": name, "pin": pin })).unwrap();
+        Origin::Remote(Some(r["token"].as_str().unwrap().to_string()))
+    };
+    let boss = login("admin", ADMIN_PIN);
+    let caisse = login("caisse", "4826");
+    let ask = |origin: &Origin, text: &str, conversation: &str| {
+        shop_ai::prepare(&state, origin, AskInput { text: text.into(), conversation: conversation.into(), page: "Caisse".into(), ..Default::default() })
+    };
+    let sent: RefCell<Vec<Value>> = RefCell::new(Vec::new());
+    let raw = |blocks: Value| blocks.to_string();
+
+    // 1. L'IA cherche le sucre, puis propose le panier.
+    let send = |body: &Value| -> Result<Value, String> {
+        sent.borrow_mut().push(body.clone());
+        Ok(if sent.borrow().len() == 1 {
+            let search = json!({ "type": "tool_use", "id": "t1", "name": "search_products", "input": { "queries": ["sucre"] } });
+            json!({ "status": "ok", "state": "tools", "request": "r1", "raw": raw(json!([search])),
+                    "calls": [{ "id": "t1", "name": "search_products", "input": { "queries": ["sucre"] } }] })
+        } else {
+            let input = json!({ "message": "Voici le panier.", "missing": [], "lines": [{ "product_id": sucre, "name": "Sucre", "quantity": 3, "packaging_id": 0, "doubt": "" }] });
+            json!({ "status": "ok", "state": "done", "request": "r1", "text": "Voici le panier.", "charged": 1, "left": 99,
+                    "raw": raw(json!([{ "type": "tool_use", "id": "t2", "name": "propose_cart", "input": input }])),
+                    "proposal": { "id": "t2", "name": "propose_cart", "input": input } })
+        })
+    };
+    let job = ask(&caisse, "3 sucres", "").unwrap();
+    shop_ai::work(&state, &job, &send);
+    let done = shop_ai::poll(&state, &caisse, job.task()).unwrap();
+    assert_eq!((done["state"].as_str(), done["result"]["proposal"]["name"].as_str()), (Some("done"), Some("propose_cart")), "{done}");
+    assert_eq!(done["result"]["kept"], true);
+    let conversation = done["result"]["conversation"].as_str().unwrap().to_string();
+    {
+        let s = sent.borrow();
+        assert_eq!(s.len(), 2);
+        assert_eq!(s[1]["request"], "r1");
+        let messages = s[1]["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 3);
+        // L'historique déjà envoyé ne change pas.
+        assert_eq!(messages[0], s[0]["messages"][0]);
+        let result: Value = serde_json::from_str(messages[2]["raw"].as_str().unwrap()).unwrap();
+        let found: Value = serde_json::from_str(result[0]["content"].as_str().unwrap()).unwrap();
+        let p = &found["results"][0]["products"][0];
+        assert_eq!((p["id"].as_i64(), p["price"].as_i64(), p["stock"].as_f64()), (Some(sucre), Some(700), Some(20.0)));
+        assert!(p.get("purchase_price").is_none(), "prix d'achat montré à une caissière");
+    }
+    assert_eq!(stock_of(&state.conn(), sucre), 20.0);
+
+    // 2. Suite : le résultat de la proposition ouvre le message suivant.
+    shop_ai::decision(&state, &caisse, &conversation, true, "propose_cart", 1).unwrap();
+    let job = ask(&caisse, "Merci. Et comment faire une remise ?", &conversation).unwrap();
+    assert!(ask(&caisse, "encore", &conversation).is_err(), "une demande à la fois");
+    let last = RefCell::new(Value::Null);
+    shop_ai::work(&state, &job, &|b: &Value| {
+        *last.borrow_mut() = b.clone();
+        Err("L'assistant est très demandé.".into())
+    });
+    let messages = last.borrow()["messages"].as_array().unwrap().clone();
+    let blocks: Value = serde_json::from_str(messages.last().unwrap()["raw"].as_str().unwrap()).unwrap();
+    assert_eq!((blocks[0]["type"].as_str(), blocks[0]["tool_use_id"].as_str()), (Some("tool_result"), Some("t2")));
+    assert!(blocks[0]["content"].as_str().unwrap().contains("a validé"));
+    assert_eq!(shop_ai::poll(&state, &caisse, job.task()).unwrap()["state"], "error");
+    // La demande ratée est retirée : la même conversation reprend au même endroit.
+    let job = ask(&caisse, "Comment faire une remise ?", &conversation).unwrap();
+    shop_ai::work(&state, &job, &|b: &Value| {
+        *last.borrow_mut() = b.clone();
+        Ok(json!({ "status": "ok", "state": "done", "text": "Touchez Remise.", "charged": 1, "left": 98, "raw": raw(json!([{ "type": "text", "text": "Touchez Remise." }])) }))
+    });
+    assert_eq!(last.borrow()["messages"].as_array().unwrap().len(), messages.len());
+
+    // 3. Une autre personne ne lit ni la demande ni la conversation ; les chiffres sont refusés à une caissière.
+    assert!(shop_ai::poll(&state, &boss, job.task()).is_err());
+    assert!(ask(&boss, "suite", &conversation).is_err());
+    // Conversation oubliée : une autre s'ouvre, sous un autre numéro ; un « oui » sans suite est refusé.
+    let job = ask(&caisse, "bonjour", "disparue").unwrap();
+    shop_ai::work(&state, &job, &|_: &Value| Ok(json!({ "status": "ok", "state": "done", "text": "Bonjour.", "charged": 1, "raw": raw(json!([{ "type": "text", "text": "Bonjour." }])) })));
+    assert_ne!(shop_ai::poll(&state, &caisse, job.task()).unwrap()["result"]["conversation"], "disparue");
+    let yes = AskInput { accept: true, conversation: "disparue".into(), ..Default::default() };
+    assert!(shop_ai::prepare(&state, &caisse, yes).is_err());
+    let turn = RefCell::new(0);
+    let job = ask(&caisse, "ventes du mois ?", "").unwrap();
+    shop_ai::work(&state, &job, &|b: &Value| {
+        *turn.borrow_mut() += 1;
+        *last.borrow_mut() = b.clone();
+        let call = json!({ "id": "t9", "name": "sales_report", "input": { "report": "summary", "from": "2026-01-01", "to": "2026-01-31" } });
+        Ok(if *turn.borrow() == 1 {
+            json!({ "status": "ok", "state": "tools", "request": "r9", "raw": raw(json!([{ "type": "tool_use", "id": "t9", "name": "sales_report", "input": {} }])), "calls": [call] })
+        } else {
+            json!({ "status": "ok", "state": "free", "text": "Demandez au propriétaire.", "charged": 0, "raw": "[]" })
+        })
+    });
+    let blocks: Value = serde_json::from_str(last.borrow()["messages"][2]["raw"].as_str().unwrap()).unwrap();
+    assert_eq!(blocks[0]["is_error"], true);
+    // Réponse vide (refus) : la demande et ses photos sortent de la conversation, la carte le sait.
+    assert_eq!(shop_ai::poll(&state, &caisse, job.task()).unwrap()["result"]["kept"], false);
+    let mut plan = AskInput { text: "dessine".into(), ..Default::default() };
+    plan.kind = "plan".into();
+    assert!(shop_ai::prepare(&state, &caisse, plan).is_err());
+    assert!(shop_ai::configure(&state, &caisse, Some(true), true, None).is_err());
+
+    // 4. Activation : par le propriétaire, conditions acceptées ; le propriétaire choisit les rôles.
+    assert!(shop_ai::configure(&state, &boss, Some(true), false, None).is_err());
+    shop_ai::configure(&state, &boss, Some(true), true, Some(vec!["manager".into()])).unwrap();
+    let s = shop_ai::status(&state, &boss, false).unwrap();
+    assert_eq!((s["enabled"].as_bool(), s["accepted_by"].as_str().map(str::is_empty)), (Some(true), Some(false)));
+    assert_eq!(shop_ai::status(&state, &caisse, false).unwrap()["allowed"], false);
+    assert!(ask(&caisse, "x", "").is_err());
+    let journal: i64 = state.conn().query_row("SELECT COUNT(*) FROM audit_log WHERE entity = 'assistant'", [], |r| r.get(0)).unwrap();
+    assert_eq!(journal, 2, "proposé puis validé");
+}
+
+/// Aide gratuite : la bonne fiche arrive en premier, en français et en anglais, sans Internet.
+#[test]
+fn aide_gratuite_trouve_la_bonne_fiche() {
+    let first = |q: &str, lang: &str| crate::shop_ai::guide(q, lang, 3).first().map(|s| s["title"].as_str().unwrap().to_string()).unwrap_or_default();
+    for (q, title) in [
+        ("mettre un ticket en attente", "attente"),
+        ("l'imprimante ne marche pas", "imprimante"),
+        ("mot de passe oublié", "PIN"),
+        ("annuler une vente", "Annuler"),
+        ("fermer la caisse", "fermer"),
+        ("dessiner le plan", "Dessiner"),
+        ("rendre un article", "rapporte"),
+        ("Paiement Orange Money", "Paiements mobiles"),
+    ] {
+        let t = first(q, "fr");
+        assert!(t.contains(title), "{q} → {t}");
+    }
+    assert!(first("printer does not work", "en").contains("printer"));
+    assert!(first("cancel a sale", "en").contains("Cancel"));
+    assert!(crate::shop_ai::guide("xyzxyz", "fr", 3).is_empty());
+}

@@ -1,6 +1,6 @@
 # Conditions générales d'utilisation
 
-Version 2026-12-16 · Éditeur : Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com
+Version 2026-12-16, complétée le 2026-12-23 (Assistant boutique, point 8) · Éditeur : Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com
 
 ## 1. Objet
 
@@ -50,7 +50,8 @@ GestiMarket est un outil de gestion : il ne remplace ni un comptable, ni un logi
 ## 8. Services en ligne
 
 - Le compte, la licence, le paiement et l'adresse Internet de la boutique passent par des prestataires d'Eden Dev (Supabase, Cloudflare, GitHub).
-- L'assistant IA (formules PRO et BUSINESS, désactivé au départ) permet à un assistant choisi par le propriétaire (Claude, ChatGPT…) de lire des chiffres de la boutique, sans rien pouvoir vendre, modifier ni effacer. Le propriétaire l'active, choisit ce que l'assistant peut voir et peut le couper à tout moment. Les réponses sont rédigées par l'assistant de son éditeur (Anthropic, OpenAI…) et peuvent contenir des erreurs : vérifiez dans GestiMarket avant une décision importante.
+- La connexion à Claude et ChatGPT (formules PRO et BUSINESS, désactivée au départ) permet à un assistant choisi par le propriétaire (Claude, ChatGPT…) de lire des chiffres de la boutique, sans rien pouvoir vendre, modifier ni effacer. Le propriétaire l'active, choisit ce que l'assistant peut voir et peut le couper à tout moment. Les réponses sont rédigées par l'assistant de son éditeur (Anthropic, OpenAI…) et peuvent contenir des erreurs : vérifiez dans GestiMarket avant une décision importante.
+- L'Assistant boutique (désactivé au départ) prépare des paniers, des fiches produits, des réceptions et des plans, et répond aux questions, grâce à une intelligence artificielle. Il peut se tromper : la personne vérifie et valide chaque proposition, et la boutique reste responsable de ce qu'elle enregistre. Chaque demande réussie coûte des crédits, selon le tarif affiché dans Paramètres → Assistant boutique ; une demande ratée ne coûte rien. Les crédits inclus dans une formule sont remis à neuf chaque mois et ne s'ajoutent pas d'un mois à l'autre ; les crédits achetés restent valables 12 mois et ne sont pas échangeables contre de l'argent, sauf si Eden Dev arrête le service. Eden Dev peut fixer des plafonds, changer le tarif des prochaines demandes ou mettre l'assistant en pause ; la caisse n'en dépend jamais.
 - Eden Dev fait de son mieux pour qu'ils restent disponibles, sans pouvoir le garantir à tout moment.
 - Sans Internet, GestiMarket continue de fonctionner sur les appareils de la boutique : la licence est vérifiée sur l'appareil.
 

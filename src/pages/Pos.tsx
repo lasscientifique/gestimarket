@@ -59,6 +59,7 @@ import { getLang, locale, tl } from "../lib/i18n";
 import { VariantChoice, sellable } from "../components/Variants";
 import { swatchStyle, variantLabel } from "../lib/variants";
 import { every } from "../lib/visibility";
+import { saleSlot } from "../lib/assistant";
 
 interface CartLine {
   product: Product;
@@ -512,6 +513,11 @@ export default function PosPage() {
       return [...c, { product: p, packaging, variant, quantity, discount: 0 }];
     });
   };
+
+  // Panier préparé par l'assistant boutique : ajouté au ticket avec les mêmes contrôles de stock, puis encaissé ici.
+  const addRef = useRef(addToCart);
+  addRef.current = addToCart;
+  useEffect(() => saleSlot.listen((lines) => lines.forEach((l) => addRef.current(l.product, l.quantity, l.packaging, l.variant))), []);
 
   /** Article libre : vendu sans fiche produit, au prix tapé (le gestionnaire crée sa fiche plus tard). */
   const addFree = async (name: string, price: number, quantity: number, code: string | null): Promise<boolean> => {

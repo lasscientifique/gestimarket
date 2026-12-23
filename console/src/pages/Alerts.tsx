@@ -38,6 +38,16 @@ function Links({ a, nav }: { a: Alert; nav: Nav }) {
           Paiements à valider
         </button>
       )}
+      {a.rule === "recharge_assistant" && (
+        <button className="link-btn" onClick={() => nav("assistant", "topups")}>
+          Recharges de l'assistant
+        </button>
+      )}
+      {a.rule === "assistant_en_pause" && (
+        <button className="link-btn" onClick={() => nav("assistant", "settings")}>
+          Réglages de l'assistant
+        </button>
+      )}
       {(a.rule === "whatsapp_echec" || a.rule === "carte_en_attente" || a.rule === "cinetpay_a_verifier") && (
         <button className="link-btn" onClick={() => nav("cards", "sales")}>
           Ventes WhatsApp

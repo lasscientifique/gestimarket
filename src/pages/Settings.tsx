@@ -16,7 +16,7 @@ import { Link, useLocation } from "react-router-dom";
 import QRCode from "qrcode";
 import { Badge } from "../components/ui";
 import { activitiesOf, BusinessTypeGrid, featuresOf, FeatureToggles, useBusinessProfiles } from "../components/BusinessType";
-import { Bot, Building2, Code2, Copy, FileText, Globe, Mail, MessageCircle, Phone, Rocket, Star } from "lucide-react";
+import { MessageCircleQuestion, Bot, Building2, Code2, Copy, FileText, Globe, Mail, MessageCircle, Phone, Rocket, Star } from "lucide-react";
 import { SITE_LABEL, WindowsCard, YOUTUBE_LABEL } from "../components/SiteLinks";
 import { SITE, YOUTUBE } from "../lib/videos";
 import { currencyDecimals, currencySymbol, dateTime, isoDate, minorToInput, money, toMinor } from "../lib/format";
@@ -39,11 +39,12 @@ import { ArchiveRestore, BookOpen, PlayCircle, ShoppingBag } from "lucide-react"
 import { TermsCard } from "../components/Terms";
 import { UpdateTab } from "../components/UpdateTab";
 import { SuguTab } from "../components/SuguTab";
+import { ShopAiTab } from "../components/assistant/ShopAiTab";
 import { openManual, openManualExternal } from "../components/Help";
 
 const idOrNull = (v: string | undefined) => (v && Number(v) > 0 ? Number(v) : null);
 
-type TabId = "shop" | "business" | "appearance" | "payments" | "sales" | "security" | "network" | "sugu" | "backup" | "update" | "help" | "developer";
+type TabId = "shop" | "business" | "appearance" | "payments" | "sales" | "security" | "network" | "assistant" | "sugu" | "backup" | "update" | "help" | "developer";
 const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: "shop", label: tl("Commerce"), icon: <Store size={17} /> },
   { id: "business", label: tl("Type de commerce"), icon: <Building2 size={17} /> },
@@ -52,6 +53,7 @@ const TABS: { id: TabId; label: string; icon: React.ReactNode }[] = [
   { id: "sales", label: tl("Ventes & ticket"), icon: <Receipt size={17} /> },
   { id: "security", label: tl("Sécurité & PIN"), icon: <Lock size={17} /> },
   { id: "network", label: tl("Réseau & mobile"), icon: <Network size={17} /> },
+  { id: "assistant", label: tl("Assistant boutique"), icon: <MessageCircleQuestion size={17} /> },
   { id: "sugu", label: tl("Sugu Eden"), icon: <ShoppingBag size={17} /> },
   { id: "backup", label: tl("Sauvegarde"), icon: <ShieldCheck size={17} /> },
   { id: "update", label: tl("Mise à jour"), icon: <Rocket size={17} /> },
@@ -463,6 +465,7 @@ export default function SettingsPage() {
         </>
       )}
 
+      {tab === "assistant" && <ShopAiTab />}
       {tab === "sugu" && <SuguTab />}
       {tab === "update" && <UpdateTab />}
       {tab === "developer" && <DeveloperTab version={info?.version} />}
@@ -948,7 +951,7 @@ function InternetAddressSettings() {
   );
 }
 
-/** Catégories que l'assistant IA peut lire (réglage « assistant_scopes »). */
+/** Catégories que Claude ou ChatGPT peuvent lire (réglage « assistant_scopes »). */
 const ASSISTANT_SCOPES: { id: string; label: string; hint: string }[] = [
   { id: "sales", label: tl("Ventes"), hint: tl("chiffre d'affaires, marges, moyens de paiement, meilleures ventes") },
   { id: "stock", label: tl("Stock et produits"), hint: tl("ruptures, stock bas, péremptions, prix et place dans le magasin") },
@@ -958,7 +961,7 @@ const ASSISTANT_SCOPES: { id: string; label: string; hint: string }[] = [
 ];
 const ASSISTANT_DEFAULT_SCOPES = "sales,stock,customers,orders,cash";
 
-/** Paramètres → Réseau & mobile : assistant IA (0.41). Claude, ChatGPT… lisent la boutique pour la propriétaire,
+/** Paramètres → Réseau & mobile : connexion à Claude et ChatGPT (0.41). Claude, ChatGPT… lisent la boutique pour la propriétaire,
  *  en lecture seule, avec son compte GestiMarket. Formules PRO et BUSINESS, désactivé par défaut. */
 function AssistantSettings({ f, setF }: { f: Settings; setF: (s: Settings) => void }) {
   const { toast } = useApp();
@@ -993,7 +996,7 @@ function AssistantSettings({ f, setF }: { f: Settings; setF: (s: Settings) => vo
   };
   return (
     <div className="card">
-      <h3 className="card-title"><Bot size={18} />  {tl("Assistant IA (Claude, ChatGPT)")}</h3>
+      <h3 className="card-title"><Bot size={18} />  {tl("Connexion à Claude et ChatGPT")}</h3>
       <p className="muted">{tl("Posez vos questions à votre assistant IA : « Combien j'ai vendu aujourd'hui ? », « Qui me doit de l'argent ? ». Il lit la boutique au moment de la question, avec votre compte GestiMarket. Il ne peut rien vendre, rien modifier, rien effacer. Inclus dans les formules PRO et BUSINESS.")}</p>
       {st && !st.allowed && <div className="alert alert-info small">{tl("Disponible avec la formule PRO ou BUSINESS : voir « Abonnement & licence ».")}</div>}
       {st && st.allowed && !st.linked && (

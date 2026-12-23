@@ -420,7 +420,7 @@ impl AppState {
     }
 }
 
-fn new_token() -> String {
+pub(crate) fn new_token() -> String {
     use password_hash::rand_core::{OsRng, RngCore};
     let mut bytes = [0u8; 24];
     OsRng.fill_bytes(&mut bytes);

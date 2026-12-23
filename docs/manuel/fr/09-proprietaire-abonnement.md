@@ -37,11 +37,49 @@ Sans compte, la boutique fonctionne **14 jours en essai gratuit** (formule PRO, 
 
 La licence est vérifiée **sans Internet** sur le poste. Rappels 7, 3 et 1 jours avant la fin ; après la fin, GestiMarket passe en **lecture seule** : les données restent consultables, les ventes sont bloquées.
 
-## Assistant IA : Claude, ChatGPT (PRO et BUSINESS)
+## Assistant boutique
 
-Posez vos questions sur la boutique à votre assistant IA : « Combien j'ai vendu aujourd'hui ? », « Qu'est-ce qui est en rupture ? », « Qui me doit de l'argent ? », « Quelles commandes sont à retirer demain ? ». L'assistant **lit** la boutique au moment de la question ; il ne peut **rien vendre, rien modifier, rien effacer**.
+Le bouton rond en bas à droite ouvre l'**Assistant boutique**. Dites ce que vous voulez faire avec vos mots, ou dictez avec le micro du clavier : l'assistant **prépare**, vous **vérifiez** et **validez**. Il n'enregistre rien, n'encaisse rien, n'annule rien et n'efface rien tout seul.
 
-1. Sur l'appareil serveur, avec le compte administrateur : Paramètres → Réseau & mobile → **Assistant IA**. Cochez « Autoriser un assistant IA à lire la boutique », choisissez ce qu'il peut voir (**ventes**, **stock et produits**, **clients**, **commandes**, **caisses**), puis **Enregistrer** (code PIN). L'appareil doit être relié au compte de la boutique et l'**accès depuis Internet** doit être en marche.
+| Vous dites ou montrez | L'assistant prépare | Crédits |
+|---|---|---|
+| « 3 savons, 2 sucres et 1 lait » (caisse) | un panier ; la caissière vérifie, l'ajoute à la vente et encaisse elle-même | 1 |
+| « Où se trouve le riz ? », « Le client veut rendre un article » | une réponse courte | 1 |
+| « Ajoute : savon 300 g à 500 F, 40 en stock » | les fiches des nouveaux produits | 1 |
+| Une photo de produits | les fiches, avec la photo | 4 |
+| La photo d'une facture de fournisseur | la réception : quantités, prix d'achat, nouveaux produits | 8 |
+| « Ma boutique fait 6 m sur 9 m… » ou un croquis | le plan, à garder ou non dans « Créer ma boutique » | 8 |
+
+Les champs **en orange** sont ceux dont il n'est pas sûr : vérifiez-les. Une proposition fausse ? Fermez-la ou dites ce qu'il faut changer.
+
+**Aide gratuite** : pendant que vous tapez, les fiches du mode d'emploi s'affichent au-dessus. Elles marchent sans Internet, ne coûtent aucun crédit, et restent disponibles même quand l'assistant est coupé.
+
+**Déplacer ou cacher le bouton** : faites-le glisser où vous voulez ; il ne couvre jamais le total ni « Encaisser ». Pour le cacher sur un appareil : Paramètres → Assistant boutique.
+
+### Activer l'assistant
+
+1. Avec le compte administrateur : Paramètres → **Assistant boutique** → **Activer l'assistant**. Lisez et acceptez ses conditions. L'appareil serveur doit être relié au compte de la boutique et avoir Internet.
+2. Choisissez qui s'en sert : **gestionnaires**, **caissiers**. Une caissière ne voit jamais les prix d'achat ni les marges ; un gestionnaire ne voit pas les chiffres de vente.
+
+### Crédits et recharges
+
+- Chaque demande réussie coûte des crédits ; le prix est affiché sur le bouton **Envoyer**, et confirmé avant une demande de 8 crédits ou plus. Une demande qui échoue, ou à laquelle l'assistant ne sait pas répondre, ne coûte rien.
+- Des crédits sont **inclus chaque mois** dans certaines formules et remis à neuf le 1er du mois. Les crédits **achetés** restent valables 12 mois. Le tarif et votre solde sont dans Paramètres → Assistant boutique.
+- **Recharger** : carte de recharge à 16 caractères (crédits tout de suite), Orange Money ou PI-SPI (crédits après validation par Eden Dev).
+- Sans crédit, l'aide gratuite et la caisse continuent normalement.
+
+### Bon à savoir
+
+- L'assistant est une intelligence artificielle (Claude, de la société Anthropic) : il peut se tromper.
+- Partent par Internet : votre texte, vos photos et les seules informations utiles à la réponse. Ne partent jamais : codes PIN, noms et téléphones des clients, base de données.
+- Chaque proposition est notée dans le **journal d'activité** avec le nom de la personne.
+- **Couper l'assistant** : Paramètres → Assistant boutique → **Couper l'assistant** (effet immédiat).
+
+## Connexion à Claude et ChatGPT (PRO et BUSINESS)
+
+Posez vos questions sur la boutique depuis Claude ou ChatGPT, où que vous soyez : « Combien j'ai vendu aujourd'hui ? », « Qu'est-ce qui est en rupture ? », « Qui me doit de l'argent ? », « Quelles commandes sont à retirer demain ? ». L'assistant **lit** la boutique au moment de la question ; il ne peut **rien vendre, rien modifier, rien effacer**.
+
+1. Sur l'appareil serveur, avec le compte administrateur : Paramètres → Réseau & mobile → **Connexion à Claude et ChatGPT**. Cochez « Autoriser un assistant IA à lire la boutique », choisissez ce qu'il peut voir (**ventes**, **stock et produits**, **clients**, **commandes**, **caisses**), puis **Enregistrer** (code PIN). L'appareil doit être relié au compte de la boutique et l'**accès depuis Internet** doit être en marche.
 2. Dans **Claude** : Paramètres → Connecteurs → **Ajouter un connecteur personnalisé**, nom « GestiMarket », adresse `https://mcp.gestimarket.shop/mcp` (bouton **Copier** dans GestiMarket). Pour **ChatGPT**, l'ajout d'un connecteur par son adresse dépend de l'abonnement ChatGPT (mode développeur).
 3. L'assistant ouvre la page **gestimarket.shop/autoriser/** : connectez-vous avec le **compte GestiMarket de la boutique** (e-mail ou numéro WhatsApp, mot de passe ou code WhatsApp), puis **Autoriser**.
 

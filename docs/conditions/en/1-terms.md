@@ -1,6 +1,6 @@
 # Terms of use
 
-Version 2026-12-16 · Publisher: Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com · Translation: the French version prevails.
+Version 2026-12-16, completed on 2026-12-23 (Shop assistant, point 8) · Publisher: Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com · Translation: the French version prevails.
 
 ## 1. Purpose
 
@@ -50,7 +50,8 @@ GestiMarket is a management tool: it does not replace an accountant, nor a certi
 ## 8. Online services
 
 - The account, licence, payment and shop Internet address go through Eden Dev's providers (Supabase, Cloudflare, GitHub).
-- The AI assistant (PRO and BUSINESS plans, off at first) lets an assistant chosen by the owner (Claude, ChatGPT…) read figures of the shop, without being able to sell, change or delete anything. The owner turns it on, chooses what the assistant can see and can cut it at any time. Answers are written by the assistant of its publisher (Anthropic, OpenAI…) and may contain mistakes: check in GestiMarket before an important decision.
+- The connection to Claude and ChatGPT (PRO and BUSINESS plans, off at first) lets an assistant chosen by the owner (Claude, ChatGPT…) read figures of the shop, without being able to sell, change or delete anything. The owner turns it on, chooses what the assistant can see and can cut it at any time. Answers are written by the assistant of its publisher (Anthropic, OpenAI…) and may contain mistakes: check in GestiMarket before an important decision.
+- The Shop assistant (off at first) prepares baskets, product sheets, goods receipts and plans, and answers questions, using artificial intelligence. It can make mistakes: the person checks and confirms each proposal, and the shop remains responsible for what it records. Each successful request costs credits, at the price shown in Settings → Shop assistant; a failed request costs nothing. Credits included in a plan are renewed every month and do not carry over; bought credits stay valid for 12 months and cannot be exchanged for money, unless Eden Dev stops the service. Eden Dev may set limits, change the price of future requests or pause the assistant; the till never depends on it.
 - Eden Dev does its best to keep them available, without being able to guarantee it at all times.
 - Without Internet, GestiMarket keeps working on the shop's devices: the licence is checked on the device.
 
