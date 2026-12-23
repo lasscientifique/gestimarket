@@ -336,13 +336,18 @@ export class StoreEngine {
     this.updateFind();
     if (!same) {
       this.putBack();
-      if (h) {
-        this.flyTo(h.fixtureId);
-        // Le temps de voir le meuble et le chemin, puis l'article sort de son étagère (en visite guidée : à l'arrivée).
-        if (h.productId) this.showLater(this.mode === "walk" ? 1000 : 2000);
-      }
+      this.goToFound();
     }
     this.render();
+  }
+
+  /** Va devant le meuble du produit recherché. */
+  private goToFound() {
+    const h = this.highlight;
+    if (!h) return;
+    this.flyTo(h.fixtureId);
+    // Le temps de voir le meuble et le chemin, puis l'article sort de son étagère (en visite guidée : à l'arrivée).
+    if (h.productId) this.showLater(this.mode === "walk" ? 1000 : 2000);
   }
 
   setOptions(o: Partial<EngineOptions>) {
@@ -370,6 +375,8 @@ export class StoreEngine {
     this.setFixtures(this.fixtures);
     if (mode === "walk") this.startWalk();
     else this.resetView(true);
+    // Le produit recherché ressort aussi dans la nouvelle vue.
+    this.goToFound();
     this.render();
   }
 
@@ -522,11 +529,10 @@ export class StoreEngine {
   }
 
   /** Incline le regard vers la case du produit (haute ou basse). */
-  private lookAtFoundCell() {
+  private lookAtFoundCell(at?: THREE.Vector3) {
     const box = this.findBits?.box;
-    if (!box || this.mode !== "walk") return;
-    const w = new THREE.Vector3();
-    box.getWorldPosition(w);
+    if ((!at && !box) || this.mode !== "walk") return;
+    const w = at ? at.clone() : box!.getWorldPosition(new THREE.Vector3());
     const horiz = Math.hypot(w.x - this.walk.x, w.z - this.walk.z) || 1;
     const pitch = Math.max(-0.75, Math.min(0.5, Math.atan2(w.y - EYE, horiz)));
     const yaw = Math.atan2(-(w.x - this.walk.x), -(w.z - this.walk.z));
@@ -1004,7 +1010,11 @@ export class StoreEngine {
     const q0 = pivot.quaternion.clone();
     const s0 = found.scale;
     const mid = from.clone().addScaledVector(found.outward, Math.min(0.35, reach * 0.3));
-    if (this.mode !== "walk") this.moveCamera(view, from.clone(), true, 900);
+    if (this.mode === "walk") {
+      // Le regard se tourne vers la case ; l'article se tient au-dessus des boutons de marche.
+      this.lookAtFoundCell(from);
+      to.y += size * 0.08;
+    } else this.moveCamera(view, from.clone(), true, 900);
     this.animate(1500, (k) => {
       if (this.show?.pivot !== pivot) return;
       // D'abord droit hors de l'étagère, puis vers la caméra.
