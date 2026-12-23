@@ -58,7 +58,7 @@ export function articleSize(src: ArticleSource, photo: CutShape | null) {
   if (good && !s.chosen) {
     if (shape === "round" && photo!.skew > 0.13) shape = photo!.fill > 0.95 ? "box" : "soft";
     // Bouteille attendue, mais la photo montre un rectangle plein : une brique ou un paquet.
-    else if (shape === "round" && s.ratio < 0.55 && s.matter !== "metal" && photo!.fill > 0.965) shape = "box";
+    else if (shape === "round" && s.ratio < 0.55 && s.matter !== "metal" && photo!.fill > 0.95) shape = "box";
     // Fruit ou légume attendu, mais la photo montre un rectangle : il est emballé.
     else if (s.matter === "natural" && photo!.fill > 0.95) shape = "box";
     else if (shape === "box" && photo!.fill < 0.7) shape = photo!.skew < 0.03 ? "round" : "soft";
