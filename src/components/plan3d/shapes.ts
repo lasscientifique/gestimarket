@@ -81,7 +81,7 @@ const RULES: Rule[] = [
   { words: / (chaussure|basket|sandale|tapette|claquette|mocassin|botte|bottine|escarpin|babouche|tong|soulier|sneaker|chaussures? de sport)s? /, shape: "soft", cm: 13, ratio: 2.1, depth: 0.42, matter: "soft" },
   { words: / (robe|boubou|bazin|abaya|djellaba|combinaison|manteau|pagne cousu|kaftan|caftan)s? /, shape: "soft", cm: 115, ratio: 0.5, depth: 0.12, matter: "cloth" },
   { words: / (pantalon|jean|jogging|legging|culotte bebe|jupe|short|bermuda)s? /, shape: "soft", cm: 85, ratio: 0.45, depth: 0.12, matter: "cloth" },
-  { words: / (tee.?shirt|t.?shirt|chemise|chemisier|polo|pull|sweat|veste|blouson|haut|top|maillot|debardeur|gilet|ensemble|body|pyjama|uniforme|tenue)s? /, shape: "soft", cm: 68, ratio: 0.95, depth: 0.12, matter: "cloth" },
+  { words: / (tee.?shirt|t.?shirt|chemise|chemisier|polo|tunique|pull|sweat|veste|blouson|haut|top|maillot|debardeur|gilet|ensemble|body|pyjama|uniforme|tenue)s? /, shape: "soft", cm: 68, ratio: 0.95, depth: 0.12, matter: "cloth" },
   { words: / (pagne|wax|tissu|bogolan|voile|foulard|hijab|serviette|drap|nappe|rideau|couverture|echarpe|torchon)s? /, shape: "soft", cm: 26, ratio: 1.15, depth: 0.3, matter: "cloth" },
   { words: / (casquette|chapeau|bonnet|turban|beret)s? /, shape: "soft", cm: 13, ratio: 1.7, depth: 0.8, matter: "cloth" },
   { words: / (chaussette|sous.?vetement|slip|calecon|soutien.?gorge|culotte|ceinture|cravate|gant)s? /, shape: "soft", cm: 18, ratio: 0.8, depth: 0.2, matter: "cloth" },

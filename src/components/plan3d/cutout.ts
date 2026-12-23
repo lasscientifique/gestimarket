@@ -256,11 +256,130 @@ function separate(d: Uint8ClampedArray, W: number, H: number): { out: Uint8Array
     }
   edge.sort((m, n) => m - n);
   if (!edge.length || edge[Math.floor(edge.length * 0.25)] < 3) out = flood(true);
+  out = peelShadow(out, f, bg, W, H, Math.min(9, Math.max(4, noise * 1.5)));
   const area = biggest(out, W, H);
   if (noise >= 24 || area < N * 0.03) return { out, ok: false };
   // Le lissage pousse le contour de deux points vers le fond : on le ramène, pour ne garder aucun liseré clair.
   for (let t = 0; t < 2; t++) out = shrink(out, W, H);
   return { out, ok: true };
+}
+
+/** Part de l'écart de clarté franchie en deux points : au-dessus, le bord est net (article) ; en dessous, flou (ombre). */
+const SHARP = 0.5;
+/** Contact avec le fond, rapporté à la racine de la surface : une ombre en a beaucoup, une fuite dans l'article peu. */
+const TOUCH = 1.1;
+
+/**
+ * Retire l'ombre portée restée collée à l'article : même teinte que le fond, plus sombre, et un bord flou, alors que
+ * l'article a un bord net. On avance depuis le fond, sans jamais franchir un bord net.
+ */
+function peelShadow(out: Uint8Array<ArrayBuffer>, f: Float32Array, bg: Float32Array, W: number, H: number, least: number): Uint8Array<ArrayBuffer> {
+  const N = W * H;
+  const lum = new Float32Array(N);
+  for (let p = 0; p < N; p++) lum[p] = (f[p * 3] + f[p * 3 + 1] + f[p * 3 + 2]) / 3;
+  const like = (p: number) => {
+    const i = p * 3;
+    const s = (f[i] + f[i + 1] + f[i + 2]) / (bg[i] + bg[i + 1] + bg[i + 2]);
+    // Aussi clair que le fond : c'est l'article (le fond clair est déjà parti).
+    if (s > 1 || s < 0.3) return false;
+    return Math.hypot(f[i] - bg[i] * s, f[i + 1] - bg[i + 1] * s, f[i + 2] - bg[i + 2] * s) < 5 + 12 * (1 - s);
+  };
+  // Bord net : presque tout l'écart de clarté autour du point tient en deux ou trois points.
+  const R = 5;
+  const sharp = (p: number, x: number, len: number, by: number) => {
+    let lo = 1e9;
+    let hi = -1e9;
+    let jump = 0;
+    for (let k = -R; k <= R; k++) {
+      if (x + k < 0 || x + k >= len) continue;
+      const v = lum[p + k * by];
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+      if (k >= -1 && k <= 1 && x + k + 1 < len && x + k > 0) jump = Math.max(jump, Math.abs(lum[p + (k + 1) * by] - lum[p + (k - 1) * by]));
+    }
+    return hi - lo > least && jump > SHARP * (hi - lo);
+  };
+  const o = out.slice();
+  // Morceau par morceau : une ombre touche le fond sur une grande longueur, une fuite dans l'article passe par un trou.
+  const queue = new Int32Array(N);
+  let left = 0;
+  let gone = 0;
+  let was = outline(out, W, H);
+  for (let p = 0; p < N; p++) if (!out[p]) left++;
+  for (let p = 0; p < N; p++) {
+    if (!out[p]) continue;
+    const x = p % W;
+    for (const e of [x > 0 ? p - 1 : -1, x < W - 1 ? p + 1 : -1, p - W, p + W]) {
+      if (e < 0 || e >= N || o[e] || !like(e) || sharp(e, e % W, W, 1) || sharp(e, (e / W) | 0, H, W)) continue;
+      let n = 0;
+      let read = 0;
+      let touch = 0;
+      queue[n++] = e;
+      o[e] = 2;
+      while (read < n) {
+        const a = queue[read++];
+        const ax = a % W;
+        let near = false;
+        for (const q of [ax > 0 ? a - 1 : -1, ax < W - 1 ? a + 1 : -1, a - W, a + W]) {
+          if (q < 0 || q >= N) continue;
+          if (out[q]) near = true;
+          if (o[q] || !like(q) || sharp(q, q % W, W, 1) || sharp(q, (q / W) | 0, H, W)) continue;
+          o[q] = 2;
+          queue[n++] = q;
+        }
+        if (near) touch++;
+      }
+      let shadow = touch > TOUCH * Math.sqrt(n);
+      if (shadow) {
+        for (let k = 0; k < n; k++) o[queue[k]] = 1;
+        // Une ombre n'est pas au-dessus de l'article, et il est à peu près aussi régulier sans elle : sinon, c'est lui
+        // qu'on entame (couvercle gris, bas blanc d'une boîte).
+        const now = outline(o, W, H);
+        if (now.skew > was.skew + 0.042 || now.top > was.top + H * 0.02) shadow = false;
+        else {
+          was = now;
+          gone += n;
+        }
+      }
+      // 3 : partie de l'article, déjà vue (redevient « article » à la fin).
+      if (!shadow) for (let k = 0; k < n; k++) o[queue[k]] = 3;
+    }
+  }
+  // Presque tout est parti : l'article a la teinte du fond, ce n'était pas une ombre.
+  if (gone > left * 0.55) return out;
+  for (let p = 0; p < N; p++) if (o[p] === 3) o[p] = 0;
+  return o;
+}
+/**
+ * Contour de l'article (1 : fond ; tout le reste : article) : écart moyen entre sa gauche et sa droite, rapporté à sa
+ * largeur, et sa première ligne. Les poussières (moins de 4 points de suite) ne comptent pas.
+ */
+function outline(o: Uint8Array, W: number, H: number): { skew: number; top: number } {
+  const a: number[] = [];
+  const b: number[] = [];
+  let top = H;
+  for (let y = 0; y < H; y++) {
+    let first = -1;
+    let last = 0;
+    let run = 0;
+    for (let x = 0, p = y * W; x < W; x++, p++) {
+      run = o[p] === 1 ? 0 : run + 1;
+      if (run < 4) continue;
+      if (first < 0) first = x - 3;
+      last = x;
+    }
+    if (first < 0) continue;
+    if (!a.length) top = y;
+    a.push(first);
+    b.push(last);
+  }
+  const n = a.length;
+  if (!n) return { skew: 0, top };
+  const x0 = [...a].sort((u, v) => u - v)[Math.floor(n * 0.05)];
+  const x1 = [...b].sort((u, v) => v - u)[Math.floor(n * 0.05)];
+  let sum = 0;
+  for (let k = 0; k < n; k++) sum += Math.abs(a[k] - x0 - (x1 - b[k]));
+  return { skew: sum / n / Math.max(1, x1 - x0 + 1), top };
 }
 
 /** Garde seulement le plus grand morceau (poussières et taches rejoignent le fond) ; renvoie sa surface. */
