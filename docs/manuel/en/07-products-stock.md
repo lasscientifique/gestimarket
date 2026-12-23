@@ -60,6 +60,10 @@ Shop plan: place the fixtures (gondolas, fridges, displays…) at their real siz
 
 **Ctrl + K** or Locate a product: type the name or scan the barcode.
 
+Even faster: in **Products**, **Stock** or the details of a line at the till, touch the product's **location** (for example G1·É2·C1): its shelf opens straight away.
+
+**Full screen**: the button above the shop plan and the located product shows the plan on the whole screen; **Shrink** or **Esc** goes back to the page.
+
 - **Top**: the fixture blinks on the plan.
 - **3D and path**: the shop in 3D, with the path from the entrance. The item **comes off the shelf and turns** in front of you, with its price and stock; ✕ puts it back. **I am here**: tap the floor where you are; the path and the visit start from there.
 - **Visit**: the camera starts at the entrance, at eye level, and **walks by itself** to the fixture, then shows the shelf and slot. Pause, restart, ×2 speed, “Look around” to walk freely, full screen on phones.

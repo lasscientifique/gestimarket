@@ -3,7 +3,7 @@ import { CheckCircle2, AlertTriangle, Info, X } from "lucide-react";
 import { api } from "../api";
 import { configureCurrency, configurePaymentLabels } from "../lib/format";
 import { parseOperators } from "../lib/mobile";
-import type { Role, SessionUser, Settings } from "../types";
+import type { Product, Role, SessionUser, Settings } from "../types";
 import { PinDialog } from "../components/PinPad";
 import { configureLocale, getLang, hasStoredLang, isLang, setLang, tl, tm } from "../lib/i18n";
 
@@ -52,6 +52,9 @@ interface AppContextValue {
   toggleTheme: () => void;
   finderOpen: boolean;
   setFinderOpen: (v: boolean) => void;
+  /** Produit dont l'étagère est montrée en 3D (clic sur sa pastille d'emplacement). */
+  shownPlace: Product | null;
+  showPlace: (p: Product | null) => void;
   user: SessionUser | null;
   settings: Settings;
   setUser: (u: SessionUser | null) => void;
@@ -89,6 +92,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const nextId = useRef(1);
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [finderOpen, setFinderOpen] = useState(false);
+  const [shownPlace, showPlace] = useState<Product | null>(null);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -192,6 +196,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     theme,
     toggleTheme,
     finderOpen,
+    shownPlace,
+    showPlace,
     setFinderOpen,
     user,
     settings,

@@ -390,7 +390,7 @@ function actionVideos(tok) {
           { say: { fr: "En 3D, le chemin vert part de l'entrée de la boutique.", en: "In 3D, the green path starts at the shop's entrance." },
             do: async (p) => { await moveTo(p, p.locator(".finder-views button").nth(1), true); await sleep(3000); } },
           { say: { fr: "Visite : la caméra marche toute seule jusqu'au produit, à hauteur des yeux.", en: "Walk: the camera walks by itself to the product, at eye level." },
-            do: async (p) => { await moveTo(p, p.locator(".finder-views button").nth(2), true); await sleep(1200); await moveTo(p, p.locator(".finder-tour .icon-btn").last(), true);
+            do: async (p) => { await moveTo(p, p.locator(".finder-views button").nth(2), true); await sleep(1200); await moveTo(p, p.locator(".finder-3d .full-toggle"), true);
               // Jusqu'à l'arrivée devant le meuble (« Vous y êtes »), au plus 30 s.
               await p.locator(".finder-tour-text").filter({ hasText: T("Vous y êtes :") }).waitFor({ timeout: 30_000 }).catch(() => console.log("  [localiser] visite non terminée"));
               await sleep(1200); } },

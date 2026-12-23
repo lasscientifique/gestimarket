@@ -11,7 +11,7 @@ import { getLang, tl } from "../lib/i18n";
 import { variantLabel } from "../lib/variants";
 
 export default function StockPage() {
-  const { toast, settings } = useApp();
+  const { toast, settings, showPlace } = useApp();
   const [tab, setTab] = useState<"alerts" | "expiry" | "movements">("alerts");
   const [expiring, setExpiring] = useState<Product[]>([]);
   const alertDays = Number(settings.expiry_alert_days || 30);
@@ -115,7 +115,7 @@ export default function StockPage() {
                   return (
                     <tr key={p.id}>
                       <td><div className="cell-product"><Thumb imageId={p.image_id} name={p.name} color={p.category_color} size={34} /> <strong>{p.name}</strong></div></td>
-                      <td><LocationBadge p={p} short /></td>
+                      <td><LocationBadge p={p} short onOpen={() => showPlace(p)} /></td>
                       <td className="num">{qty(p.stock)} {p.unit}</td>
                       <td>{dateOnly(p.expiry_date)}</td>
                       <td className="num"><Badge tone={d <= 7 ? "danger" : "warning"}>{d < 0 ? tl("Périmé ({0} j)", [-d]) : d === 0 ? tl("Aujourd'hui") : tl("{0} jours", [d])}</Badge></td>

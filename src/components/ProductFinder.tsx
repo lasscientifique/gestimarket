@@ -1,23 +1,16 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Box, MapPin, Map as MapIcon, ScanSearch, X, Package, Camera, Star, Footprints, Pause, Play, RotateCcw, Maximize2, Minimize2, Eye, LocateFixed } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Camera, MapPin, ScanSearch, X } from "lucide-react";
 import { CameraScanner } from "./CameraScanner";
 import { api } from "../api";
 import { useApp } from "../context/AppContext";
 import { money, qty } from "../lib/format";
-import type { Location, Place, Product, StorePlanData } from "../types";
+import type { Location, Product, StorePlanData } from "../types";
 import { StoreMap } from "./plan/StoreMap";
 import { FixtureFront, slotName } from "./plan/FixtureFront";
 import { categoryPath } from "./CategorySelect";
+import { ProductPlace } from "./ProductPlace";
 import { Badge, LocationBadge, Thumb } from "./ui";
 import { tl, tm } from "../lib/i18n";
-import { useFloorFill } from "../lib/useFloorFill";
-import { saveView, savedView, webglAvailable, type PlanView } from "./plan3d/support";
-import type { TourControls } from "./plan3d/Store3D";
-import type { TourState } from "./plan3d/engine";
-import type { Point } from "./plan3d/geometry";
-
-const Store3D = lazy(() => import("./plan3d/Store3D"));
-const VIEW_KEY = "gm-finder-view";
 
 /**
  * Recherche « Où se trouve ce produit ? » : nom, code-barres (douchette) ou catégorie.
@@ -34,32 +27,11 @@ export function ProductFinder({ autoFocus = true, onClose }: { autoFocus?: boole
   const inputRef = useRef<HTMLInputElement>(null);
   const [scan, setScan] = useState(false);
   const [plan, setPlan] = useState<StorePlanData | null>(null);
-  const [places, setPlaces] = useState<Place[]>([]);
-  const [focus, setFocus] = useState(0);
-  const [view, setViewState] = useState<PlanView>(() => savedView(VIEW_KEY, "3d"));
-  // Visite guidée : état de la marche, commandes, plein écran (téléphone et tablette).
-  const [tour, setTour] = useState<TourState | null>(null);
-  const tourRef = useRef<TourControls | null>(null);
-  const [full, setFull] = useState(false);
-  const [fast, setFast] = useState(false);
-  // « Je suis ici » : le chemin part de l'endroit touché sur le sol (sinon de l'entrée principale).
-  const [picking, setPicking] = useState(false);
-  const [here, setHere] = useState<{ floorId: number; p: Point } | null>(null);
-  const setView = (v: PlanView) => {
-    setViewState(v);
-    saveView(VIEW_KEY, v);
-  };
 
   useEffect(() => {
     api.listLocations().then(setLocations).catch(toast.error);
     api.planGet().then(setPlan).catch(() => undefined);
   }, [toast]);
-
-  useEffect(() => {
-    setFocus(0);
-    if (!selected) return setPlaces([]);
-    api.productPlaces(selected.id).then(setPlaces).catch(() => setPlaces([]));
-  }, [selected]);
 
   // Étiquette de case scannée (QR « GMLOC:12 ») : la case et son contenu.
   const scannedSlot = useMemo(() => {
@@ -92,13 +64,6 @@ export function ProductFinder({ autoFocus = true, onClose }: { autoFocus?: boole
       clearTimeout(t);
     };
   }, [search, toast]);
-
-  const place = places[Math.min(focus, places.length - 1)] ?? null;
-  const mapFloor = place && plan ? plan.floors.find((f) => f.id === place.floor_id) ?? null : null;
-  const mapFloorId = mapFloor?.id ?? null;
-  // Meubles du niveau : même liste d'un affichage à l'autre (la 3D ne se reconstruit pas à chaque image).
-  const floorFixtures = useMemo(() => (plan && mapFloorId ? plan.fixtures.filter((f) => f.floor_id === mapFloorId) : []), [plan, mapFloorId]);
-  const fill = useFloorFill(mapFloorId, view !== "plan");
 
   const choose = (i: number) => {
     setActive(i);
@@ -180,114 +145,7 @@ export function ProductFinder({ autoFocus = true, onClose }: { autoFocus?: boole
                   <span className="muted small mono"> · {selected.barcode ?? ""}</span>
                 </div>
               </div>
-              {places.length === 0 ? (
-                <div className="finder-location none">
-                  <div className="fl-none"><Package size={18} />  {tl("Ce produit n'a pas encore d'emplacement sur le plan.")}</div>
-                </div>
-              ) : (
-                <>
-                  <div className="finder-location">
-                    <div className="fl-part wide"><span>{tm(place?.floor_name)}</span><strong>{tm(place?.fixture_name)}</strong></div>
-                    {place?.etage && <div className="fl-part"><span>{tl("Étage")}</span><strong>{place.etage}</strong></div>}
-                    {place?.rangee && <div className="fl-part"><span>{tl("Case")}</span><strong>{place.rangee}</strong></div>}
-                  </div>
-                  {places.length > 1 && (
-                    <div className="finder-places">
-                      {places.map((pl, i) => (
-                        <button key={pl.location_id} className={`chip ${i === focus ? "active" : ""}`} onClick={() => setFocus(i)}>
-                          {pl.primary && <Star size={12} />} {pl.fixture_code}{pl.etage ? tl(" · É{0}", [pl.etage]) : ""}{pl.rangee ? tl(" · C{0}", [pl.rangee]) : ""}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {mapFloor && place && webglAvailable() && (
-                    <div className="segmented finder-views">
-                      <button className={view === "plan" ? "active" : ""} onClick={() => setView("plan")}><MapIcon size={14} />  {tl("Dessus")}</button>
-                      <button className={view === "3d" ? "active" : ""} onClick={() => setView("3d")}><Box size={14} />  {tl("3D et chemin")}</button>
-                      <button className={view === "walk" ? "active" : ""} onClick={() => setView("walk")}><Footprints size={14} />  {tl("Visite")}</button>
-                    </div>
-                  )}
-                  {mapFloor && place && view === "walk" && plan!.floors.length > 1 && mapFloor.id !== plan!.floors[0].id && (
-                    <div className="alert alert-info">{tl("Le produit est à « {0} » : montez, puis suivez la visite depuis l'entrée de cet étage.", [tm(mapFloor.name)])}</div>
-                  )}
-                  {mapFloor && place && view === "3d" && (
-                    <div className="finder-here">
-                      <button type="button" className={`btn btn-sm${picking ? " btn-primary" : ""}`} onClick={() => setPicking(!picking)}>
-                        <LocateFixed size={14} />  {picking ? tl("Touchez le sol à l'endroit où vous êtes") : tl("Je suis ici")}
-                      </button>
-                      {here?.floorId === mapFloor.id && !picking && (
-                        <button type="button" className="link-btn small" onClick={() => setHere(null)}>{tl("Partir de l'entrée")}</button>
-                      )}
-                    </div>
-                  )}
-                  {mapFloor && place && view !== "plan" && (
-                    <div className={`finder-3d${full ? " full" : ""}`}>
-                      <Suspense fallback={<div className="plan3d plan3d-loading" style={{ height: 320 }}>{tl("Chargement de la 3D…")}</div>}>
-                        <Store3D
-                          floor={mapFloor}
-                          fixtures={floorFixtures}
-                          fill={fill}
-                          mode={view === "walk" ? "walk" : "orbit"}
-                          highlight={{ fixtureId: place.fixture_id, level: place.level, section: place.section, productId: selected.id }}
-                          showPath
-                          tour={view === "walk"}
-                          onTourState={setTour}
-                          tourRef={tourRef}
-                          onUnavailable={() => setView("plan")}
-                          onPreferPlan={() => setView("plan")}
-                          tapping={picking && view === "3d"}
-                          onTap={(p) => {
-                            setHere({ floorId: mapFloor.id, p });
-                            setPicking(false);
-                          }}
-                          start={here?.floorId === mapFloor.id ? here.p : null}
-                          height={full ? "100%" : 320}
-                          compact
-                        />
-                      </Suspense>
-                      {view === "walk" && (
-                        <div className="finder-tour">
-                          <div className="finder-tour-bar"><span style={{ width: `${Math.round((tour?.progress ?? 0) * 100)}%` }} /></div>
-                          <span className="finder-tour-text">
-                            {!tour
-                              ? tl("Visite libre : flèches ou boutons pour marcher.")
-                              : tour.done
-                                ? [tl("Vous y êtes :"), tm(place.fixture_name), place.etage && tl("étage {0}", [place.etage]), place.rangee && tl("case {0}", [place.rangee])].filter(Boolean).join(" ")
-                                : tl("Encore {0} m", [tour.remaining.toFixed(0)])}
-                          </span>
-                          {tour && !tour.done && (
-                            <button type="button" className="icon-btn" onClick={() => tourRef.current?.pause(!tour.paused)} aria-label={tour.paused ? tl("Reprendre") : tl("Pause")} title={tour.paused ? tl("Reprendre") : tl("Pause")}>
-                              {tour.paused ? <Play size={16} /> : <Pause size={16} />}
-                            </button>
-                          )}
-                          <button type="button" className="icon-btn" onClick={() => tourRef.current?.restart()} aria-label={tl("Recommencer depuis l'entrée")} title={tl("Recommencer depuis l'entrée")}><RotateCcw size={16} /></button>
-                          {tour && !tour.done && (
-                            <button type="button" className="btn btn-sm" onClick={() => { tourRef.current?.speed(fast ? 1 : 2); setFast(!fast); }} title={tl("Vitesse de la visite")}>{fast ? "×2" : "×1"}</button>
-                          )}
-                          {tour && (
-                            <button type="button" className="btn btn-sm" onClick={() => tourRef.current?.stop()} title={tl("Marcher librement à partir d'ici")}><Eye size={14} />  {tl("Regarder autour")}</button>
-                          )}
-                          <button type="button" className="icon-btn" onClick={() => setFull(!full)} aria-label={full ? tl("Réduire") : tl("Plein écran")} title={full ? tl("Réduire") : tl("Plein écran")}>
-                            {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  {mapFloor && place && view === "plan" && (
-                    <StoreMap
-                      floor={mapFloor}
-                      fixtures={plan!.fixtures.filter((f) => f.floor_id === mapFloor.id)}
-                      selectedId={place.fixture_id}
-                      highlightIds={places.filter((pl) => pl.floor_id === mapFloor.id).map((pl) => pl.fixture_id)}
-                      height={300}
-                    />
-                  )}
-                  {place && (
-                    <FixtureFront key={place.fixture_id} fixtureId={place.fixture_id} highlightLocationId={place.location_id} highlightProductId={selected.id} compact />
-                  )}
-                </>
-              )}
+              <ProductPlace product={selected} plan={plan} />
             </>
           ) : scannedSlot ? (
             <>

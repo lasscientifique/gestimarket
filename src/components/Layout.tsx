@@ -48,6 +48,7 @@ import { tl } from "../lib/i18n";
 
 // « Où est le produit ? » (plan, scanner caméra) : chargé seulement quand on l'ouvre.
 const ProductFinderModal = lazy(() => import("./ProductFinder").then((m) => ({ default: m.ProductFinderModal })));
+const ProductPlaceModal = lazy(() => import("./ProductPlace").then((m) => ({ default: m.ProductPlaceModal })));
 
 interface NavItem {
   to: string;
@@ -112,7 +113,7 @@ const NAV: { title: string; items: NavItem[] }[] = [
 ];
 
 export function Layout({ children }: { children: ReactNode }) {
-  const { user, settings, logout, confirm, theme, toggleTheme, finderOpen, setFinderOpen } = useApp();
+  const { user, settings, logout, confirm, theme, toggleTheme, finderOpen, setFinderOpen, shownPlace, showPlace } = useApp();
   const [pwdOpen, setPwdOpen] = useState(false);
   // Téléphone / tablette : menu en tiroir, fermé après chaque navigation.
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -287,6 +288,11 @@ export function Layout({ children }: { children: ReactNode }) {
       {finderOpen && (
         <Suspense fallback={null}>
           <ProductFinderModal onClose={() => setFinderOpen(false)} />
+        </Suspense>
+      )}
+      {shownPlace && (
+        <Suspense fallback={null}>
+          <ProductPlaceModal key={shownPlace.id} product={shownPlace} onClose={() => showPlace(null)} />
         </Suspense>
       )}
     </div>

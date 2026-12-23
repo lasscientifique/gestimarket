@@ -225,22 +225,31 @@ export function ImageField({
   );
 }
 
-/** Pastille d'emplacement « Réfrigérateur FR1 · Étage 3 » (+ n autres emplacements). */
+/** Pastille d'emplacement « Réfrigérateur FR1 · Étage 3 » (+ n autres emplacements). `onOpen` : au clic, l'étagère en 3D. */
 export function LocationBadge({
   p,
   short,
   big,
+  onOpen,
 }: {
   p: { bloc?: string | null; etage?: string | null; rangee?: string | null; fixture_name?: string | null; other_places?: number };
   short?: boolean;
   big?: boolean;
+  onOpen?: () => void;
 }) {
   if (!p.bloc) return <span className={`loc-badge none ${big ? "big" : ""}`}><MapPin size={big ? 16 : 12} />  {tl("Non rangé")}</span>;
   const others = p.other_places ?? 0;
-  return (
-    <span className={`loc-badge ${big ? "big" : ""}`} title={locationText(p) + (others ? ` (+ ${others} autre(s) emplacement(s))` : "")}>
+  const title = locationText(p) + (others ? ` (+ ${others} autre(s) emplacement(s))` : "");
+  const inside = (
+    <>
       <MapPin size={big ? 16 : 12} /> {locationText(p, short)}
       {others > 0 && <span className="loc-more">+{others}</span>}
-    </span>
+    </>
+  );
+  if (!onOpen) return <span className={`loc-badge ${big ? "big" : ""}`} title={title}>{inside}</span>;
+  return (
+    <button type="button" className={`loc-badge link ${big ? "big" : ""}`} title={`${title} — ${tl("voir l'étagère en 3D")}`} onClick={onOpen} onDoubleClick={(e) => e.stopPropagation()}>
+      {inside}
+    </button>
   );
 }

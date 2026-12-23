@@ -3236,4 +3236,7 @@ export const EN: Record<string, string> = {
   "Vue 3D : l'article sort du rayon et tourne devant vous, avec son prix et son stock ; « Remettre en rayon » (✕) le range.": "3D view: the item comes off the shelf and turns in front of you, with its price and stock; “Put back on the shelf” (✕) puts it away.",
   "Photos, formes et tailles des articles dans les rayons en 3D": "Photos, shapes and sizes of the items on the 3D shelves",
   "Vers l'entrée": "To the entrance",
+  "Revenir à la page (Échap)": "Back to the page (Esc)",
+  "Voir le plan sur tout l'écran": "Show the plan on the whole screen",
+  "voir l'étagère en 3D": "see the shelf in 3D",
 };

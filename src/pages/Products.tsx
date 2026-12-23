@@ -23,7 +23,7 @@ import { VariantsEditor, rowsFromVariants, rowsToInput, variantsNeedPin, type Va
 const PrepareProducts = lazy(() => import("../components/PrepareProducts"));
 
 export default function ProductsPage() {
-  const { toast, confirm, askPin } = useApp();
+  const { toast, confirm, askPin, showPlace } = useApp();
   // Sugu Eden (formules PRO et BUSINESS) : publication des produits choisis sur la place de marché d'Eden Dev.
   const suguAllowed = !!useLicense()?.features.includes("sugu");
   const navigate = useNavigate();
@@ -319,7 +319,7 @@ export default function ProductsPage() {
                         <span className="muted">—</span>
                       )}
                     </td>
-                    <td><LocationBadge p={p} short /></td>
+                    <td><LocationBadge p={p} short onOpen={() => showPlace(p)} /></td>
                     <td className="num">{money(p.purchase_price)}</td>
                     <td className="num"><strong>{money(p.sale_price)}</strong></td>
                     <td className={`num ${margin < 0 ? "text-danger" : ""}`}>{percent(rate)}</td>

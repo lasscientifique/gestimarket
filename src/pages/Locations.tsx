@@ -17,6 +17,8 @@ import {
   X,
   Eye,
   LayoutGrid,
+  Maximize2,
+  Minimize2,
   Pencil,
   Plus,
   Printer,
@@ -58,6 +60,7 @@ import { collision, footprint, isTable, placementProblem, seatChoices, seatedSiz
 import { saveView, savedView, webglAvailable, type PlanView } from "../components/plan3d/support";
 import { tl, tm } from "../lib/i18n";
 import { useFloorFill } from "../lib/useFloorFill";
+import { useFullScreen } from "../lib/useFullScreen";
 
 const GROUPS: { key: FixtureCategory; label: string }[] = [
   { key: "rayon", label: tl("Rayons") },
@@ -143,6 +146,9 @@ export default function LocationsPage() {
   const [placing, setPlacing] = useState<FixtureType | null>(null);
   // Mode « Sélection » (au doigt) : cadre et appuis ajoutent des meubles à la sélection.
   const [selectMode, setSelectMode] = useState(false);
+  // Plein écran : plan, niveaux et outils couvrent tout l'écran ; Échap annule d'abord une pose ou une sélection.
+  const screenRef = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useFullScreen(screenRef, !!placing || multi.length > 0);
   // Téléphone : la palette s'ouvre en tiroir.
   const [paletteOpen, setPaletteOpen] = useState(false);
   // Meubles copiés (Ctrl+C), collés sur le niveau affiché (Ctrl+V).
@@ -553,6 +559,7 @@ export default function LocationsPage() {
         {tables > 0 && <StatCard label={tl("Couverts du niveau")} value={covers} icon={<Armchair size={18} />} hint={tl("{0} table(s)", [tables])} />}
       </div>
 
+      <div className={`plan-screen${full ? " full" : ""}`} ref={screenRef}>
       <div className="plan-floors">
         {webglAvailable() && (
           <div className="segmented plan-views" role="tablist">
@@ -614,9 +621,12 @@ export default function LocationsPage() {
             </span>
           </>
         )}
+        <button className="btn btn-sm full-toggle" onClick={() => setFull(!full)} title={full ? tl("Revenir à la page (Échap)") : tl("Voir le plan sur tout l'écran")}>
+          {full ? <Minimize2 size={14} /> : <Maximize2 size={14} />}  {full ? tl("Réduire") : tl("Plein écran")}
+        </button>
       </div>
 
-      <div className={`plan-layout${edit ? " editing" : ""}`}>
+      <div className={`plan-layout${edit ? " editing" : ""}${full && !edit && !selected && display === "plan" ? " alone" : ""}`}>
         {edit && (
           <Palette
             types={plan.types}
@@ -669,7 +679,7 @@ export default function LocationsPage() {
                 onUnavailable={() => setView("plan")}
                 onPreferPlan={() => setView("plan")}
                 tints={tints}
-                height="min(68vh, 720px)"
+                height={full ? "100%" : "min(68vh, 720px)"}
                 snapshotRef={snapshotRef}
                 viewCenterRef={centerRef}
                 tapping={edit && !!placing}
@@ -698,7 +708,7 @@ export default function LocationsPage() {
             }}
             viewCenterRef={centerRef}
             svgRef={svgRef}
-            height="min(68vh, 720px)"
+            height={full ? "100%" : "min(68vh, 720px)"}
             placing={edit && placing ? { w: placing.width, d: placing.depth, color: placing.color } : null}
             onPlace={(pt) => placing && addFixture(placing, pt)}
             selectMode={edit && selectMode}
@@ -752,6 +762,7 @@ export default function LocationsPage() {
             </div>
           )}
         </aside>
+      </div>
       </div>
 
       {labelsFor && <FixtureLabels fixture={labelsFor} onClose={() => setLabelsFor(null)} />}

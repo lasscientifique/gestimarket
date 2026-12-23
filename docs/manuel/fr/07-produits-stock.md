@@ -60,6 +60,10 @@ Plan de la boutique : posez les meubles (gondoles, frigos, présentoirs…) à l
 
 **Ctrl + K** ou Localiser un produit : tapez le nom ou scannez le code-barres.
 
+Plus rapide encore : dans **Produits**, **Stock** ou le détail d'une ligne à la caisse, touchez l'**emplacement** du produit (par exemple G1·É2·C1) : son étagère s'ouvre aussitôt.
+
+**Plein écran** : le bouton, au-dessus du plan de la boutique et du produit localisé, montre le plan sur tout l'écran ; **Réduire** ou **Échap** revient à la page.
+
 - **Dessus** : le meuble clignote sur le plan.
 - **3D et chemin** : la boutique en 3D, avec le chemin depuis l'entrée. L'article **sort du rayon et tourne** devant vous, avec son prix et son stock ; ✕ le remet en rayon. **Je suis ici** : touchez le sol à l'endroit où vous êtes ; le chemin et la visite partent de là.
 - **Visite** : la caméra part de l'entrée, à hauteur d'homme, et **marche toute seule** jusqu'au meuble, puis montre l'étage et la case. Pause, recommencer, vitesse ×2, « Regarder autour » pour marcher librement, plein écran sur téléphone.

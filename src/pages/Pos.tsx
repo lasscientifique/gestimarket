@@ -1763,6 +1763,7 @@ function CustomerPicker({ onClose, onPick }: { onClose: () => void; onPick: (c: 
 // ─────────────────────────── Ligne / remise ───────────────────────────
 
 function LineModal({ line, onClose, onSave }: { line: CartLine; onClose: () => void; onSave: (q: number, d: number) => void }) {
+  const { showPlace } = useApp();
   const [q, setQ] = useState(String(line.quantity).replace(".", ","));
   const [d, setD] = useState(line.discount ? minorToInput(line.discount) : "");
   const quantity = parseNumber(q);
@@ -1788,7 +1789,7 @@ function LineModal({ line, onClose, onSave }: { line: CartLine; onClose: () => v
             {money(linePrice(line))} / {lineUnit(line)}
             {line.packaging && <> · {qty(line.packaging.quantity)} {line.product.unit} par {line.packaging.name.toLowerCase()}</>}
           </div>
-          <LocationBadge p={line.product} />
+          <LocationBadge p={line.product} onOpen={() => showPlace(line.product)} />
         </div>
       </div>
       <div className="form-grid one">
