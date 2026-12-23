@@ -16,6 +16,7 @@
 //     vitrine-message.txt (le message WhatsApp préparé par la vitrine), vitrine-*.png.
 //     Le poste filmé n'est relié à aucun compte : l'état « Sugu Eden » et les données de la vitrine sont simulés dans
 //     les navigateurs filmés. Rien n'est envoyé à Sugu Eden, et la vitrine n'interroge pas la vraie base.
+// PUB_SCENES=sugu (étiquette « pub-sugu-* ») : seulement les scènes Sugu Eden et la vitrine, sans le reste de la publicité.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -28,6 +29,7 @@ const DISPLAY = process.env.PUB_DISPLAY ?? ":100";
 const DISPLAY_CLIENT = process.env.PUB_DISPLAY_CLIENT ?? ":101";
 const DISPLAY_PHONE = process.env.PUB_DISPLAY_PHONE ?? ":102";
 const POSTE = "Caisse 1";
+const SUGU_SEUL = process.env.PUB_SCENES === "sugu";
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -236,12 +238,6 @@ await ctx.addInitScript(([t, poste]) => {
   window.__GM_DISPLAY_POSTE__ = poste;
 }, [shop.caissiere, POSTE]);
 await ctx.addInitScript({ content: curseur });
-// Le numéro d'exemple des cases « téléphone » n'est pas montré.
-await ctx.addInitScript({ content: `addEventListener("DOMContentLoaded", () => {
-  const s = document.createElement("style");
-  s.textContent = ".phone-input input::placeholder { color: transparent; }";
-  document.head.appendChild(s);
-});` });
 await ctx.route((u) => u.href.startsWith(`${SRV}/rpc/sugu_`) || u.href === `${SRV}/rpc-batch`, routeSugu);
 const page = await ctx.newPage();
 page.on("pageerror", (e) => console.log("erreur page :", e.message));
@@ -271,6 +267,7 @@ async function taper(loc, texte, delai = 95) {
   await page.keyboard.type(texte, { delay: delai });
 }
 async function sequence(nom, fn) {
+  if (SUGU_SEUL && !nom.startsWith("sugu-")) return;
   repere(nom);
   try {
     await fn();
@@ -836,7 +833,7 @@ await vitrine().catch((e) => console.log("vitrine :", e.message));
 // ───────────── 7. Téléphone et tablette (captures nettes) ─────────────
 const headless = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 const android = "Mozilla/5.0 (Linux; Android 14; SM-A546B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
-for (const [nom, token, chemin, vue] of [
+for (const [nom, token, chemin, vue] of SUGU_SEUL ? [] : [
   ["telephone-caisse", shop.caissiere, "/#/pos", { width: 390, height: 844 }],
   ["telephone-tableau", shop.admin, "/#/dashboard", { width: 390, height: 844 }],
   ["telephone-stock", shop.admin, "/#/stock", { width: 390, height: 844 }],
@@ -877,8 +874,8 @@ const COMMENTAIRE = [
   "Avec Internet, suivez vos ventes et vos bénéfices de partout, sur votre téléphone.",
   "GestiMarket, par Eden Dev. Essai gratuit de quatorze jours. Écrivez-nous sur WhatsApp, au quatre-vingt-dix-sept, douze, soixante-deux, zéro deux.",
 ];
-fs.writeFileSync(`${OUT}/commentaire.json`, JSON.stringify(COMMENTAIRE, null, 2));
-if (process.env.PIPER_VOICES) {
+if (!SUGU_SEUL) fs.writeFileSync(`${OUT}/commentaire.json`, JSON.stringify(COMMENTAIRE, null, 2));
+if (process.env.PIPER_VOICES && !SUGU_SEUL) {
   const { spawnSync } = await import("node:child_process");
   COMMENTAIRE.forEach((texte, i) => {
     const fichier = `${OUT}/voix-${String(i + 1).padStart(2, "0")}.wav`;

@@ -1,6 +1,6 @@
 # Tournage publicitaire (e2e/publicite.mjs) : plans propres du vrai logiciel, 1920x1080, sans sous-titres, avec
 # l'écran client filmé en même temps que la caisse, puis la vitrine Sugu Eden sur un téléphone (données simulées,
-# rien n'est publié). Déclenché par une étiquette « pub-* » ou à la main.
+# rien n'est publié). Déclenché par une étiquette « pub-* » ou à la main ; « pub-sugu-* » : scènes Sugu Eden seulement.
 # Publié dans une pré-release « tournage-pub-N » (jamais « latest »).
 name: Tournage publicité
 
@@ -66,6 +66,7 @@ jobs:
           PUB_DISPLAY_CLIENT: ":101"
           PUB_DISPLAY_PHONE: ":102"
           PIPER_VOICES: voices
+          PUB_SCENES: ${{ startsWith(github.ref_name, 'pub-sugu-') && 'sugu' || '' }}
         run: node e2e/publicite.mjs
       - name: Publier le tournage (pré-release)
         if: always()
