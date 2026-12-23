@@ -40,6 +40,18 @@ export interface CellBox {
   kind: ItemKind;
   /** Côté de la façade : +Z (1) ou -Z (-1). */
   facing: 1 | -1;
+  /** Bord de la tablette où se posent les étiquettes de prix (sinon juste sous la case). */
+  rail?: { y: number; z: number };
+}
+
+/** Enseigne d'un meuble : panneau où s'écrit le nom du rayon. */
+export interface SignSpot {
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+  h: number;
+  facing: 1 | -1;
 }
 
 export interface DoorPart {
@@ -55,6 +67,8 @@ export interface Built {
   doors: DoorPart[];
   /** Hauteur du dessin (étiquette, cadre de sélection). */
   top: number;
+  /** Panneaux où s'écrit le nom du rayon (vide : pas d'enseigne). */
+  signs: SignSpot[];
 }
 
 /** Pièces regroupées par matériau puis fusionnées : quelques maillages par meuble, même pour 100 meubles. */
@@ -121,7 +135,7 @@ interface Ctx {
   group: THREE.Group;
   doors: DoorPart[];
 }
-type Model = (c: Ctx) => { top: number; cells?: (level: number, section: number) => CellBox[] };
+type Model = (c: Ctx) => { top: number; cells?: (level: number, section: number) => CellBox[]; signs?: SignSpot[] };
 
 /** Cases d'une face d'étagères : x selon les cases, y selon les étages. */
 function faceCells(
@@ -133,6 +147,7 @@ function faceCells(
   kind: ItemKind,
   facing: 1 | -1,
   shelf = 0.02,
+  rail?: (level: number) => { y: number; z: number },
 ): (level: number, section: number) => CellBox | null {
   const sw = w / sections;
   return (l, s) => {
@@ -140,7 +155,7 @@ function faceCells(
     const y0 = ys[l - 1] + shelf;
     const y1 = ys[l] - 0.02;
     const x = facing === 1 ? -w / 2 + sw * (s - 0.5) : w / 2 - sw * (s - 0.5);
-    return { x, y: (y0 + y1) / 2, z, w: sw * 0.94, h: Math.max(0.05, y1 - y0), d: depth, kind, facing };
+    return { x, y: (y0 + y1) / 2, z, w: sw * 0.94, h: Math.max(0.05, y1 - y0), d: depth, kind, facing, ...(rail ? { rail: rail(l) } : {}) };
   };
 }
 
@@ -171,9 +186,11 @@ const gondole: Model = ({ spec, kit }) => {
       kit.box("label", w - 0.02, 0.035, 0.01, 0, k > 0 ? y - 0.01 : base - 0.03, f * (0.03 + fd));
     }
   }
-  const front = faceCells(w, ys, S, 0.03 + fd / 2, fd * 0.85, "box", 1);
-  const back = faceCells(w, ys, S, -(0.03 + fd / 2), fd * 0.85, "box", -1);
-  return { top: H, cells: (l, s) => [front(l, s), back(l, s)].filter(Boolean) as CellBox[] };
+  const rail = (f: 1 | -1) => (l: number) => ({ y: l > 1 ? ys[l - 1] - 0.01 : base - 0.03, z: f * (0.037 + fd) });
+  const front = faceCells(w, ys, S, 0.03 + fd / 2, fd * 0.85, "box", 1, 0.02, rail(1));
+  const back = faceCells(w, ys, S, -(0.03 + fd / 2), fd * 0.85, "box", -1, 0.02, rail(-1));
+  const sign = (facing: 1 | -1): SignSpot => ({ x: 0, y: panelTop + header / 2, z: facing * 0.0365, w: w - 0.02, h: header - 0.01, facing });
+  return { top: H, cells: (l, s) => [front(l, s), back(l, s)].filter(Boolean) as CellBox[], signs: [sign(1), sign(-1)] };
 };
 
 /** Étagères d'une seule face (étagère murale, tête de gondole) : fond, côtés, tablettes, fronton. */
@@ -197,8 +214,9 @@ function singleFace(c: Ctx, side: string, back: string, head: string): ReturnTyp
     if (k > 0) kit.box("metal", w - 0.06, 0.022, fd, 0, ys[k], -d / 2 + 0.03 + fd / 2);
     kit.box("label", w - 0.06, 0.035, 0.01, 0, k > 0 ? ys[k] - 0.01 : base - 0.03, d / 2 - 0.01);
   }
-  const cell = faceCells(w - 0.06, ys, S, -d / 2 + 0.04 + fd / 2, fd * 0.85, "box", 1);
-  return { top: H, cells: (l, s) => [cell(l, s)].filter(Boolean) as CellBox[] };
+  const cell = faceCells(w - 0.06, ys, S, -d / 2 + 0.04 + fd / 2, fd * 0.85, "box", 1, 0.02, (l) => ({ y: l > 1 ? ys[l - 1] - 0.01 : base - 0.03, z: d / 2 - 0.002 }));
+  const sign: SignSpot = { x: 0, y: top + header / 2, z: -d / 2 + 0.0865, w: w - 0.07, h: header - 0.01, facing: 1 };
+  return { top: H, cells: (l, s) => [cell(l, s)].filter(Boolean) as CellBox[], signs: [sign] };
 }
 
 const teteGondole: Model = (c) =>
@@ -251,8 +269,9 @@ function glassCabinet(c: Ctx, freezer: boolean): ReturnType<Model> {
     group.add(pivot);
     doors.push({ pivot, open: -1.75 });
   }
-  const cell = faceCells(inner - 0.02, ys, S, -0.02, d - 0.2, freezer ? "box" : "bottle", 1, 0.012);
-  return { top: H, cells: (l, s) => [cell(l, s)].filter(Boolean) as CellBox[] };
+  const cell = faceCells(inner - 0.02, ys, S, -0.02, d - 0.2, freezer ? "box" : "bottle", 1, 0.012, (l) => ({ y: ys[l - 1] - 0.012, z: d / 2 - 0.106 }));
+  const panel: SignSpot = { x: 0, y: H - sign / 2 - 0.02, z: d / 2 + 0.0015, w: w - 2 * t - 0.02, h: sign - 0.03, facing: 1 };
+  return { top: H, cells: (l, s) => [cell(l, s)].filter(Boolean) as CellBox[], signs: [panel] };
 }
 
 const refrigerateur: Model = (c) => glassCabinet(c, false);
@@ -381,6 +400,7 @@ const presentoir: Model = ({ spec, kit }) => {
       const h = ys[l] - ys[k] - 0.05;
       return [{ x: -tw / 2 + sw * (s - 0.5), y: y0 + h / 2, z: 0, w: sw * 0.9, h, d: d * size(k) * 0.75, kind: "box", facing: 1 }];
     },
+    signs: ([1, -1] as const).map((facing) => ({ x: 0, y: H - 0.11, z: facing * 0.0165, w: Math.min(w * 0.7, 0.8) - 0.02, h: 0.2, facing })),
   };
 };
 
@@ -405,7 +425,6 @@ const bacVrac: Model = ({ spec, kit }) => {
       kit.box("woodLight", bw - 0.02, 0.2, 0.015, x, y + 0.1, z - rd / 2 + 0.0175);
       kit.box("woodLight", 0.015, 0.16, rd - 0.02, x - bw / 2 + 0.0175, y + 0.08, z);
       kit.box("woodLight", 0.015, 0.16, rd - 0.02, x + bw / 2 - 0.0175, y + 0.08, z);
-      kit.box("label", Math.min(0.12, bw * 0.5), 0.06, 0.005, x, y + 0.06, z + rd / 2 - 0.007);
     }
   }
   kit.box(`sign:${color}`, w, 0.12, 0.03, 0, y0 + (L - 1) * 0.12 + 0.36, -d / 2 + 0.04);
@@ -414,8 +433,9 @@ const bacVrac: Model = ({ spec, kit }) => {
     cells: (l, s) => {
       if (l < 1 || l > L || s < 1 || s > S) return [];
       const y = y0 + (l - 1) * 0.12;
-      return [{ x: -w / 2 + 0.03 + bw * (s - 0.5), y: y + 0.08, z: d / 2 - 0.03 - rd * (l - 0.5), w: bw * 0.8, h: 0.12, d: rd * 0.7, kind: "heap", facing: 1 }];
+      return [{ x: -w / 2 + 0.03 + bw * (s - 0.5), y: y + 0.08, z: d / 2 - 0.03 - rd * (l - 0.5), w: bw * 0.8, h: 0.12, d: rd * 0.7, kind: "heap", facing: 1, rail: { y: y + 0.06, z: d / 2 - 0.03 - rd * (l - 1) - 0.003 } }];
     },
+    signs: [{ x: 0, y: y0 + (L - 1) * 0.12 + 0.36, z: -d / 2 + 0.0565, w: w - 0.02, h: 0.11, facing: 1 }],
   };
 };
 
@@ -1151,7 +1171,7 @@ export function buildFixture(spec: FixtureSpec): Built {
   const model = spec.model.startsWith("zone_") ? zone : MODELS[spec.model] ?? generic;
   const r = model({ spec, kit, group, doors });
   kit.into(group, !spec.light, !!spec.light);
-  return { group, doors, top: r.top, cells: r.cells ?? (() => []) };
+  return { group, doors, top: r.top, cells: r.cells ?? (() => []), signs: r.signs ?? [] };
 }
 
 // ───────────────────────────── Produits dans les cases ─────────────────────────────

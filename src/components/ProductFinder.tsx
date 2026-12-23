@@ -4,12 +4,13 @@ import { CameraScanner } from "./CameraScanner";
 import { api } from "../api";
 import { useApp } from "../context/AppContext";
 import { money, qty } from "../lib/format";
-import type { CellFill, Location, Place, Product, StorePlanData } from "../types";
+import type { Location, Place, Product, StorePlanData } from "../types";
 import { StoreMap } from "./plan/StoreMap";
 import { FixtureFront, slotName } from "./plan/FixtureFront";
 import { categoryPath } from "./CategorySelect";
 import { Badge, LocationBadge, Thumb } from "./ui";
 import { tl, tm } from "../lib/i18n";
+import { useFloorFill } from "../lib/useFloorFill";
 import { saveView, savedView, webglAvailable, type PlanView } from "./plan3d/support";
 import type { TourControls } from "./plan3d/Store3D";
 import type { TourState } from "./plan3d/engine";
@@ -36,7 +37,6 @@ export function ProductFinder({ autoFocus = true, onClose }: { autoFocus?: boole
   const [places, setPlaces] = useState<Place[]>([]);
   const [focus, setFocus] = useState(0);
   const [view, setViewState] = useState<PlanView>(() => savedView(VIEW_KEY, "3d"));
-  const [fill, setFill] = useState<CellFill[]>([]);
   // Visite guidée : état de la marche, commandes, plein écran (téléphone et tablette).
   const [tour, setTour] = useState<TourState | null>(null);
   const tourRef = useRef<TourControls | null>(null);
@@ -98,10 +98,7 @@ export function ProductFinder({ autoFocus = true, onClose }: { autoFocus?: boole
   const mapFloorId = mapFloor?.id ?? null;
   // Meubles du niveau : même liste d'un affichage à l'autre (la 3D ne se reconstruit pas à chaque image).
   const floorFixtures = useMemo(() => (plan && mapFloorId ? plan.fixtures.filter((f) => f.floor_id === mapFloorId) : []), [plan, mapFloorId]);
-  useEffect(() => {
-    if (!mapFloorId || view === "plan") return;
-    api.planFloorFill(mapFloorId).then(setFill).catch(() => setFill([]));
-  }, [mapFloorId, view]);
+  const fill = useFloorFill(mapFloorId, view !== "plan");
 
   const choose = (i: number) => {
     setActive(i);
@@ -231,7 +228,7 @@ export function ProductFinder({ autoFocus = true, onClose }: { autoFocus?: boole
                           fixtures={floorFixtures}
                           fill={fill}
                           mode={view === "walk" ? "walk" : "orbit"}
-                          highlight={{ fixtureId: place.fixture_id, level: place.level, section: place.section }}
+                          highlight={{ fixtureId: place.fixture_id, level: place.level, section: place.section, productId: selected.id }}
                           showPath
                           tour={view === "walk"}
                           onTourState={setTour}

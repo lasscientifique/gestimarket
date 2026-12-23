@@ -263,6 +263,9 @@ pub struct Product {
     pub variant_axis: Option<String>,
     /// Liens de vidéos (TikTok, YouTube, Facebook, Instagram).
     pub video_links: Vec<String>,
+    /// Vue 3D : forme de l'article (box, round, soft ; vide : automatique) et hauteur réelle en centimètres.
+    pub shape3d: Option<String>,
+    pub height_cm: Option<f64>,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -288,7 +291,8 @@ const PRODUCT_SELECT: &str = "SELECT p.id, p.barcode, p.name, p.description, p.c
         p.expiry_date, p.created_at, p.updated_at, p.brand, p.sku,
         l.fixture_id, fx.name, (SELECT COUNT(*) FROM product_locations pl WHERE pl.product_id = p.id),
         p.wholesale_price, p.wholesale_min_qty, p.sugu_publish, p.sugu_price,
-        p.sugu_code, p.sugu_condition, p.sugu_audience, p.sugu_keywords, p.variant_axis, p.video_links
+        p.sugu_code, p.sugu_condition, p.sugu_audience, p.sugu_keywords, p.variant_axis, p.video_links,
+        p.shape3d, p.height_cm
     FROM products p
     LEFT JOIN categories c ON c.id = p.category_id
     LEFT JOIN categories pc ON pc.id = c.parent_id
@@ -348,6 +352,8 @@ fn product_from_row(r: &Row) -> rusqlite::Result<Product> {
             .get::<_, Option<String>>(42)?
             .and_then(|j| serde_json::from_str::<Vec<String>>(&j).ok())
             .unwrap_or_default(),
+        shape3d: r.get(43)?,
+        height_cm: r.get(44)?,
     })
 }
 
@@ -891,6 +897,49 @@ pub fn set_photos(conn: &mut Connection, user: &SessionUser, id: i64, photos: &[
     audit::log(&tx, user, "Photos du produit", "product", Some(id), format!("{name} : {} photo(s) en plus", photos.len()))?;
     tx.commit()?;
     Ok(())
+}
+
+/// Article en 3D dans les rayons : forme (vide : automatique), hauteur réelle et, si elle est donnée, nouvelle photo
+/// principale (écran « Préparer les produits »).
+#[derive(Debug, Deserialize)]
+pub struct Shape3dInput {
+    pub shape: Option<String>,
+    pub height_cm: Option<f64>,
+    #[serde(default)]
+    pub image_id: Option<i64>,
+}
+
+/// Formes acceptées : boîte, bouteille ou conserve, article souple.
+pub const SHAPES_3D: [&str; 3] = ["box", "round", "soft"];
+
+pub fn set_shape3d(conn: &mut Connection, user: &SessionUser, id: i64, input: &Shape3dInput) -> AppResult<Product> {
+    ensure_not_system(conn, id)?;
+    let shape = db::clean(&input.shape);
+    if shape.as_deref().is_some_and(|s| !SHAPES_3D.contains(&s)) {
+        return invalid("Forme inconnue : choisissez boîte, bouteille ou conserve, ou souple.");
+    }
+    let height = input.height_cm.filter(|h| *h != 0.0);
+    if height.is_some_and(|h| !h.is_finite() || !(1.0..=300.0).contains(&h)) {
+        return invalid("La hauteur de l'article doit être comprise entre 1 et 300 cm.");
+    }
+    let (name, old_image): (String, Option<i64>) =
+        conn.query_row("SELECT name, image_id FROM products WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let tx = conn.transaction()?;
+    tx.execute(
+        "UPDATE products SET shape3d = ?1, height_cm = ?2, updated_at = ?3 WHERE id = ?4",
+        params![shape, height, db::now(), id],
+    )?;
+    if let Some(image) = input.image_id.filter(|i| Some(*i) != old_image) {
+        let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM media WHERE id = ?1)", [image], |r| r.get(0))?;
+        if !exists {
+            return invalid("Photo introuvable : ajoutez-la de nouveau.");
+        }
+        tx.execute("UPDATE products SET image_id = ?1 WHERE id = ?2", params![image, id])?;
+        media::cleanup(&tx, old_image)?;
+        audit::log(&tx, user, "Photo du produit", "product", Some(id), &name)?;
+    }
+    tx.commit()?;
+    get_product(conn, id)
 }
 
 pub fn archive_product(conn: &Connection, user: &SessionUser, id: i64) -> AppResult<()> {

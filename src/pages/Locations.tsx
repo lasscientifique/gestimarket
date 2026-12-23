@@ -53,10 +53,11 @@ import {
 } from "../components/plan/PlanInsights";
 import { FixtureFront } from "../components/plan/FixtureFront";
 import { printHtml } from "../lib/receipt";
-import type { CellFill, Fixture, FixtureCategory, FixtureType, Floor, FloorStatus, FloorStyle, SalesMap, StorePlanData } from "../types";
+import type { Fixture, FixtureCategory, FixtureType, Floor, FloorStatus, FloorStyle, SalesMap, StorePlanData } from "../types";
 import { collision, footprint, isTable, placementProblem, seatChoices, seatedSize, seatsOf, seatStyleOf, type Point, type SeatStyle } from "../components/plan3d/geometry";
 import { saveView, savedView, webglAvailable, type PlanView } from "../components/plan3d/support";
 import { tl, tm } from "../lib/i18n";
+import { useFloorFill } from "../lib/useFloorFill";
 
 const GROUPS: { key: FixtureCategory; label: string }[] = [
   { key: "rayon", label: tl("Rayons") },
@@ -80,6 +81,7 @@ const CATEGORY_LABELS: Record<FixtureCategory, string> = {
 };
 // La 3D (three.js) n'est chargée qu'à l'ouverture du plan.
 const Store3D = lazy(() => import("../components/plan3d/Store3D"));
+const PrepareProducts = lazy(() => import("../components/PrepareProducts"));
 const VIEW_KEY = "gm-plan-view";
 const FLOOR_STYLES: { key: FloorStyle; label: string }[] = [
   { key: "tiles", label: tl("Carrelage") },
@@ -128,7 +130,7 @@ export default function LocationsPage() {
   const [front, setFront] = useState<number | null>(null);
   const [undo, setUndo] = useState<UndoStep[]>([]);
   const [redo, setRedo] = useState<UndoStep[]>([]);
-  const [modal, setModal] = useState<null | "floor-new" | Floor | "type-new" | FixtureType | "generate" | "wizard" | "export" | "backdrop" | "versions">(null);
+  const [modal, setModal] = useState<null | "floor-new" | Floor | "type-new" | FixtureType | "generate" | "wizard" | "export" | "backdrop" | "versions" | "products3d">(null);
   // Capture de la vue 3D ouverte (export en photo ou PDF).
   const snapshotRef = useRef<(() => string | null) | null>(null);
   const [view, setViewState] = useState<PlanView>(() => savedView(VIEW_KEY, "3d"));
@@ -136,7 +138,6 @@ export default function LocationsPage() {
     setViewState(v);
     saveView(VIEW_KEY, v);
   };
-  const [fill, setFill] = useState<CellFill[]>([]);
   const centerRef = useRef<() => Point>(() => ({ x: 2, y: 2 }));
   // Meuble choisi au doigt dans la palette : posé là où l'on touche le plan.
   const [placing, setPlacing] = useState<FixtureType | null>(null);
@@ -171,10 +172,7 @@ export default function LocationsPage() {
 
   const floor = plan?.floors.find((f) => f.id === floorId) ?? null;
   // Contenu des cases (produits dessinés dans les meubles en 3D).
-  useEffect(() => {
-    if (!floorId || view === "plan") return;
-    api.planFloorFill(floorId).then(setFill).catch(() => setFill([]));
-  }, [floorId, plan, view]);
+  const fill = useFloorFill(floorId, view !== "plan", plan);
   const fixtures = useMemo(() => plan?.fixtures.filter((f) => f.floor_id === floorId) ?? [], [plan, floorId]);
   useEffect(() => {
     if (display !== "stock" || !floorId) return;
@@ -533,6 +531,9 @@ export default function LocationsPage() {
         actions={
           <>
             <button className="btn" onClick={() => setModal("wizard")}><WandSparkles size={16} />  {tl("Créer ma boutique")}</button>
+            {webglAvailable() && (
+              <button className="btn" onClick={() => setModal("products3d")} title={tl("Photos, formes et tailles des articles dans les rayons en 3D")}><Box size={16} />  {tl("Préparer les produits")}</button>
+            )}
             <button className="btn" onClick={printPlan}><Printer size={16} />  {tl("Imprimer le plan")}</button>
             <button className="btn" onClick={() => setModal("export")}><Download size={16} />  {tl("Exporter")}</button>
             {edit ? (
@@ -797,6 +798,16 @@ export default function LocationsPage() {
           snapshot={view !== "plan" ? snapshotRef.current : null}
           onClose={() => setModal(null)}
         />
+      )}
+      {modal === "products3d" && (
+        <Suspense fallback={null}>
+          <PrepareProducts
+            onClose={(changed) => {
+              setModal(null);
+              if (changed) load();
+            }}
+          />
+        </Suspense>
       )}
       {modal === "versions" && (
         <PlanVersions

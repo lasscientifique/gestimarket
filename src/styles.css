@@ -1413,6 +1413,14 @@ a.auth-hero-foot:hover { opacity: 1; text-decoration: underline; }
 .plan3d-tool { display: inline-flex; align-items: center; gap: 5px; padding: 6px 9px; border-radius: 9px; border: 1px solid rgba(15, 23, 42, 0.12); background: rgba(255, 255, 255, 0.92); color: #0f172a; font-size: 12.5px; font-weight: 600; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12); }
 .plan3d-tool:hover { background: #fff; }
 .plan3d-tool.active { background: #e0ecff; border-color: #93b4f5; color: #1d4ed8; }
+.plan3d-found { position: absolute; left: 10px; bottom: 10px; z-index: 3; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 1px 10px; max-width: min(320px, calc(100% - 20px)); padding: 9px 8px 10px 13px; border-radius: 12px; background: rgba(255, 255, 255, 0.95); color: #0f172a; box-shadow: 0 6px 20px rgba(15, 23, 42, 0.2); font-size: 13px; }
+.plan3d-found.walk { bottom: auto; top: 48px; }
+@media (min-width: 900px) { .finder .plan3d-found { bottom: auto; top: 10px; max-width: 250px; } }
+.plan3d-found strong { font-size: 14px; line-height: 1.25; }
+.plan3d-found .icon-btn { grid-column: 2; grid-row: 1; color: #475569; }
+.plan3d-found-price { grid-column: 1 / -1; font-size: 19px; font-weight: 800; }
+.plan3d-found-stock { grid-column: 1 / -1; color: #15803d; font-weight: 600; }
+.plan3d-found-stock.out { color: #b91c1c; }
 .plan3d-walk { position: absolute; z-index: 2; bottom: 14px; left: 50%; transform: translateX(-50%); display: grid; grid-template-columns: repeat(3, 48px); gap: 6px; }
 .plan3d-walk button { width: 48px; height: 48px; display: grid; place-items: center; border-radius: 12px; border: 1px solid rgba(15, 23, 42, 0.15); background: rgba(255, 255, 255, 0.92); color: #0f172a; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.15); touch-action: none; user-select: none; }
 .plan3d-walk button:active { background: #e0ecff; }
@@ -1705,3 +1713,29 @@ a.auth-hero-foot:hover { opacity: 1; text-decoration: underline; }
 @media (max-width: 520px) {
   .ticket-actions .ta-label, .ticket-actions .btn-lg .kbd { display: none; }
 }
+
+/* Article en 3D : aperçu de la fiche produit et écran « Préparer les produits ». */
+.product-3d { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); min-width: 0; }
+.product-3d select { width: 100%; min-width: 0; }
+.product-3d-height { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; }
+.product-3d-height input { width: 76px; text-align: right; }
+.product-view { position: relative; overflow: hidden; border-radius: 10px; background: linear-gradient(#f4f6f9, #dfe5ec); }
+.product-view-canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: pan-y; }
+.product-view-canvas:active { cursor: grabbing; }
+.photo-advice { font-size: 12.5px; line-height: 1.35; color: var(--muted); }
+.photo-advice svg { vertical-align: -2px; }
+.photo-advice.good { color: var(--success-text); }
+.photo-advice.redo { color: var(--warning-text); }
+.prep3d-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; margin: 12px 0; }
+.prep3d-bar .search-box { flex: 1 1 200px; }
+.prep3d-bar .segmented { margin: 0; }
+.prep3d-list { display: flex; flex-direction: column; }
+.prep3d-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 4px; border-top: 1px solid var(--border); }
+.prep3d-name { flex: 1 1 110px; min-width: 0; display: flex; flex-direction: column; }
+.prep3d-name strong { overflow-wrap: anywhere; }
+.prep3d-state { flex: 0 0 92px; }
+.prep3d-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.prep3d-fields select { width: 168px; max-width: 100%; }
+.prep3d-height { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--muted); }
+.prep3d-height input { width: 62px; text-align: right; }
+.prep3d-view { flex: 1 0 100%; display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; }

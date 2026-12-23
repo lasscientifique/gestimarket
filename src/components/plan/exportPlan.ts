@@ -292,7 +292,6 @@ async function offscreen3d(floor: Floor, fixtures: Fixture[]): Promise<string | 
     const engine = new StoreEngine(div, { onSelect: () => undefined, onOpen: () => undefined, onMove: () => undefined, onBlocked: () => undefined }, {
       quality: "realistic",
       products: true,
-      photos: false,
       highWalls: false,
     });
     try {
@@ -300,7 +299,7 @@ async function offscreen3d(floor: Floor, fixtures: Fixture[]): Promise<string | 
       engine.setFloor(floor);
       engine.setFixtures(fixtures);
       engine.setFill(fill);
-      await new Promise((r) => setTimeout(r, 400));
+      await engine.filled(12_000);
       return engine.snapshot();
     } finally {
       engine.dispose();
