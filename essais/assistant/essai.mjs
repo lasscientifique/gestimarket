@@ -2,8 +2,12 @@
 //
 //   node essai.mjs --verifier      contrôle des demandes et de la notation, sans IA (gratuit, 1 seconde)
 //   node essai.mjs --faux          tout le programme avec une fausse IA (gratuit)
-//   node essai.mjs                 l'essai : 60 demandes sur 3 modèles ; s'arrête à --max-usd (10 par défaut)
-//   options : --modeles opus,haiku  --demandes q01,i03  --max-usd 5  --nom essai1 (reprend où il s'était arrêté)
+//   node essai.mjs                 l'essai : 60 demandes, du modèle le moins cher au plus cher ; s'arrête à --max-usd (4 par défaut)
+//   options : --modeles opus,haiku  --demandes q01,i03  --max-usd 3  --nom essai1 (reprend où il s'était arrêté)
+//             --complet             joue les 3 modèles partout (environ deux fois plus cher)
+//
+// Sans --complet, un modèle plus cher ne joue que les types de demandes où aucun moins cher ne réussit 95 % : au-dessus,
+// le moins cher serait choisi de toute façon (écart permis : 5 %).
 //
 // Connexion : `ant auth login`, ou la variable ANTHROPIC_API_KEY. Résultats : resultats/<nom>.json et .md.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -17,11 +21,13 @@ const arg = (n) => {
   return i < 0 ? undefined : process.argv[i + 1];
 };
 const has = (n) => process.argv.includes("--" + n);
+// Du moins cher au plus cher : l'ordre de l'essai.
 const MODELS = {
-  opus: { id: "claude-opus-5-6", effort: { question: "low", photo: "low", invoice: "medium", plan: "medium" } },
-  sonnet: { id: "claude-sonnet-5-6", effort: { question: "low", photo: "low", invoice: "medium", plan: "medium" } },
   haiku: { id: "claude-haiku-5-5", effort: { question: "medium", photo: "medium", invoice: "high", plan: "medium" } },
+  sonnet: { id: "claude-sonnet-5-6", effort: { question: "low", photo: "low", invoice: "medium", plan: "medium" } },
+  opus: { id: "claude-opus-5-6", effort: { question: "low", photo: "low", invoice: "medium", plan: "medium" } },
 };
+const MARGIN = 0.05; // « réussit aussi bien » : pas plus d'une demande d'écart sur vingt
 const PRICE = { question: 1, photo: 4, invoice: 8, plan: 8 }; // crédits
 const FCFA_PER_USD = 650, FCFA_PER_CREDIT = 25, MAX_TURNS = 8, PARALLEL = 4;
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
@@ -163,9 +169,10 @@ function report(rows, name) {
     for (const x of lines) out.push(`| ${label} | ${x.m} | ${x.ok}/${x.n} | ${fr(x.cost, 1)} F | ${fr(x.s, 1)} s | ${PRICE[k] * FCFA_PER_CREDIT} F | ${fr((x.cost / (PRICE[k] * FCFA_PER_CREDIT)) * 100)} % |`);
     if (!lines.length) continue;
     const top = Math.max(...lines.map((x) => x.ok / x.n));
-    // « Réussit aussi bien » : pas plus d'une demande d'écart sur vingt.
-    const pick = lines.filter((x) => x.ok / x.n >= top - 0.05).sort((a, b) => a.cost - b.cost)[0];
-    best.push(`- ${label} : **${pick.m}** (${pick.ok}/${pick.n}, ${fr(pick.cost, 1)} F). Prix conseillé pour garder 60 % : ${Math.max(1, Math.ceil(pick.cost / 0.4 / FCFA_PER_CREDIT))} crédit(s).`);
+    const pick = lines.filter((x) => x.ok / x.n >= top - MARGIN).sort((a, b) => a.cost - b.cost)[0];
+    const total = DEMANDES.filter((d) => d.kind === k).length;
+    const partial = lines.filter((x) => x.n < total).map((x) => `${x.m} ${x.n}/${total}`);
+    best.push(`- ${label} : **${pick.m}** (${pick.ok}/${pick.n}, ${fr(pick.cost, 1)} F). Prix conseillé pour garder 60 % : ${Math.max(1, Math.ceil(pick.cost / 0.4 / FCFA_PER_CREDIT))} crédit(s).${partial.length ? ` À confirmer, essai incomplet : ${partial.join(", ")}.` : ""}`);
   }
   out.push("", "## Le moins cher qui réussit aussi bien", "", ...best, "", "## Demandes ratées, à relire", "");
   for (const r of rows.filter((x) => x.errors.length)) out.push(`- ${r.id} ${r.model} : ${r.errors.join(" ; ")}. « ${r.text.replace(/\s+/g, " ").slice(0, 160)} »`);
@@ -177,10 +184,11 @@ function report(rows, name) {
 if (has("verifier")) verify();
 const fake = has("faux");
 const name = arg("nom") ?? (fake ? "faux" : new Date().toISOString().slice(0, 10));
-const maxUsd = Number(arg("max-usd") ?? 10);
-const models = (arg("modeles") ?? Object.keys(MODELS).join(",")).split(",");
+const maxUsd = Number(arg("max-usd") ?? 4);
+const asked = (arg("modeles") ?? Object.keys(MODELS).join(",")).split(",");
+const models = Object.keys(MODELS).filter((m) => asked.includes(m));
 const wanted = arg("demandes")?.split(",");
-for (const m of models) if (!MODELS[m]) throw new Error(`Modèle inconnu : ${m} (${Object.keys(MODELS).join(", ")})`);
+for (const m of asked) if (!MODELS[m]) throw new Error(`Modèle inconnu : ${m} (${Object.keys(MODELS).join(", ")})`);
 
 let ask;
 if (fake) {
@@ -201,13 +209,16 @@ mkdirSync(here("resultats"), { recursive: true });
 const file = here(`resultats/${name}.json`);
 const rows = !fake && existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : [];
 const spent = () => rows.reduce((s, r) => s + r.cost, 0) / 1e6;
-const todo = models.flatMap((m) => DEMANDES.filter((d) => !wanted || wanted.includes(d.id)).map((d) => [m, d])).filter(([m, d]) => !rows.some((r) => r.id === d.id && r.model === m));
-console.log(`${todo.length} demandes à faire, ${rows.length} déjà faites, plafond ${maxUsd} $.`);
-let stopped = "";
+const enough = (k) => !has("complet") && models.some((m) => {
+  const l = rows.filter((r) => r.model === m && r.kind === k);
+  return l.length === DEMANDES.filter((d) => d.kind === k).length && l.filter((r) => !r.errors.length).length / l.length >= 1 - MARGIN;
+});
+console.log(`${rows.length} demandes déjà faites, plafond ${maxUsd} $.`);
+let stopped = "", todo = [];
 async function worker() {
   while (todo.length && !stopped) {
     if (spent() >= maxUsd) return void (stopped = `Plafond de ${maxUsd} $ atteint : relancez avec --max-usd plus haut pour finir.`);
-    const [m, d] = todo.shift();
+    const [m, d, tries = 0] = todo.shift();
     try {
       const r = await play(ask, m, d);
       rows.push(r);
@@ -216,11 +227,23 @@ async function worker() {
     } catch (e) {
       // Clé refusée, crédits épuisés, paramètre inconnu : inutile de continuer.
       if (!e.status || [400, 401, 402, 403, 404].includes(e.status)) stopped = `Arrêt : ${e.status ?? ""} ${e.message}`;
-      else console.log(`… ${m} ${d.id} à refaire (${e.status}) : relancez la même commande.`);
+      // Trop vite pour un compte neuf (429) ou service chargé : la même demande revient plus tard, trois fois au plus.
+      else if (tries < 3) {
+        console.log(`… ${m} ${d.id} attend (${e.status})`);
+        todo.push([m, d, tries + 1]);
+        await new Promise((ok) => setTimeout(ok, Number(process.env.ESSAI_ATTENTE ?? 30) * 1000));
+      } else stopped = `Arrêt : le service refuse encore (${e.status}). Relancez la même commande plus tard.`;
     }
   }
 }
-await Promise.all(Array.from({ length: PARALLEL }, worker));
+// Un modèle après l'autre : le suivant ne joue que ce que les moins chers ne savent pas assez bien faire.
+for (const m of models) {
+  const kinds = KINDS.map(([k]) => k).filter((k) => !enough(k));
+  todo = DEMANDES.filter((d) => kinds.includes(d.kind) && (!wanted || wanted.includes(d.id)) && !rows.some((r) => r.id === d.id && r.model === m)).map((d) => [m, d]);
+  console.log(`— ${m} : ${todo.length} demandes`);
+  await Promise.all(Array.from({ length: PARALLEL }, worker));
+  if (stopped) break;
+}
 rows.sort((a, b) => a.id.localeCompare(b.id) || a.model.localeCompare(b.model));
 writeFileSync(here(`resultats/${name}.md`), report(rows, name));
 console.log(stopped || "Fini.", `Dépensé : ${fr(spent(), 2)} $. Rapport : essais/assistant/resultats/${name}.md`);
