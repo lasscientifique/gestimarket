@@ -99,7 +99,7 @@ const NAV: { title: string; items: NavItem[] }[] = [
       { to: "/locations", label: tl("Plan de la boutique"), short: tl("Plan"), icon: <LayoutGrid size={18} />, roles: M },
       { to: "/stock", label: tl("Stock & inventaire"), short: tl("Stock"), icon: <Boxes size={18} />, roles: M },
       // Affiché quand un inventaire est en cours : tout le personnel compte.
-      { to: "/inventory", label: tl("Inventaire en cours"), short: tl("Inventaire"), icon: <ClipboardList size={18} />, roles: A },
+      { to: "/inventory", label: tl("Inventaire"), icon: <ClipboardList size={18} />, roles: A },
       { to: "/purchases", label: tl("Achats / réceptions"), icon: <Truck size={18} />, roles: M },
       { to: "/suppliers", label: tl("Fournisseurs"), icon: <Factory size={18} />, roles: M },
     ],

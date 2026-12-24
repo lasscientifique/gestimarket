@@ -40,7 +40,7 @@ Avec les formules **PRO** et **BUSINESS**, la boutique montre les produits de so
 
 Compter la boutique sans la fermer : **Stock & inventaire → Inventaire guidé**. Commencez par un seul meuble, quelques minutes suffisent.
 
-1. Un gestionnaire ou l'administrateur touche **Nouvel inventaire** et choisit **un meuble**, **un niveau**, **une catégorie** ou **toute la boutique**. Tant qu'un inventaire est ouvert, le menu **Inventaire en cours** apparaît chez tout le personnel.
+1. Un gestionnaire ou l'administrateur touche **Nouvel inventaire** et choisit **un meuble**, **un niveau**, **une catégorie** ou **toute la boutique**. Tant qu'un inventaire est ouvert, le menu **Inventaire** apparaît chez tout le personnel.
 2. Chacun touche **Compter** sur son téléphone, sa tablette ou un poste, choisit un meuble, puis **scanne** ou touche chaque article et tape la quantité trouvée. Les cartons et les unités se tapent ensemble (2 cartons + 5) ; les couleurs et les tailles se comptent une par une. **Suivant** enchaîne avec l'article d'après.
 3. Le meuble affiche son avancement (12 sur 18). On peut s'arrêter et reprendre plus tard, ou compter à plusieurs en même temps.
 4. Un responsable ouvre **Écarts et validation** : manquants et surplus, avec leur valeur au prix d'achat. Il recompte les lignes douteuses, puis **Valider** avec son code PIN. Le stock est corrigé tout de suite et l'inventaire ne peut plus être modifié.

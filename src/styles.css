@@ -439,6 +439,8 @@ button.pick-item:hover { border-color: var(--accent); background: var(--accent-t
 .inv-hint { padding: 0 14px 6px; margin: 0; }
 .inv-more { padding: 10px 14px; margin: 0; }
 .inv-where { margin-top: 0; }
+.inv-form .field { margin-bottom: 12px; }
+@media (max-width: 700px) { .stats.inv-stats { grid-template-columns: 1fr 1fr; } }
 /* Messages WhatsApp prêts à envoyer (0.46) */
 a.btn.disabled { opacity: 0.5; pointer-events: none; }
 .wa-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 38vh; overflow-y: auto; margin-top: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); font-size: 13.5px; line-height: 1.5; }
