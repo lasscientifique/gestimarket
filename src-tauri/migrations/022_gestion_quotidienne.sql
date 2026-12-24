@@ -16,9 +16,9 @@ CREATE TABLE inventories (
     scope_id    INTEGER,                            -- niveau, meuble ou catégorie (vide : toute la boutique)
     status      TEXT    NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'applied', 'cancelled')),
     note        TEXT,
-    created_by  INTEGER REFERENCES users(id),
+    created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at  TEXT    NOT NULL DEFAULT (datetime('now', 'localtime')),
-    closed_by   INTEGER REFERENCES users(id),       -- responsable qui a validé (PIN) ou abandonné
+    closed_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,  -- responsable qui a validé (PIN) ou abandonné
     closed_at   TEXT
 );
 
@@ -32,9 +32,10 @@ CREATE TABLE inventory_counts (
     location_id  INTEGER,                           -- case du plan ; vide : produit sans emplacement
     quantity     REAL    NOT NULL CHECK (quantity >= 0),
     stock_at     REAL    NOT NULL,                  -- stock connu au moment du comptage
+    movement_at  INTEGER NOT NULL DEFAULT 0,        -- dernier mouvement de stock de l'article à ce moment
     unit_cost    INTEGER,                           -- prix d'achat, figé à la validation
     applied      INTEGER NOT NULL DEFAULT 0,        -- 1 : écart appliqué au stock
-    user_id      INTEGER REFERENCES users(id),
+    user_id      INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at   TEXT    NOT NULL DEFAULT (datetime('now', 'localtime'))
 );
 CREATE UNIQUE INDEX idx_inventory_counts_place

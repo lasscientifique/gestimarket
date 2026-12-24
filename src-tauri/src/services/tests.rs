@@ -2408,7 +2408,194 @@ fn perf_grosse_boutique() {
         let f = partners::CustomerFilter { search: Some("Client 42".into()), ..Default::default() };
         assert!(!partners::list_customers(&conn, &f).unwrap().is_empty());
     });
+    let mut inv_id = 0;
+    time("inventaire de toute la boutique (20 000 articles)", 1500, &mut || {
+        inv_id = inventory::create(&mut conn, &admin, inventory::CreateInput { scope: "all".into(), scope_id: None }).unwrap().id;
+    });
+    time("compter un article", 300, &mut || {
+        let input = inventory::CountInput { inventory_id: inv_id, product_id: 5, variant_id: None, location_id: None, quantity: 3.0, add: false };
+        inventory::count(&mut conn, &admin, input).unwrap();
+    });
+    time("écarts de l'inventaire", 1500, &mut || {
+        assert_eq!(inventory::review(&conn, inv_id).unwrap().counted, 1);
+    });
     assert!(slow.is_empty(), "écrans trop lents avec une grosse boutique : {}", slow.join(" ; "));
+}
+
+/// Inventaire guidé : meuble par meuble, boutique ouverte ; seul l'écart au moment du comptage est appliqué.
+#[test]
+fn guided_inventory_counts_places_and_keeps_sales() {
+    let (mut conn, admin) = setup();
+    let caisse = cashier(&conn, &admin);
+    cash::open(&conn, &caisse, 0).unwrap();
+    let coca = product(&mut conn, &admin, "Coca 33 cl", 300, 500, 20.0);
+    let riz = product(&mut conn, &admin, "Riz 5 kg", 3000, 3500, 10.0);
+    let savon = product(&mut conn, &admin, "Savon", 200, 300, 5.0);
+    let sel = product(&mut conn, &admin, "Sel", 100, 150, 0.0);
+    let the = product(&mut conn, &admin, "Thé vert", 400, 600, 7.0);
+    let types = plan::get(&conn).unwrap().types;
+    let kind = |code: &str| types.iter().find(|t| t.code == code).unwrap().id;
+    let go = plan::create_fixture(&conn, None, plan::FixtureInput { type_id: Some(kind("gondole")), ..Default::default() }).unwrap();
+    let fr = plan::create_fixture(&conn, None, plan::FixtureInput { type_id: Some(kind("refrigerateur")), x: Some(8.0), ..Default::default() }).unwrap();
+    let slot = |conn: &Connection, f: i64, n: usize| plan::contents(conn, f).unwrap().slots[n].id;
+    let (go1, go2, fr1) = (slot(&conn, go.id, 0), slot(&conn, go.id, 1), slot(&conn, fr.id, 0));
+    for (p, l) in [(coca, go1), (coca, fr1), (riz, go2)] {
+        plan::put(&mut conn, &admin, plan::PutInput { product_id: p, location_id: l, from_location_id: None, primary: None }).unwrap();
+    }
+    let stock = |conn: &Connection, p: i64| catalog::get_product(conn, p).unwrap().stock;
+    let sell = |conn: &mut Connection, p: i64| {
+        let price = catalog::get_product(conn, p).unwrap().sale_price;
+        sales::create_sale(conn, &caisse, sale_input(vec![(p, 1.0)], "cash", price, None)).unwrap();
+    };
+    let new = |conn: &mut Connection, scope: &str, scope_id: Option<i64>| inventory::create(conn, &admin, inventory::CreateInput { scope: scope.into(), scope_id });
+
+    assert!(new(&mut conn, "fixture", Some(9999)).is_err(), "meuble inconnu");
+    // Un seul meuble : ses articles, à toutes leurs places (le coca est aussi au frigo).
+    let small = new(&mut conn, "fixture", Some(go.id)).unwrap();
+    assert_eq!((small.total, small.counted), (3, 0));
+    inventory::cancel(&conn, &admin, small.id).unwrap();
+    let inv = new(&mut conn, "all", None).unwrap();
+    assert!(new(&mut conn, "all", None).is_err(), "déjà en cours");
+    assert_eq!(inv.total, 6);
+    let o = inventory::overview(&conn, inv.id).unwrap();
+    let mut by_fixture: Vec<_> = o.fixtures.iter().map(|f| (f.code.clone().unwrap_or_default(), f.total)).collect();
+    by_fixture.sort();
+    assert_eq!(by_fixture, vec![("".into(), 3), ("FR1".into(), 1), ("GO1".into(), 2)]);
+    assert_eq!(o.fixtures.last().unwrap().fixture_id, None, "sans emplacement : à la fin");
+
+    let count = |conn: &mut Connection, who: &SessionUser, p: i64, l: Option<i64>, quantity: f64, add: bool| {
+        inventory::count(conn, who, inventory::CountInput { inventory_id: inv.id, product_id: p, variant_id: None, location_id: l, quantity, add })
+    };
+    let status = |conn: &Connection, p: i64| {
+        let r = inventory::review(conn, inv.id).unwrap();
+        r.lines.iter().find(|l| l.product_id == p).map(|l| (l.status, l.expected, l.counted, l.diff))
+    };
+    assert!(count(&mut conn, &caisse, riz, None, 8.0, false).is_err(), "le riz est rangé sur la gondole");
+    assert!(count(&mut conn, &caisse, riz, Some(go2), -1.0, false).is_err());
+
+    // Riz : 8 comptés pour 10, puis un vendu pendant l'inventaire.
+    count(&mut conn, &caisse, riz, Some(go2), 8.0, false).unwrap();
+    sell(&mut conn, riz);
+    assert_eq!(status(&conn, riz), Some(("diff", 10.0, Some(8.0), Some(-2.0))));
+    assert!(count(&mut conn, &caisse, riz, Some(go2), 1.0, true).is_err(), "le stock a bougé : pas d'ajout");
+
+    // Coca à deux places : incomplet, puis une vente entre les deux comptages oblige à recompter la première.
+    count(&mut conn, &caisse, coca, Some(go1), 5.0, false).unwrap();
+    assert_eq!(status(&conn, coca).unwrap().0, "incomplete");
+    sell(&mut conn, coca);
+    assert_eq!(status(&conn, coca).unwrap().0, "recount");
+    count(&mut conn, &admin, coca, Some(fr1), 13.0, false).unwrap();
+    assert_eq!(status(&conn, coca).unwrap().0, "recount");
+    let rows = count(&mut conn, &caisse, coca, Some(go1), 4.0, false).unwrap().rows;
+    assert_eq!((rows.len(), rows.iter().all(|r| !r.recount && r.places == 2)), (2, true));
+    assert_eq!(status(&conn, coca), Some(("diff", 19.0, Some(17.0), Some(-2.0))));
+    count(&mut conn, &admin, coca, Some(fr1), 1.0, true).unwrap();
+    assert_eq!(status(&conn, coca), Some(("diff", 19.0, Some(18.0), Some(-1.0))));
+
+    // Savon : perte notée après le comptage, à recompter ; compte juste ensuite.
+    count(&mut conn, &admin, savon, None, 5.0, false).unwrap();
+    stock::adjust(&mut conn, &admin, stock::AdjustInput { product_id: savon, mode: "remove".into(), quantity: 1.0, kind: "loss".into(), note: None, variant_id: None }).unwrap();
+    assert_eq!(status(&conn, savon).unwrap().0, "recount");
+    let mine = |p: i64, l: Option<i64>| inventory::UncountInput { inventory_id: inv.id, product_id: p, variant_id: None, location_id: l };
+    assert!(inventory::uncount(&conn, &caisse, mine(savon, None)).is_err(), "compté par quelqu'un d'autre");
+    count(&mut conn, &admin, savon, None, 4.0, false).unwrap();
+    assert_eq!(status(&conn, savon), None, "compte juste : pas dans les écarts");
+
+    // Feuille : ce qui reste, sans le stock attendu ; recherche.
+    let todo = inventory::sheet(&conn, inv.id, &inventory::SheetFilter { todo: true, ..Default::default() }).unwrap();
+    let mut left: Vec<i64> = todo.rows.iter().map(|r| r.product_id).collect();
+    left.sort_unstable();
+    assert_eq!((left, todo.total), (vec![sel, the], 2));
+    let found = inventory::sheet(&conn, inv.id, &inventory::SheetFilter { search: Some(" COCA ".into()), ..Default::default() }).unwrap();
+    assert_eq!(found.total, 2);
+
+    let r = inventory::review(&conn, inv.id).unwrap();
+    assert_eq!((r.counted, r.exact, r.uncounted, r.uncounted_zero), (3, 1, 1, 1));
+    assert_eq!((r.missing_value, r.surplus_value), (2 * 3000 + 300, 0));
+    // Thé introuvable : mis à zéro après vérification.
+    let r = inventory::zero(&mut conn, &admin, inv.id, vec![inventory::ItemRef { product_id: the, variant_id: None }]).unwrap();
+    assert_eq!((r.uncounted, r.missing_value), (0, 2 * 3000 + 300 + 7 * 400));
+
+    // Validation : les ventes faites depuis le comptage ne sont pas perdues.
+    sell(&mut conn, riz);
+    let done = inventory::apply(&mut conn, &admin, admin.id, inv.id).unwrap();
+    assert_eq!((stock(&conn, riz), stock(&conn, coca), stock(&conn, savon), stock(&conn, the), stock(&conn, sel)), (6.0, 18.0, 4.0, 0.0, 0.0));
+    assert_eq!((done.inventory.status.as_str(), done.counted, done.exact, done.missing_value), ("applied", 4, 1, 9100));
+    let moves = stock::list_movements(&conn, &stock::MovementFilter { product_id: Some(riz), ..Default::default() }).unwrap();
+    assert!(moves.iter().any(|m| m.reference.as_deref() == Some(inv.number.as_str()) && m.quantity == -2.0));
+    // Figé : ni nouvelle validation, ni nouveau comptage ; le rapport ne change plus.
+    assert!(inventory::apply(&mut conn, &admin, admin.id, inv.id).is_err());
+    assert!(count(&mut conn, &caisse, riz, Some(go2), 1.0, false).is_err());
+    assert!(inventory::cancel(&conn, &admin, inv.id).is_err());
+    conn.execute("UPDATE products SET purchase_price = 1, stock = 99 WHERE id = ?1", [riz]).unwrap();
+    assert_eq!(inventory::review(&conn, inv.id).unwrap().missing_value, 9100);
+    let all = inventory::list(&conn, &admin, false).unwrap();
+    assert_eq!(all.iter().map(|i| (i.status.as_str(), i.missing_value)).collect::<Vec<_>>(), vec![("applied", Some(9100)), ("cancelled", None)]);
+    assert!(inventory::list(&conn, &caisse, false).unwrap().is_empty(), "en caisse : seulement les inventaires en cours");
+}
+
+/// Deux inventaires qui se croisent, et les couleurs ou tailles : jamais deux corrections pour le même écart.
+#[test]
+fn guided_inventory_variants_and_overlap() {
+    let (mut conn, admin) = setup();
+    let robe = product(&mut conn, &admin, "Robe wax", 8000, 12_000, 0.0);
+    let list = [variant_input(None, "rouge", "M", 3.0), variant_input(None, "rouge", "L", 2.0)];
+    variants::set_variants(&mut conn, &admin, robe, Some("size".into()), &list).unwrap();
+    let ids: Vec<i64> = variants::of_product(&conn, robe).unwrap().iter().map(|v| v.id).collect();
+    conn.execute("INSERT INTO categories (name, color) VALUES ('Robes', '#64748b')", []).unwrap();
+    let cat = conn.last_insert_rowid();
+    conn.execute("UPDATE products SET category_id = ?1 WHERE id = ?2", [cat, robe]).unwrap();
+    let a = inventory::create(&mut conn, &admin, inventory::CreateInput { scope: "category".into(), scope_id: Some(cat) }).unwrap();
+    let b = inventory::create(&mut conn, &admin, inventory::CreateInput { scope: "all".into(), scope_id: None }).unwrap();
+    assert_eq!((a.total, b.total), (2, 2));
+    for inv in [a.id, b.id] {
+        inventory::count(&mut conn, &admin, inventory::CountInput { inventory_id: inv, product_id: robe, variant_id: Some(ids[0]), location_id: None, quantity: 1.0, add: false }).unwrap();
+    }
+    inventory::apply(&mut conn, &admin, admin.id, a.id).unwrap();
+    assert_eq!((variant_stock(&conn, robe, ids[0]), variant_stock(&conn, robe, ids[1])), (1.0, 2.0), "la taille L, non comptée, ne change pas");
+    assert_eq!(catalog::get_product(&conn, robe).unwrap().stock, 3.0);
+    // Le deuxième inventaire avait compté avant cette correction : à recompter, rien à appliquer.
+    let r = inventory::review(&conn, b.id).unwrap();
+    assert_eq!(r.lines.iter().filter(|l| l.status == "recount").count(), 1);
+    assert!(inventory::apply(&mut conn, &admin, admin.id, b.id).is_err());
+    assert_eq!(variant_stock(&conn, robe, ids[0]), 1.0);
+}
+
+/// En caisse on compte, même depuis un autre appareil ; les écarts et la validation restent aux responsables.
+#[test]
+fn guided_inventory_rights() {
+    use crate::state::{AppState, Origin};
+    use serde_json::json;
+    let (mut conn, admin) = setup();
+    cashier(&conn, &admin);
+    let p = product(&mut conn, &admin, "Riz", 400, 600, 10.0);
+    let state = AppState::new(conn, std::path::PathBuf::from(":memory:"));
+    let rpc = |cmd: &str, a: serde_json::Value| crate::rpc::dispatch(&state, &Origin::Local, cmd, a);
+    rpc("login", json!({"username": "admin", "pin": ADMIN_PIN})).unwrap();
+    let inv = rpc("inventory_create", json!({"input": {"scope": "all", "scope_id": null}})).unwrap();
+    let id = inv["id"].clone();
+    rpc("logout", json!({})).unwrap();
+    rpc("login", json!({"username": "caisse", "pin": "4826"})).unwrap();
+    assert_eq!(rpc("inventory_list", json!({"brief": true})).unwrap().as_array().unwrap().len(), 1);
+    let rows = rpc("inventory_count", json!({"input": {"inventory_id": id, "product_id": p, "variant_id": null, "location_id": null, "quantity": 9}})).unwrap();
+    assert_eq!(rows["rows"][0]["quantity"], 9.0);
+    assert!(rows["rows"][0].get("stock").is_none() && !rows.to_string().contains("expected"), "le stock attendu n'est pas montré");
+    for (cmd, a) in [
+        ("inventory_review", json!({"id": id})),
+        ("inventory_zero", json!({"id": id, "items": []})),
+        ("inventory_apply", json!({"id": id, "pin": "4826"})),
+        ("inventory_cancel", json!({"id": id})),
+        ("inventory_create", json!({"input": {"scope": "all", "scope_id": null}})),
+        ("day_summary", json!({"date": "2026-12-24"})),
+        ("customer_reminded", json!({"id": 1})),
+    ] {
+        assert!(rpc(cmd, a).is_err(), "{cmd} : interdit en caisse");
+    }
+    rpc("logout", json!({})).unwrap();
+    rpc("login", json!({"username": "admin", "pin": ADMIN_PIN})).unwrap();
+    assert!(rpc("inventory_apply", json!({"id": id})).is_err(), "PIN obligatoire");
+    let done = rpc("inventory_apply", json!({"id": id, "pin": ADMIN_PIN})).unwrap();
+    assert_eq!((done["missing_value"].as_i64(), done["inventory"]["closed_by_name"].as_str()), (Some(400), Some("Admin Test")));
 }
 
 fn variant_stock(conn: &Connection, product: i64, id: i64) -> f64 {

@@ -4,6 +4,7 @@ pub mod backup;
 pub mod cash;
 pub mod catalog;
 pub mod devices;
+pub mod inventory;
 pub mod locations;
 pub mod loyalty;
 pub mod media;

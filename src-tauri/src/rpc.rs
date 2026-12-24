@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::error::{invalid, AppError, AppResult};
 use crate::services::{
-    audit, auth, backup, cash, catalog, devices, locations, loyalty, media, orders, partners, plan, plan_versions, promotions, purchases, reports, returns,
+    audit, auth, backup, cash, catalog, devices, inventory, locations, loyalty, media, orders, partners, plan, plan_versions, promotions, purchases, reports, returns,
     sales, settings, stock, templates, terms, users, variants, zreport,
 };
 use crate::state::{Access, AppState, Origin};
@@ -605,6 +605,23 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
             out(stock::list_movements(c, &arg::<Option<stock::MovementFilter>>(&a, "filter")?.unwrap_or_default())?)
         }),
         "stock_summary" => run(Manager, &|c, _| out(stock::summary(c)?)),
+
+        // ───── Inventaire guidé : tout le personnel compte, un responsable voit les écarts et valide ─────
+        "inventory_list" => run(Any, &|c, u| out(inventory::list(c, u, arg::<Option<bool>>(&a, "brief")?.unwrap_or(false))?)),
+        "inventory_overview" => run(Any, &|c, _| out(inventory::overview(c, arg(&a, "id")?)?)),
+        "inventory_sheet" => run(Any, &|c, _| {
+            out(inventory::sheet(c, arg(&a, "id")?, &arg::<Option<inventory::SheetFilter>>(&a, "filter")?.unwrap_or_default())?)
+        }),
+        "inventory_count" => run(Any, &|c, u| out(inventory::count(c, u, arg(&a, "input")?)?)),
+        "inventory_uncount" => run(Any, &|c, u| out(inventory::uncount(c, u, arg(&a, "input")?)?)),
+        "inventory_create" => run(Manager, &|c, u| out(inventory::create(c, u, arg(&a, "input")?)?)),
+        "inventory_review" => run(Manager, &|c, _| out(inventory::review(c, arg(&a, "id")?)?)),
+        "inventory_zero" => run(Manager, &|c, u| out(inventory::zero(c, u, arg(&a, "id")?, arg(&a, "items")?)?)),
+        "inventory_apply" => run(Manager, &|c, u| {
+            let by = confirm_pin(state, c, u, &a, 2, "Validation d'inventaire")?;
+            out(inventory::apply(c, u, by.id, arg(&a, "id")?)?)
+        }),
+        "inventory_cancel" => run(Manager, &|c, u| out(inventory::cancel(c, u, arg(&a, "id")?)?)),
 
         // ───── Fournisseurs ─────
         "list_suppliers" => run(Manager, &|c, _| out(partners::list_suppliers(c, arg(&a, "search")?)?)),
