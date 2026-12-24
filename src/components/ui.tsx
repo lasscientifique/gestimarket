@@ -65,7 +65,7 @@ export function RefundLines({ refunds }: { refunds?: Breakdown[] }) {
     <div className="refund-lines">
       {refunds.map((r) => (
         <div key={r.label} className="kv">
-          <span>{tl("Rendu : {0}", [paymentLabel(r.label)])}</span>
+          <span>{tl("Rendu ({0})", [paymentLabel(r.label)])}</span>
           <span className="text-danger"><strong>{money(-r.amount)}</strong> <span className="small">({r.count})</span></span>
         </div>
       ))}

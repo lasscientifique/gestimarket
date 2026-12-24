@@ -83,7 +83,7 @@ export default function ReportsPage() {
       [],
       ["Mode de paiement", "Ventes", "Montant", ""],
       ...r.by_payment.map((c) => [paymentLabel(c.label), c.count, csvMoney(c.amount), ""]),
-      ...(r.refunds ?? []).map((c) => [tl("Rendu : {0}", [paymentLabel(c.label)]), c.count, csvMoney(-c.amount), ""]),
+      ...(r.refunds ?? []).map((c) => [tl("Rendu ({0})", [paymentLabel(c.label)]), c.count, csvMoney(-c.amount), ""]),
       [],
       ["Caissier", "Ventes", "CA", "Marge"],
       ...r.by_user.map((c) => [c.label, c.count, csvMoney(c.amount), csvMoney(c.margin)]),

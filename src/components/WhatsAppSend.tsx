@@ -101,6 +101,7 @@ export function WhatsAppSendModal({
         </>
       }
     >
+      <div className="wa-form">
       <Field
         label={phoneLabel ?? tl("Numéro WhatsApp du client")}
         hint={!ok ? tl("Numéro incomplet.") : full ? tl("Message pour le {0}", [showPhone(full)]) : tl("Vide : vous choisirez le contact dans WhatsApp.")}
@@ -126,6 +127,7 @@ export function WhatsAppSendModal({
         <div className="wa-preview" aria-label={tl("Message")}>{text.replace(/\*/g, "")}</div>
       )}
       {tooLong && <div className="alert alert-warning">{tl("Message trop long pour WhatsApp : raccourcissez-le.")}</div>}
+      </div>
     </Modal>
   );
 }
