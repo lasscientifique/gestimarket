@@ -79,7 +79,7 @@ export async function rpc<T>(name: string, args: Record<string, unknown> = {}): 
 }
 
 /** Envoie les cartes WhatsApp dues (fonction « gm-cartes » : seulement ce qui est dû, rien d'autre). */
-export async function flushCards(phone?: string): Promise<{ ok: boolean; sent?: { id: string; status: string; error?: string }[]; error?: string }> {
+export async function flushCards(phone?: string): Promise<{ ok: boolean; sent?: { id: string; status: string; error?: string }[]; templates?: number; error?: string }> {
   const r = await fetch(`${SUPABASE_URL}/functions/v1/gm-cartes`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

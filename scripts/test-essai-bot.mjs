@@ -1,7 +1,7 @@
 // Tests du robot de demande d'essai par WhatsApp (supabase/functions/gm-whatsapp-webhook/essai_bot.ts).
 // node scripts/test-essai-bot.mjs   (Node 23.6 ou plus : les types TypeScript sont enlevés tout seuls)
 import assert from "node:assert/strict";
-import { finished, handle, plan, trigger } from "../supabase/functions/gm-whatsapp-webhook/essai_bot.ts";
+import { finished, handle, plan, stopWord, trigger } from "../supabase/functions/gm-whatsapp-webhook/essai_bot.ts";
 
 let n = 0;
 const MALI = "22370000001", CI = "2250700000001";
@@ -54,6 +54,10 @@ assert.equal(trigger("bonjour, essai ?"), null, "le message entier doit être le
 assert.equal(trigger("Je veux me connecter à GestiMarket"), null);
 assert.deepEqual(talk(MALI, ["Bonjour"]), { session: null, send: [] }, "pas de conversation : le robot se tait");
 assert.deepEqual(talk(MALI, [{ id: "type:1" }]), { session: null, send: [] });
+
+// ── STOP et RAPPELS hors du robot ──
+assert.deepEqual(["STOP", " stop. ", "Rappels", "rappel"].map(stopWord), [true, true, false, false]);
+assert.deepEqual(["ne stop pas", "annuler", "Bonjour", "", undefined].map(stopWord), [null, null, null, null, null]);
 
 // ── Parcours complet en français (Mali, restaurant) ──
 let r = talk(MALI, ["ESSAI"]);

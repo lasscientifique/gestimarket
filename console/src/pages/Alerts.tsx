@@ -53,6 +53,11 @@ function Links({ a, nav }: { a: Alert; nav: Nav }) {
           Ventes WhatsApp
         </button>
       )}
+      {(a.rule === "whatsapp_plafond" || a.rule === "whatsapp_modele") && (
+        <button className="link-btn" onClick={() => nav("settings", "eden")}>
+          Messages WhatsApp automatiques
+        </button>
+      )}
       {a.rule === "appareil_console" && (
         <button className="link-btn" onClick={() => nav("team")}>
           Équipe et appareils

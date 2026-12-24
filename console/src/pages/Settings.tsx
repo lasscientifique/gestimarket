@@ -6,6 +6,7 @@ import { money } from "../lib/fmt";
 import { ActionModal, Badge, ErrorBox, Spinner, Tabs, useLoad, useToast, type AskField } from "../ui";
 import { MyFactors } from "./MyFactors";
 import { UpdateTab } from "./UpdateTab";
+import { WaAuto } from "./WaAuto";
 
 type Cfg = {
   config: Record<string, string>;
@@ -196,6 +197,7 @@ function EdenSettings({ me }: { me: Me }) {
           </p>
         </section>
       </div>
+      <WaAuto isDir={isDir} />
       {edit && (
         <ActionModal
           title={`Modifier : ${edit.label}`}

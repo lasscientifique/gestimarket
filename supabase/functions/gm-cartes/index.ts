@@ -7,10 +7,15 @@
 //      le prochain message du client (gm-whatsapp-webhook rappelle cette fonction).
 //   2. Messages aux clients (Console 1.1) : carte annulée (avec la raison), lien de paiement CinetPay. Même règle :
 //      envoyés dès que le destinataire a écrit dans les 24 heures (gm_wa_notices).
+//      Messages automatiques (demande d'essai reçue, carte prête, fin d'abonnement) : hors des 24 heures, ils partent
+//      avec un modèle approuvé par Meta et payant ; la base choisit et tient le plafond du mois
+//      (gestimarket_whatsapp_modeles.sql).
 //   3. Cartes vendues par WhatsApp et utilisées : « Abonnement PRO actif jusqu'au … » (appel de la base, pg_net).
 // Appelée par la console après une vente, par gm-whatsapp-webhook quand un client écrit, et par la base.
 //
 // Secrets (déjà là pour gm-whatsapp) : WHATSAPP_TOKEN, WHATSAPP_PHONE_ID.
+import { messageOf, type Notice, textMessage } from "./message.ts";
+
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const env = (k: string) => (Deno.env.get(k) ?? "").trim();
@@ -49,7 +54,6 @@ type Issued = {
   /** « Annuler et renvoyer » : numéro de la carte annulée que celle-ci remplace. */
   replaces: string | null;
 };
-type Notice = { id: string; phone: string; body: string };
 type Confirm = { phone: string; store_code: string; store_name: string; plan_label: string | null; ends_at: string | null };
 type Sent = { ok: true; id: string } | { ok: false; code: number; error: string; retry: boolean };
 
@@ -57,11 +61,11 @@ type Sent = { ok: true; id: string } | { ok: false; code: number; error: string;
 const WINDOW_CLOSED = 131047;
 const RETRY = new Set([WINDOW_CLOSED, 130429, 131016, 131048, 131056, 133004]);
 
-async function send(to: string, body: string): Promise<Sent> {
+async function send(to: string, message: Record<string, unknown>): Promise<Sent> {
   const r = await fetch(`${GRAPH}/${env("WHATSAPP_PHONE_ID")}/messages`, {
     method: "POST",
     headers: { Authorization: `Bearer ${env("WHATSAPP_TOKEN")}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "text", text: { preview_url: false, body } }),
+    body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to, ...message }),
   }).catch(() => null);
   if (!r) return { ok: false, code: 0, error: "Meta injoignable", retry: true };
   const data = await r.json().catch(() => ({}));
@@ -125,7 +129,7 @@ Deno.serve(async (req) => {
     for (const id of ids ?? []) {
       const card = await rpc<Issued>("gm_card_sale_issue", { p_sale_id: id });
       if (!card?.ok) continue;
-      const r = await send(card.phone, cardText(card));
+      const r = await send(card.phone, textMessage(cardText(card)));
       if (r.ok) {
         await rpc("gm_card_sale_sent", { p_sale_id: id, p_message_id: r.id });
         sent.push({ id, status: "sent" });
@@ -136,11 +140,13 @@ Deno.serve(async (req) => {
         sent.push({ id, status: r.retry ? "waiting" : "failed", error: r.error });
       }
     }
-    // Messages aux clients : carte annulée, lien de paiement.
+    // Messages aux clients : carte annulée, lien de paiement, messages automatiques.
+    let templates = 0; // modèles payants acceptés par Meta
     const notices = (await rpc<Notice[]>("gm_wa_notices_claim", { p_phone: phone.length >= 8 ? phone : null })) ?? [];
     for (const n of notices) {
-      const r = await send(n.phone, n.body);
+      const r = await send(n.phone, messageOf(n));
       if (r.ok) {
+        if (n.template) templates++;
         await rpc("gm_wa_notice_sent", { p_id: n.id, p_message_id: r.id });
       } else {
         console.error("Message au client non envoyé", `${n.phone.slice(0, 3)}…${n.phone.slice(-2)}`, r.code, r.error);
@@ -149,10 +155,10 @@ Deno.serve(async (req) => {
     }
     const confirms = (await rpc<Confirm[]>("gm_card_confirm_claim", {})) ?? [];
     for (const c of confirms) {
-      const r = await send(c.phone, confirmText(c));
+      const r = await send(c.phone, textMessage(confirmText(c)));
       if (!r.ok) console.error("Confirmation non envoyée", r.code, r.error);
     }
-    return json({ ok: true, sent, notices: notices.length, confirmed: confirms.length });
+    return json({ ok: true, sent, notices: notices.length, templates, confirmed: confirms.length });
   } catch (e) {
     console.error(e);
     return json({ ok: false, error: "Envoi des cartes momentanément indisponible." }, 500);

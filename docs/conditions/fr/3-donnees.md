@@ -1,6 +1,6 @@
 # Données personnelles
 
-Version 2026-12-16, complétée le 2026-12-21, le 2026-12-22 (demandes d'essai sur le site ou par WhatsApp, point 2) et le 2026-12-23 (Assistant boutique, point 9) · Éditeur : Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com
+Version 2026-12-16, complétée le 2026-12-21, le 2026-12-22 (demandes d'essai sur le site ou par WhatsApp, point 2) , le 2026-12-23 (Assistant boutique, point 9) et le 2026-12-24 (messages WhatsApp d'Eden Dev, points 2 à 4) · Éditeur : Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com
 
 ## 1. Qui est responsable de quoi
 
@@ -17,6 +17,7 @@ Version 2026-12-16, complétée le 2026-12-21, le 2026-12-22 (demandes d'essai s
 | Paiements : formule, montant, moyen, référence de la transaction, numéro du payeur | Activer et suivre l'abonnement |
 | Numéro WhatsApp du compte, s'il est choisi | Connexion, envoi des codes sur WhatsApp |
 | Messages WhatsApp envoyés au numéro de GestiMarket : numéro et heure du dernier message, messages de GestiMarket non remis (jamais le texte des messages) | N'envoyer un code que si la personne a écrit dans les 24 heures, comme l'exige WhatsApp |
+| Messages envoyés par Eden Dev sur WhatsApp au numéro de la boutique ou de la demande d'essai (demande d'essai reçue, carte de bon, essai ou abonnement bientôt fini) : numéro, texte, heure et remise ; numéros qui ont répondu STOP | Vous informer sur votre essai, votre carte ou votre abonnement ; ne plus envoyer les rappels de fin d'abonnement à qui a répondu STOP |
 | Version des conditions acceptée à la création du compte | Preuve de l'acceptation |
 | Adresse du poste serveur (si l'application mobile ou l'adresse Internet est activée) | Ouvrir la boutique à distance |
 | Demande d'essai gratuit faite sur le site (gestimarket.shop/essai) ou par WhatsApp (mot ESSAI au +223 97 12 62 02) : nom, fonction, téléphones, e-mail, boutique, pays, ville, quartier, réponses au questionnaire sur la boutique, nom tapé ou donné pour accepter les conditions, versions acceptées et date, empreinte de l'adresse IP pour le site (jamais l'adresse elle-même) ; par WhatsApp, les réponses d'une demande pas encore finie, gardées le temps de la finir | Préparer et suivre l'essai, prouver l'accord aux conditions, limiter les envois abusifs |
@@ -30,11 +31,11 @@ Eden Dev ne garde jamais les ventes, les produits, les stocks, les clients, les 
 
 ## 3. Où sont ces données
 
-Chez Supabase, en Irlande (Union européenne). Le trafic de l'adresse Internet de la boutique passe par Cloudflare ; les vidéos d'aide et les mises à jour sont téléchargées depuis GitHub. Les codes envoyés sur WhatsApp passent par Meta (WhatsApp Business Platform). Le paiement direct passe par CinetPay. La passerelle de Claude et ChatGPT (mcp.gestimarket.shop) passe par Cloudflare et Supabase. L'Assistant boutique passe par Supabase, puis par Anthropic (États-Unis). Ces prestataires appliquent leurs propres règles de sécurité.
+Chez Supabase, en Irlande (Union européenne). Le trafic de l'adresse Internet de la boutique passe par Cloudflare ; les vidéos d'aide et les mises à jour sont téléchargées depuis GitHub. Les codes et les messages envoyés sur WhatsApp passent par Meta (WhatsApp Business Platform). Le paiement direct passe par CinetPay. La passerelle de Claude et ChatGPT (mcp.gestimarket.shop) passe par Cloudflare et Supabase. L'Assistant boutique passe par Supabase, puis par Anthropic (États-Unis). Ces prestataires appliquent leurs propres règles de sécurité.
 
 ## 4. Combien de temps
 
-Les données du compte et des paiements sont gardées tant que le compte existe, puis pendant la durée exigée par la loi pour les pièces comptables. Les rapports de panne sont gardés 12 mois. L'heure des questions posées depuis Claude ou ChatGPT est effacée au bout d'une heure. Le compte des demandes de l'Assistant boutique est gardé 12 mois. Les traces des messages WhatsApp (heure du dernier message, messages non remis) sont effacées 30 jours après la dernière activité. Le journal du compte (connexions, adresses IP, appareils) est gardé 6 mois, puis effacé tout seul. Une demande d'essai est gardée 12 mois, puis effacée toute seule, sauf si l'essai aboutit à un abonnement : elle est alors gardée tant que la boutique est abonnée ; l'empreinte de l'adresse IP est effacée au bout de 7 jours. Les réponses d'une demande commencée sur WhatsApp mais pas finie sont effacées 7 jours après le dernier message, ou tout de suite si vous écrivez STOP.
+Les données du compte et des paiements sont gardées tant que le compte existe, puis pendant la durée exigée par la loi pour les pièces comptables. Les rapports de panne sont gardés 12 mois. L'heure des questions posées depuis Claude ou ChatGPT est effacée au bout d'une heure. Le compte des demandes de l'Assistant boutique est gardé 12 mois. Les traces des messages WhatsApp (heure du dernier message, messages non remis) sont effacées 30 jours après la dernière activité. Les messages envoyés par Eden Dev sur WhatsApp sont effacés au bout de 90 jours ; un numéro qui a répondu STOP est gardé jusqu'à ce qu'il écrive RAPPELS. Le journal du compte (connexions, adresses IP, appareils) est gardé 6 mois, puis effacé tout seul. Une demande d'essai est gardée 12 mois, puis effacée toute seule, sauf si l'essai aboutit à un abonnement : elle est alors gardée tant que la boutique est abonnée ; l'empreinte de l'adresse IP est effacée au bout de 7 jours. Les réponses d'une demande commencée sur WhatsApp mais pas finie sont effacées 7 jours après le dernier message, ou tout de suite si vous écrivez STOP.
 
 ## 5. Vos droits
 

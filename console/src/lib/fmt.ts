@@ -67,6 +67,13 @@ export const SALE_STATUS: Record<string, [string, Tone]> = {
   cancelled: ["Annulée", "default"],
 };
 
+/** Messages WhatsApp liés à une vente de carte. */
+export const NOTICE_KIND: Record<string, string> = {
+  annulation: "Message d'annulation",
+  lien_paiement: "Lien de paiement",
+  carte_prete: "Message « Carte prête »",
+};
+
 /** Messages WhatsApp aux clients (annulation, lien de paiement). */
 export const NOTICE_STATUS: Record<string, [string, Tone]> = {
   waiting: ["en attente qu'il écrive", "warning"],

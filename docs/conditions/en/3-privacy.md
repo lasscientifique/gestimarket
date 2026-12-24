@@ -1,6 +1,6 @@
 # Personal data
 
-Version 2026-12-16, completed on 2026-12-21, 2026-12-22 (trial requests on the website or on WhatsApp, point 2) and 2026-12-23 (Shop assistant, point 9) · Publisher: Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com · Translation: the French version prevails.
+Version 2026-12-16, completed on 2026-12-21, 2026-12-22 (trial requests on the website or on WhatsApp, point 2), 2026-12-23 (Shop assistant, point 9) and 2026-12-24 (WhatsApp messages from Eden Dev, points 2 to 4) · Publisher: Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com · Translation: the French version prevails.
 
 ## 1. Who is responsible for what
 
@@ -17,6 +17,7 @@ Version 2026-12-16, completed on 2026-12-21, 2026-12-22 (trial requests on the w
 | Payments: plan, amount, method, transaction reference, payer's number | Activate and follow the subscription |
 | Account WhatsApp number, if chosen | Sign-in, sending codes on WhatsApp |
 | WhatsApp messages sent to GestiMarket's number: number and time of the last message, GestiMarket messages not delivered (never the message text) | Send a code only if the person wrote within 24 hours, as WhatsApp requires |
+| Messages sent by Eden Dev on WhatsApp to the number of the shop or of the trial request (trial request received, voucher card, trial or subscription ending soon): number, text, time and delivery; numbers that replied STOP | Inform you about your trial, card or subscription; stop sending end-of-subscription reminders to anyone who replied STOP |
 | Version of the terms accepted when the account was created | Proof of acceptance |
 | Server station address (if the mobile app or the Internet address is enabled) | Open the shop remotely |
 | Free trial request made on the website (gestimarket.shop/en/trial) or on WhatsApp (the word TRIAL to +223 97 12 62 02): name, role, phone numbers, e-mail, shop, country, city, district, answers to the questionnaire about the shop, name typed or given to accept the terms, accepted versions and date, a fingerprint of the IP address for the website (never the address itself); on WhatsApp, the answers of a request not yet finished, kept while it is being finished | Prepare and follow up the trial, prove agreement to the terms, limit abusive submissions |
@@ -30,11 +31,11 @@ Eden Dev never keeps sales, products, stock, customers, debts or PIN codes. If t
 
 ## 3. Where this data is
 
-At Supabase, in Ireland (European Union). Traffic to the shop's Internet address goes through Cloudflare; help videos and updates are downloaded from GitHub. Codes sent on WhatsApp go through Meta (WhatsApp Business Platform). Direct payment goes through CinetPay. The gateway for Claude and ChatGPT (mcp.gestimarket.shop) goes through Cloudflare and Supabase. The Shop assistant goes through Supabase, then Anthropic (United States). These providers apply their own security rules.
+At Supabase, in Ireland (European Union). Traffic to the shop's Internet address goes through Cloudflare; help videos and updates are downloaded from GitHub. Codes and messages sent on WhatsApp go through Meta (WhatsApp Business Platform). Direct payment goes through CinetPay. The gateway for Claude and ChatGPT (mcp.gestimarket.shop) goes through Cloudflare and Supabase. The Shop assistant goes through Supabase, then Anthropic (United States). These providers apply their own security rules.
 
 ## 4. How long
 
-Account and payment data is kept while the account exists, then for the period required by law for accounting records. Crash reports are kept for 12 months. The time of questions asked from Claude or ChatGPT is erased after one hour. The record of Shop assistant requests is kept for 12 months. WhatsApp message records (time of the last message, messages not delivered) are erased 30 days after the last activity. The account log (sign-ins, IP addresses, devices) is kept for 6 months, then erased automatically. A trial request is kept for 12 months, then erased automatically, unless the trial leads to a subscription: it is then kept for as long as the shop subscribes; the IP address fingerprint is erased after 7 days. The answers of a request started on WhatsApp but not finished are erased 7 days after the last message, or at once if you write STOP.
+Account and payment data is kept while the account exists, then for the period required by law for accounting records. Crash reports are kept for 12 months. The time of questions asked from Claude or ChatGPT is erased after one hour. The record of Shop assistant requests is kept for 12 months. WhatsApp message records (time of the last message, messages not delivered) are erased 30 days after the last activity. Messages sent by Eden Dev on WhatsApp are erased after 90 days; a number that replied STOP is kept until it writes RAPPELS. The account log (sign-ins, IP addresses, devices) is kept for 6 months, then erased automatically. A trial request is kept for 12 months, then erased automatically, unless the trial leads to a subscription: it is then kept for as long as the shop subscribes; the IP address fingerprint is erased after 7 days. The answers of a request started on WhatsApp but not finished are erased 7 days after the last message, or at once if you write STOP.
 
 ## 5. Your rights
 

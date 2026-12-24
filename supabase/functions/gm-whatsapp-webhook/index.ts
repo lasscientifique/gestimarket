@@ -12,6 +12,8 @@
 //     la conversation en cours est gardée dans gm_essai_wa (gm_essai_wa_begin / gm_essai_wa_save), la demande finie
 //     va dans gm_demandes_essai. Quand Eden Dev répond depuis l'application WhatsApp Business (champ
 //     « smb_message_echoes », à abonner dans l'app Meta), le robot se tait 24 heures pour ce numéro.
+//   - messages automatiques d'Eden Dev (gestimarket_whatsapp_modeles.sql) : catégorie facturée par Meta
+//     (gm_wa_notice_price) ; STOP, hors du robot, coupe les rappels de fin d'abonnement et RAPPELS les remet.
 // Aucun texte de message n'est gardé : seulement le numéro, l'heure et, si le message le dit, l'application d'où
 // vient la personne (« Sugu Eden » ou « GestiMarket ») pour que gm-whatsapp écrive le code au nom de la bonne application.
 // Seule exception : les réponses au robot de demande d'essai, pendant la conversation que le client a lui-même lancée.
@@ -26,7 +28,7 @@
 //       WHATSAPP_PHONE_ID      (déjà là pour gm-whatsapp) : seules les notifications de ce numéro comptent
 //       WHATSAPP_TOKEN         (déjà là pour gm-whatsapp) : envoi des questions du robot de demande d'essai
 // Secrets lus à chaque appel : un secret ajouté ou changé compte tout de suite.
-import { finished, handle, type Incoming, type Out, type Session, trigger } from "./essai_bot.ts";
+import { finished, handle, type Incoming, type Out, type Session, stopWord, trigger } from "./essai_bot.ts";
 
 const env = (k: string) => (Deno.env.get(k) ?? "").trim();
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -72,7 +74,7 @@ const when = (v: unknown) => {
   return new Date(Number.isFinite(s) && s > 0 ? s * 1000 : Date.now()).toISOString();
 };
 
-type Status = { id?: string; status?: string; recipient_id?: string; errors?: { code?: number; title?: string; message?: string; error_data?: { details?: string } }[] };
+type Status = { id?: string; status?: string; pricing?: { category?: string; type?: string }; recipient_id?: string; errors?: { code?: number; title?: string; message?: string; error_data?: { details?: string } }[] };
 type Message = {
   id?: string;
   from?: string;
@@ -125,9 +127,15 @@ async function sendAll(to: string, outs: Out[]) {
 
 type Begin = { state?: Session | null; v?: number; paused?: boolean; skip?: string };
 
+const STOP_REPLY = {
+  stop: "C'est noté : vous ne recevrez plus de rappel de fin d'abonnement sur WhatsApp. Pour les remettre, écrivez RAPPELS.",
+  rappels: "C'est noté : vous recevrez de nouveau les rappels de fin d'abonnement sur WhatsApp. Pour les arrêter, écrivez STOP.",
+};
+
 /** Le robot répond à un message du client (s'il a une conversation en cours, ou si le message est ESSAI/TRIAL). */
 async function essai(phone: string, m: Message) {
   if (!m.id) return;
+  if (m.type === "button") return; // bouton d'un modèle (« Recevoir ma carte ») : la carte part plus bas, le robot se tait
   const msg: Incoming = {
     id: m.id,
     type: m.type ?? "",
@@ -140,7 +148,13 @@ async function essai(phone: string, m: Message) {
   if (!start && appOf(msg.text)) return;
   const b = await rpc<Begin>("gm_essai_wa_begin", { p_phone: phone, p_msg_id: m.id });
   if (b.skip) return;
-  if (!b.state && !start) return; // conversation ordinaire : le robot ne dit rien
+  if (!b.state && !start) { // conversation ordinaire : le robot ne dit rien, sauf STOP et RAPPELS
+    const stop = stopWord(msg.text);
+    if (stop === null) return;
+    await rpc("gm_wa_auto_stop", { p_phone: phone, p_stop: stop });
+    await sendOut(phone, { kind: "text", body: STOP_REPLY[stop ? "stop" : "rappels"] });
+    return;
+  }
   if (b.paused && !start) return; // Eden Dev a repris la main
   const res = handle(b.state ?? null, msg, phone);
   if (!b.state && !res.session) return;
@@ -237,6 +251,11 @@ Deno.serve(async (req) => {
         // Carte de bon envoyée par la console : remise, lue, ou non remise (sans effet pour les autres messages).
         if (s.id && (s.status === "delivered" || s.status === "read" || s.status === "failed")) {
           tasks.push(rpc("gm_card_sale_wa_status", { p_message_id: s.id, p_status: s.status, p_code: Number(e.code ?? 0) || null, p_error: why }));
+        }
+        // Catégorie facturée par Meta : seulement les modèles (les réponses simples sont « service »).
+        const category = s.pricing?.category;
+        if (s.id && (category === "utility" || category === "marketing")) {
+          tasks.push(rpc("gm_wa_notice_price", { p_message_id: s.id, p_category: category, p_type: s.pricing?.type ?? "" }));
         }
         if (s.status !== "failed") continue;
         const phone = digits(s.recipient_id);

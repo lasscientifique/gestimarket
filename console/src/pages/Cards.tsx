@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Ban, Copy, Link2, MessageCircle, PackageCheck, Plus, Printer, RefreshCw, RotateCcw, Search, Send, TriangleAlert, Undo2 } from "lucide-react";
 import type { Me, Nav } from "../App";
 import { cinetpaySaleLink, EDEN_WHATSAPP, errText, flushCards, isAndroid, openUrl, rpc, waLink } from "../lib/sb";
-import { ago, CLIENT_REASONS, dateOnly, dateTime, METHOD, money, NOTICE_STATUS, SALE_STATUS, VOUCHER_STATUS } from "../lib/fmt";
+import { ago, CLIENT_REASONS, dateOnly, dateTime, METHOD, money, NOTICE_KIND, NOTICE_STATUS, SALE_STATUS, VOUCHER_STATUS } from "../lib/fmt";
 import { ActionModal, Badge, Empty, ErrorBox, Field, Modal, Spinner, Tabs, useLoad, useToast, type AskField } from "../ui";
 
 const PLANS: [string, string][] = [["pro", "PRO"], ["starter", "STARTER"], ["business", "BUSINESS"]];
@@ -82,14 +82,17 @@ function Sell({ me, store, onSold }: { me: Me; store: string; onSold: () => void
       }
       let status = "waiting";
       let err: string | undefined;
+      // Fenêtre de 24 heures fermée : « Carte de bon prête », si la Direction l'a allumé, invite le client à la recevoir.
+      const r = await flushCards(sale.phone).catch((x) => ({ ok: false, error: errText(x) }) as const);
+      const invited = !sale.window_open && "templates" in r && !!r.templates;
       if (sale.window_open) {
-        const r = await flushCards(sale.phone).catch((x) => ({ ok: false, error: errText(x) }) as const);
         const mine = "sent" in r ? r.sent?.find((s) => s.id === sale.id) : undefined;
         status = mine?.status ?? "waiting";
         err = mine?.error ?? (!r.ok ? r.error : undefined);
       }
-      setResult({ phone: sale.phone, status, error: err });
-      toast.ok(status === "sent" ? "Carte envoyée sur WhatsApp." : "Vente enregistrée : la carte partira dès que le client écrira.");
+      setResult({ phone: sale.phone, status, error: err, invited });
+      toast.ok(status === "sent" ? "Carte envoyée sur WhatsApp." : invited ? "Vente enregistrée : un message invite le client à recevoir sa carte."
+        : "Vente enregistrée : la carte partira dès que le client écrira.");
       setF({ ...f, phone: "", name: "", reference: "" });
     } catch (x) {
       setError(errText(x));
@@ -172,6 +175,7 @@ function Sell({ me, store, onSold }: { me: Me; store: string; onSold: () => void
           <ul className="bullets small">
             <li>WhatsApp ne permet à Eden Dev d'écrire au client que s'il a écrit au numéro d'Eden Dev dans les 24 dernières heures.</li>
             <li>Sinon, la carte reste « en attente » et part toute seule dès qu'il écrit n'importe quoi.</li>
+            <li>Pour l'inviter tout seul, allumez « Carte de bon prête » dans Réglages → Messages WhatsApp automatiques.</li>
             <li>
               Lien à lui transmettre : <span className="mono break">{CLIENT_LINK}</span>{" "}
               <button type="button" className="icon-btn" aria-label="Copier le lien" onClick={() => navigator.clipboard?.writeText(CLIENT_LINK)}>
@@ -186,7 +190,7 @@ function Sell({ me, store, onSold }: { me: Me; store: string; onSold: () => void
   );
 }
 
-type SellDone = { phone: string; status: string; error?: string; payUrl?: string; windowOpen?: boolean };
+type SellDone = { phone: string; status: string; error?: string; invited?: boolean; payUrl?: string; windowOpen?: boolean };
 
 /** Lien de paiement CinetPay : copier, ou l'envoyer soi-même sur WhatsApp (client qui n'a pas écrit depuis 24 h). */
 function PayLink({ phone, url }: { phone: string; url: string }) {
@@ -249,6 +253,7 @@ function SellResult({ result, onSales }: { result: SellDone; onSales: () => void
           <h3 className="card-title">En attente du client (+{result.phone})</h3>
           <p className="muted">
             Il n'a pas écrit à Eden Dev depuis 24 heures{result.error ? ` (${result.error})` : ""}. La carte partira toute seule dès qu'il écrira.
+            {result.invited && " Un message WhatsApp vient de lui être envoyé : il touche « Recevoir ma carte » et elle part."}
           </p>
           <button className="btn" onClick={() => openUrl(waLink(result.phone, ask))}>
             <MessageCircle size={16} /> Lui demander d'écrire (WhatsApp)
@@ -372,7 +377,7 @@ function Sales({ me }: { me: Me; nav: Nav }) {
                 {s.status === "unpaid" && s.pay_url && <PayLink phone={s.phone} url={s.pay_url} />}
                 {s.notices?.map((n, i) => (
                   <div key={i} className="muted small">
-                    {n.kind === "annulation" ? "Message d'annulation" : "Lien de paiement"} à +{n.phone} :{" "}
+                    {NOTICE_KIND[n.kind] ?? "Message"} à +{n.phone} :{" "}
                     <Badge tone={NOTICE_STATUS[n.status]?.[1]}>{NOTICE_STATUS[n.status]?.[0] ?? n.status}</Badge>
                     {n.sent_at && ` ${ago(n.sent_at)}`}
                     {n.last_error && n.status !== "sent" && ` — ${n.last_error}`}
