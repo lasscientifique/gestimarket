@@ -6,6 +6,8 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import type { Shape3d } from "../../types";
 import { mediaUrl } from "../../lib/media";
 import { CutMemo, cutOut, distances, type Cutout } from "./cutout";
+import type { Food } from "./foods";
+import { paintFood } from "./foodPaint";
 import { articleSpec, type ArticleInfo, type Matter } from "./shapes";
 import { shade } from "./materials";
 
@@ -20,6 +22,10 @@ export interface Article {
   d: number;
   matter: Matter;
   loose: boolean;
+  /** Vu d'en haut (gâteau, tarte, pizza, assiette) : le haut de l'image est le dessus, le bas est le côté. */
+  topped: boolean;
+  /** Posé à plat (croissant, beignet, chausson). */
+  lies: boolean;
   photo: PhotoState;
   /** Image de la face et silhouette (photo détourée, ou emballage neutre dessiné). */
   face: Cutout;
@@ -38,6 +44,7 @@ export const FINISH: Record<Matter, { roughness: number; metalness: number; coat
   soft: { roughness: 0.42, metalness: 0, coat: 0.25 },
   cloth: { roughness: 0.95, metalness: 0, coat: 0 },
   natural: { roughness: 0.55, metalness: 0, coat: 0 },
+  glaze: { roughness: 0.3, metalness: 0, coat: 0.45 },
 };
 
 /** Forme devinée sur la photo seule (le nom et la catégorie passent devant). */
@@ -50,10 +57,31 @@ export function guessShape(c: CutShape): Shape3d {
 /** Ce que la forme et la taille lisent d'une photo détourée. */
 export type CutShape = Pick<Cutout, "ok" | "w" | "h" | "fill" | "skew">;
 
+/** Pizza, tarte ou assiette photographiée d'en haut : un disque. */
+const fromAbove = (c: CutShape) => c.ok && c.w / c.h > 0.88 && c.w / c.h < 1.14 && c.fill > 0.72 && c.fill < 0.84 && c.skew < 0.05;
+
+/** Aliment avec une bonne photo : elle donne la forme ; son nom donne la taille (même diagonale que l'article attendu). */
+function foodSize(f: Food, height: number, fixed: boolean, photo: CutShape) {
+  const ratio = Math.min(6, Math.max(0.16, photo.w / photo.h));
+  // Rectangle plein : l'aliment est dans sa boîte. Vu de face et symétrique : le volume tourné. Sinon : la photo gonflée.
+  const shape: Shape3d = photo.fill > 0.95 ? "box" : f.shape === "round" && !f.topped && photo.skew <= 0.13 ? "round" : "soft";
+  const h = fixed ? height : (height * Math.hypot(1, f.ratio)) / Math.hypot(1, ratio);
+  const w = h * ratio;
+  const d = shape === "round" ? w : Math.min(w, h * 1.4) * (f.shape === "soft" ? Math.max(0.3, Math.min(1, f.depth)) : 0.7);
+  const matter: Matter = shape === "box" ? "card" : f.matter;
+  return { shape, w, h, d, ratio, matter, loose: false, topped: false, lies: f.lies && shape === "soft", food: null as Food | null };
+}
+
 /** Forme et taille : la photo donne les proportions, et corrige une forme attendue qu'elle contredit nettement. */
 export function articleSize(src: ArticleSource, photo: CutShape | null) {
   const s = articleSpec(src);
   const good = !!photo?.ok;
+  if (s.food) {
+    const f = s.food;
+    if (good && !(f.topped && fromAbove(photo!))) return foodSize(f, s.height, !!src.height_cm, photo!);
+    const w = s.height * f.ratio;
+    return { shape: f.shape as Shape3d, w, h: s.height, d: f.shape === "round" ? w : w * f.depth, ratio: f.ratio, matter: f.matter, loose: false, topped: f.topped, lies: f.lies, food: f as Food | null };
+  }
   let shape: Shape3d = s.shape ?? (good ? guessShape(photo!) : "box");
   if (good && !s.chosen) {
     if (shape === "round" && photo!.skew > 0.13) shape = photo!.fill > 0.95 ? "box" : "soft";
@@ -70,13 +98,17 @@ export function articleSize(src: ArticleSource, photo: CutShape | null) {
   const w = h * ratio;
   const d = shape === "round" ? w : Math.max(0.004, w * (s.shape === "round" ? 0.7 : s.depth));
   const matter: Matter = shape === "box" && s.matter === "natural" ? "card" : s.matter;
-  return { shape, w, h, d, ratio, matter, loose: s.loose && shape === "soft" };
+  return { shape, w, h, d, ratio, matter, loose: s.loose && shape === "soft", topped: false, lies: false, food: null as Food | null };
 }
+
+/** Inclinaison d'un article plat vers celui qui le regarde (radians) : une pizza ou un croissant se voit d'en haut. */
+export const tiltOf = (a: Article) => (a.topped ? Math.min(0.95, 0.25 + a.w / a.h / 9) : 0);
 
 /** Assemble l'article : forme, taille, matière, image et silhouette. */
 export function makeArticle(src: ArticleSource, photo: Cutout | null, px = 160): Article {
-  const { ratio, ...a } = articleSize(src, photo);
+  const { ratio, food, ...a } = articleSize(src, photo);
   const good = !!photo?.ok;
+  if (food) return { ...a, photo: good ? "good" : photo ? "redo" : "none", face: { ...paintFood(food, src.name, ratio, px, good ? photo : null), frame: [0, 0, 1, 1], skew: 0, ok: false } };
   return { ...a, photo: good ? "good" : photo ? "redo" : "none", face: good ? photo! : neutralFace(src, a.shape, ratio, a.matter, photo, px) };
 }
 
@@ -255,19 +287,30 @@ export function profile(c: Cutout, tolerance: number, max = Infinity): { y: numb
 /** Place de la photo sur un objet rond : un peu moins étirée sur les flancs qu'une projection droite. */
 export const wrapU = (s: number) => Math.sign(s) * (0.72 * Math.abs(s) + 0.28 * (Math.asin(Math.min(1, Math.abs(s))) / (Math.PI / 2)));
 
-function roundGeometry(c: Cutout, w: number, h: number, segments: number): THREE.BufferGeometry {
+/** Dessus d'un article rond : place du point dans la moitié haute de l'image ; `x`, `z` : de -1 à 1, le client en bas. */
+export const topUv = (x: number, z: number): [number, number] => [0.5 + x * 0.488, 0.75 - z * 0.244];
+
+function roundGeometry(c: Cutout, w: number, h: number, segments: number, topped: boolean): THREE.BufferGeometry {
   const pts = [new THREE.Vector2(0, -h / 2)];
   for (const p of profile(c, 0.0008)) pts.push(new THREE.Vector2(p.r * w, (p.y - 0.5) * h));
+  const rim = pts[pts.length - 1];
+  // Le bord compte deux fois : une fois pour le côté, une fois pour le dessus.
+  if (topped) pts.push(rim.clone());
   pts.push(new THREE.Vector2(0, h / 2));
   const g = new THREE.LatheGeometry(pts, segments);
   const pos = g.attributes.position as THREE.BufferAttribute;
   const uv = g.attributes.uv as THREE.BufferAttribute;
   for (let i = 0; i < pos.count; i++) {
     const r = Math.hypot(pos.getX(i), pos.getZ(i));
+    if (topped) {
+      if (i % pts.length >= pts.length - 2) uv.setXY(i, ...topUv(pos.getX(i) / rim.x, pos.getZ(i) / rim.x));
+      else uv.setXY(i, 0.5 + (wrapU(r > 1e-6 ? pos.getX(i) / r : 0) * r * 0.96) / w, Math.min(0.49, Math.max(0.005, (pos.getY(i) / h + 0.5) / 2)));
+      continue;
+    }
     uv.setXY(i, 0.5 + (wrapU(r > 1e-6 ? pos.getX(i) / r : 0) * r * 0.96) / w, Math.min(0.995, Math.max(0.005, pos.getY(i) / h + 0.5)));
   }
   g.computeVertexNormals();
-  return backwards(g);
+  return topped ? g : backwards(g);
 }
 
 /** Dos d'un objet symétrique : l'image y est retournée, pour que le texte se lise à l'endroit. */
@@ -351,7 +394,7 @@ export function articleMesh(a: Article, light = false): THREE.Mesh {
     a.shape === "box"
       ? boxGeometry(a.w, a.h, a.d, 2)
       : a.shape === "round"
-        ? roundGeometry(a.face, a.w, a.h, light ? 24 : 40)
+        ? roundGeometry(a.face, a.w, a.h, light ? 24 : 40, a.topped)
         : softGeometry(a.face, a.w, a.h, a.d, a.matter, a.matter === "natural" ? 40 : light ? 40 : 72);
   const map = new THREE.CanvasTexture(a.face.image);
   map.colorSpace = THREE.SRGBColorSpace;

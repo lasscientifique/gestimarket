@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { isTransparent, material, mulberry, shade, textTexture } from "./materials";
-import { SEATS, tableLayout, type SeatStyle } from "./geometry";
+import { SEATS, tableLayout, type SeatStyle, type TableShape } from "./geometry";
 
 export interface FixtureSpec {
   model: string;
@@ -841,6 +841,71 @@ function seatAt(kit: Kit, kind: SeatStyle, color: string, x: number, z: number, 
   else chair(kit, color, x, z, deg, s);
 }
 
+/** Faïence des tables : une seule matière pour les assiettes, les tasses et le vase (un seul dessin par table). */
+const CHINA = "solid:#fbfaf7";
+
+/** Assiette : fond plat, bord relevé. */
+function plate(kit: Kit, r: number, x: number, y: number, z: number, light: boolean) {
+  const pts = [[0, 0.005], [0.62, 0.005], [1, 0.02], [0.96, 0.014], [0.6, 0]].map(([k, h]) => new THREE.Vector2(k * r, h));
+  const g = new THREE.LatheGeometry(light ? [pts[0], pts[1], pts[2], pts[4]] : pts, light ? 12 : 22);
+  g.translate(x, y, z);
+  kit.add(CHINA, g);
+}
+
+/** Petit vase au milieu de la table : trois fleurs. */
+function vase(kit: Kit, y: number, light: boolean) {
+  kit.cyl(CHINA, 0.028, 0.1, 0, y + 0.05, 0, "y", light ? 7 : 12);
+  for (let i = 0; i < 3; i++) {
+    const a = (i * Math.PI * 2) / 3 + 0.4;
+    const [x, z] = [Math.cos(a) * 0.026, Math.sin(a) * 0.026];
+    if (!light) kit.cyl("solid:#4f7f3a", 0.004, 0.09, x * 0.6, y + 0.13, z * 0.6, "y", 4);
+    const g = new THREE.SphereGeometry(0.02, light ? 5 : 8, light ? 3 : 5);
+    g.translate(x, y + (light ? 0.11 : 0.17 + i * 0.01), z);
+    kit.add("solid:#d9485f", g);
+  }
+}
+
+/**
+ * Couvert de chaque place (à la hauteur `y`) : assiette, serviette, fourchette, couteau et verre. `places` : milieu du
+ * siège et son angle (à 0°, le client regarde vers +Z). Qualité « Simple » : assiettes et serviettes seulement.
+ */
+function tableware(kit: Kit, shape: TableShape, places: { x: number; y: number; rot: number }[], y: number, color: string, light: boolean) {
+  const { w, d } = shape.top;
+  const r = Math.min(0.125, Math.max(0.07, Math.min(w, d) * 0.21));
+  const inside = (x: number, z: number, m: number) => (shape.round ? Math.hypot(x, z) <= w / 2 - m : Math.abs(x) <= w / 2 - m && Math.abs(z) <= d / 2 - m);
+  let free = Infinity;
+  for (const p of places) {
+    const a = (p.rot * Math.PI) / 180;
+    const [dx, dz] = [-Math.sin(a), Math.cos(a)];
+    // De la chaise vers le milieu : l'assiette se pose dès qu'elle tient entière sur le plateau.
+    let t = 0;
+    while (t < 1.4 && !inside(p.x + dx * t, p.y + dz * t, r + 0.025)) t += 0.01;
+    if (t >= 1.4) continue;
+    const [x, z] = [p.x + dx * t, p.y + dz * t];
+    free = Math.min(free, Math.hypot(x, z) - r);
+    plate(kit, r, x, y, z, light);
+    // Serviette de la couleur des sièges : même matière, aucun dessin de plus.
+    seatPart(kit, `paint:${color}`, x, z, p.rot, r * 0.5, 0.012, r * 0.95, 0, y + 0.012, 0);
+    if (light) continue;
+    // Le client regarde vers +Z : sa gauche est du côté +X.
+    seatPart(kit, "chrome", x, z, p.rot, 0.007, 0.003, r * 1.45, r + 0.02, y + 0.002, -0.01);
+    seatPart(kit, "chrome", x, z, p.rot, 0.02, 0.003, r * 0.4, r + 0.02, y + 0.002, r * 0.62);
+    seatPart(kit, "chrome", x, z, p.rot, 0.014, 0.003, r * 1.6, -(r + 0.02), y + 0.002, 0);
+    const [gx, gz] = [-(r * 0.78), r + 0.02];
+    // Même rotation que les couverts, pour savoir si le verre tient sur la table.
+    const [vx, vz] = [x + gx * Math.cos(a) - gz * Math.sin(a), z + gx * Math.sin(a) + gz * Math.cos(a)];
+    if (inside(vx, vz, 0.04)) kit.cyl("glassFrost", 0.031, 0.1, vx, y + 0.052, vz, "y", 12);
+  }
+  if (free > 0.06) vase(kit, y, light);
+}
+
+/** Tasse et soucoupe d'un coin salon. */
+function cup(kit: Kit, x: number, y: number, z: number, light: boolean) {
+  kit.cyl(CHINA, 0.065, 0.008, x, y + 0.004, z, "y", light ? 10 : 18);
+  kit.cyl(CHINA, 0.034, 0.05, x, y + 0.033, z, "y", light ? 8 : 14);
+  kit.cyl("solid:#5b3420", 0.029, 0.004, x, y + 0.058, z, "y", light ? 8 : 14);
+}
+
 /** Tables : plateau (rond ou rectangulaire) et sièges autour, selon le nombre de places ; coins salon. */
 const table: Model = ({ spec, kit }) => {
   const { w, d, color } = spec;
@@ -848,6 +913,7 @@ const table: Model = ({ spec, kit }) => {
   const style = (spec.seatStyle && spec.seatStyle in SEATS ? spec.seatStyle : "chaise") as SeatStyle;
   const shape = tableLayout(spec.model, w, d, spec.seats ?? 0, style);
   const top = `paint:${shade(color, 0.15)}`;
+  const light = !!spec.light;
   if (shape.low) {
     // Coin salon : table basse en bois, canapé, fauteuils club de la couleur du meuble.
     const lh = 0.45;
@@ -860,6 +926,7 @@ const table: Model = ({ spec, kit }) => {
       kit.box("wood", tw, 0.04, td, 0, lh - 0.02, 0);
       for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) kit.box("wood", 0.04, lh - 0.04, 0.04, (lx * (tw - 0.06)) / 2, (lh - 0.04) / 2, (lz * (td - 0.06)) / 2);
     }
+    for (const side of [-1, 1]) cup(kit, side * Math.min(0.32, shape.top.w * 0.28), lh, side * shape.top.d * 0.12, light);
     if (shape.sofa) sofa(kit, color, shape.sofa.x, shape.sofa.y, shape.sofa.w, shape.sofa.d, 2);
     for (const c of shape.chairs) clubChair(kit, color, c.x, c.y, c.rot, c.size);
     return { top: 0.85 };
@@ -875,6 +942,9 @@ const table: Model = ({ spec, kit }) => {
       kit.box(`paint:${color}`, w, 0.45, bd, 0, 0.225, z);
       kit.box(`paint:${shade(color, -0.2)}`, w, H - 0.45, 0.12, 0, 0.45 + (H - 0.45) / 2, side * (d / 2 - 0.06));
     }
+    const n = Math.max(2, Math.round((spec.seats || 4) / 2));
+    const row = Array.from({ length: n }, (_, i) => (w - 0.1) * ((i + 0.5) / n - 0.5));
+    tableware(kit, { ...shape, top: { w: w - 0.1, d: td } }, row.flatMap((x) => [{ x, y: -d / 2 + 0.2, rot: 0 }, { x, y: d / 2 - 0.2, rot: 180 }]), 0.76, color, light);
     return { top: H };
   }
   const th = spec.model === "mange_debout" ? H : 0.75;
@@ -890,6 +960,12 @@ const table: Model = ({ spec, kit }) => {
   }
   const seatColor = style === "chaise" || style === "tabouret" ? color : SEAT_COLORS[style] ?? color;
   for (const c of shape.chairs) seatAt(kit, c.kind ?? style, seatColor, c.x, c.y, c.rot, c.size);
+  if (shape.chairs.length) tableware(kit, shape, shape.chairs, th, color, light);
+  else {
+    // Mange-debout sans tabouret : deux verres et un petit vase.
+    vase(kit, th, light);
+    if (!light) for (const side of [-1, 1]) kit.cyl("glassFrost", 0.031, 0.1, side * shape.top.w * 0.27, th + 0.052, side * shape.top.d * 0.1, "y", 12);
+  }
   return { top: Math.max(th, shape.chairs.length ? 0.9 : th) };
 };
 

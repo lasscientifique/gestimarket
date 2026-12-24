@@ -60,6 +60,8 @@ interface Ready extends Stored {
   key: string;
   item: ShelfItem;
   photo: PhotoState;
+  /** Image en deux moitiés : le dessus, puis le côté. */
+  topped: boolean;
   tile: number;
   slot: number;
   hd: number;
@@ -399,7 +401,8 @@ void gmForm() {
   float r = p.y * aRing.y;
   gmPos = vec3(position.x * r, p.x - 0.5, position.z * r);
   gmNor = aRing.z == 0.0 ? vec3(position.x * p.z, p.w, position.z * p.z) : vec3(0.0, aRing.z, 0.0);
-  gmUv = vec2(0.5 + aRing.w * r * 0.96, clamp(p.x, 0.004, 0.996));`
+  gmUv = vec2(0.5 + aRing.w * r * 0.96, clamp(p.x, 0.004, 0.996));
+  if (aLook.y > 1.5) gmUv = aRing.z > 0.5 ? vec2(0.5 + position.x * aRing.y * 0.488, 0.75 - position.z * aRing.y * 0.244) : vec2(gmUv.x, clamp(p.x * 0.5, 0.004, 0.49));`
       : kind === "soft"
         ? `int k = int(position.x + 0.5) * 2 + col * ${GRID_TEXELS};
   vec4 p = texelFetch(gmTable, ivec2(k, line), 0);
@@ -414,7 +417,7 @@ void gmForm() {
   vec2 cell = ${kind === "tag" ? "vec2(aTile.z, aTile.z * 0.5)" : "vec2(aTile.z)"};
   vTile = aTile.xy + gmInset + vec2(gmUv.x, 1.0 - gmUv.y) * (cell - 2.0 * gmInset);
   vPage = aTile.w;
-  vLook = aLook.xy;
+  vLook = vec2(aLook.x, aLook.y > 1.5 ? aLook.y - 2.0 : aLook.y);
 }
 `;
   const cut = kind === "soft" || kind === "card";
@@ -508,7 +511,8 @@ class Layer {
       t.set(tile, i * 4);
       const f = FINISH[a.matter];
       l[i * 3] = f.roughness;
-      l[i * 3 + 1] = f.metalness;
+      // Deux de plus : l'image de cet article a un dessus (lu par la carte graphique).
+      l[i * 3 + 1] = f.metalness + (a.topped ? 2 : 0);
       l[i * 3 + 2] = a.slot;
     }
     this.tiles.needsUpdate = true;
@@ -892,7 +896,7 @@ export class Shelves {
     const tile = this.atlas!.alloc();
     this.draw(this.atlas!, a.face, a.shape === "soft", a.loose);
     if (tile >= 0) this.atlas!.write(tile);
-    const r: Ready = { key, item, id: item.id, shape: a.shape, w: a.w, h: a.h, d: a.d, matter: a.matter, loose: a.loose, photo: a.photo, tile, slot: this.contour(a), hd: -1, carton: null };
+    const r: Ready = { key, item, id: item.id, shape: a.shape, w: a.w, h: a.h, d: a.d, matter: a.matter, loose: a.loose, lies: a.lies, topped: a.topped, photo: a.photo, tile, slot: this.contour(a), hd: -1, carton: null };
     this.ready.set(key, r);
   }
 
@@ -913,7 +917,7 @@ export class Shelves {
       wrapText(g, a.item.name, cw / 2, cw * 0.51, cw * 0.54, cw * 0.54);
       at.write(tile);
     }
-    a.carton = { ...a, id: a.id, shape: "box", w: 0.4, h: 0.28, d: 0.3, matter: "card", loose: false, tile, slot: -1, hd: -1, carton: null };
+    a.carton = { ...a, id: a.id, shape: "box", w: 0.4, h: 0.28, d: 0.3, matter: "card", loose: false, lies: false, topped: false, tile, slot: -1, hd: -1, carton: null };
     return a.carton;
   }
 
@@ -1009,7 +1013,7 @@ export class Shelves {
     const cut = img ? cutImage(img, 160) : null;
     const art = makeArticle(a.item, cut, HD);
     const cutOut = a.shape === "soft";
-    if (!cut?.ok || !img || a.loose) {
+    if (!cut?.ok || !img || a.loose || a.topped) {
       this.draw(at, art.face, cutOut, a.loose);
       at.write(slot);
       return;

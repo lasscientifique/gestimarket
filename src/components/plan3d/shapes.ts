@@ -1,9 +1,11 @@
 // Forme, taille et matière d'un article en 3D, d'après son nom, sa catégorie et ce que le commerçant a choisi.
 // Règles simples et sans Internet ; un choix du commerçant (fiche produit) passe toujours devant.
 import type { Shape3d } from "../../types";
+import { foodOf, type Food } from "./foods";
+import { plain } from "./text";
 
 /** Aspect de la surface : reflets du plastique, du métal, du carton… */
-export type Matter = "plastic" | "metal" | "card" | "glass" | "soft" | "cloth" | "natural";
+export type Matter = "plastic" | "metal" | "card" | "glass" | "soft" | "cloth" | "natural" | "glaze";
 
 export interface ArticleInfo {
   name: string;
@@ -28,10 +30,9 @@ export interface ArticleSpec {
   matter: Matter;
   /** Vendu en vrac ou à la pièce sans emballage : posé en tas dans un bac. */
   loose: boolean;
+  /** Pâtisserie, pain, snack ou plat servi : dessiné tel quel quand il n'a pas de photo. */
+  food: Food | null;
 }
-
-/** Texte simplifié : sans accents, en minuscules, mots séparés par une seule espace (et une à chaque bout). */
-const plain = (s: string) => ` ${s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9.,]+/g, " ").trim()} `;
 
 /** Contenance lue dans le nom (« 1,5 L », « 33 cl », « 500 ml », « 5 kg », « 400 g ») en litres ou en kilos. */
 export function quantityIn(name: string): { litres?: number; kilos?: number } {
@@ -132,6 +133,10 @@ const RULES: Rule[] = [
   { words: / (concentre de tomate|tomates? concentree|double concentre|conserve|sardine|thon|mais doux|petits? pois|haricots? en|pate d.?arachide|chocolat a tartiner|confiture|nescafe|cafe soluble|lait concentre|lait en poudre|nido|milo|cacao|corned.?beef|boite)s? /, shape: "round", cm: 11, size: tinCm, ratio: 0.82, matter: "metal" },
   // Frais, boulangerie, vrac
   { words: / (mangue|orange|pomme|banane|papaye|ananas|pasteque|melon|citron|tomate|oignon|pomme de terre|patate|carotte|chou|aubergine|avocat|salade|concombre|poivron|piment|gombo|ail|gingembre frais|igname|manioc|plantain|raisin|fraise|kiwi|goyave|courge|haricots? verts?|legume|fruit|noix de coco|coco)s?( fraiche?s?| locale?s?| au kilo| kg)? /, shape: "soft", cm: 8.5, ratio: 1.05, depth: 0.95, matter: "natural", loose: true },
+  // Aliments emballés et matériel de boulangerie (l'aliment lui-même est reconnu avant, voir foods.ts).
+  { words: / (moule|four|plaque de cuisson|emporte piece)s? /, shape: "box", cm: 12, ratio: 1.9, depth: 0.8, matter: "metal" },
+  { words: / pates? (a|feuilletee|brisee|sablee) /, shape: "box", cm: 7, ratio: 3, depth: 0.4, matter: "card" },
+  { words: / (pizza|tarte|quiche)s? /, shape: "box", cm: 28, ratio: 1, depth: 0.15, matter: "card" },
   { words: / (pain|baguette|croissant|brioche|viennoiserie|beignet|gateau|patisserie|tarte|cake|sandwich|pizza|burger)s? /, shape: "soft", cm: 9, ratio: 1.9, depth: 0.8, matter: "natural" },
   { words: / (oeuf|oeufs|plateau d oeufs|alveole) /, shape: "box", cm: 7, ratio: 4.2, depth: 1, matter: "card" },
   { words: / (viande|boeuf|mouton|poulet|poisson|capitaine|crevette|saucisse|jambon|steak|abats)s? /, shape: "soft", cm: 9, ratio: 1.9, depth: 0.6, matter: "soft" },
@@ -180,6 +185,10 @@ export function articleSpec(a: ArticleInfo): ArticleSpec {
   const amount = q.litres ?? q.kilos;
   const cm = a.height_cm || (r.size && amount ? r.size(amount) : r.cm);
   const chosen = !!a.shape;
+  const food = foodOf(name, where, amount !== undefined, !!byName);
+  // Une autre forme choisie par le commerçant : l'article redevient un emballage ordinaire.
+  if (food && (!chosen || a.shape === food.shape))
+    return { shape: food.shape, chosen, height: clamp(a.height_cm || food.cm, 1, 300) / 100, ratio: food.ratio, depth: food.depth, matter: food.matter, loose: false, food };
   const same = !chosen || a.shape === r.shape;
   return {
     shape: a.shape ?? (known ? r.shape : null),
@@ -189,5 +198,6 @@ export function articleSpec(a: ArticleInfo): ArticleSpec {
     depth: r.depth ?? (a.shape === "box" ? 0.45 : 0.35),
     matter: same ? r.matter : MATTER_OF[a.shape!],
     loose: !!r.loose && (a.shape ?? r.shape) === "soft",
+    food: null,
   };
 }

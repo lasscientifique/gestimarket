@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import type { Shape3d } from "../../types";
-import { articleMesh, disposeMesh, makeArticle, photoCutout, type Article, type ArticleSource, type PhotoState } from "./article";
+import { articleMesh, disposeMesh, makeArticle, photoCutout, tiltOf, type Article, type ArticleSource, type PhotoState } from "./article";
 import { shopLight } from "./light";
 
 /** Ce que l'aperçu a compris de l'article. */
@@ -82,7 +82,7 @@ class Turntable {
     const wide = Math.hypot(a.w, a.d);
     const size = Math.max(a.h, wide / Math.min(1.4, this.camera.aspect));
     const target = new THREE.Vector3(0, a.h * 0.48, 0);
-    this.camera.position.copy(target).add(new THREE.Vector3(0, 0.26, 1).normalize().multiplyScalar(size * 2.55 + a.d / 2));
+    this.camera.position.copy(target).add(new THREE.Vector3(0, 0.26 + Math.tan(tiltOf(a)) * 0.75, 1).normalize().multiplyScalar(size * 2.55 + a.d / 2));
     this.camera.near = size * 0.05;
     this.camera.far = size * 12;
     this.camera.lookAt(target);

@@ -15,7 +15,12 @@ export interface Stored {
   d: number;
   matter: Matter;
   loose: boolean;
+  /** Posé à plat (croissant, beignet, chausson). */
+  lies?: boolean;
 }
+
+/** Gâteaux, pains, plats : jamais empilés. */
+const single = (a: Stored) => a.matter === "natural" || a.matter === "glaze";
 
 /** Un exemplaire posé : position du centre, rotations (radians), échelle, rang (0 : devant), carton ou article. */
 export interface Pose {
@@ -85,7 +90,9 @@ function tagAt(cell: CellBox, x: number, room: number, tier?: number): Spot["tag
 }
 
 /** Tablette : articles debout, de front, puis empilés, puis en profondeur. */
-function shelf(cell: CellBox, list: Stored[], rand: () => number): { spots: Spot[]; planks: Plank[] } {
+function shelf(cell: CellBox, given: Stored[], rand: () => number): { spots: Spot[]; planks: Plank[] } {
+  // Article couché : sa hauteur devient sa profondeur.
+  const list = given.map((a) => (a.lies ? { ...a, h: a.d, d: a.h } : a));
   const room = cell.w * 0.985;
   const gap = (a: Stored) => (a.shape === "soft" ? 1.03 : 1.06);
   const fit = (a: Stored, h: number) => Math.min(1, (h * 0.97) / a.h, (cell.d * 1.1) / a.d, (room * 0.98) / a.w);
@@ -145,8 +152,8 @@ function shelf(cell: CellBox, list: Stored[], rand: () => number): { spots: Spot
       x += part;
       const step = Math.min(part / n, w * 1.2);
       const deep = clamp(Math.floor((cell.d * 1.08) / (d * 1.05)), 1, MAX_ROWS);
-      const tin = a.shape === "round" && hh < 0.17 && w / hh > 0.6;
-      const pile = a.shape === "box" || tin ? clamp(Math.floor((h * 0.985) / hh), 1, tin ? 3 : 4) : 1;
+      const tin = !single(a) && a.shape === "round" && hh < 0.17 && w / hh > 0.6;
+      const pile = (a.shape === "box" && !single(a)) || tin ? clamp(Math.floor((h * 0.985) / hh), 1, tin ? 3 : 4) : 1;
       const poses: Pose[] = [];
       for (let z = 0; z < deep; z++)
         for (let k = 0; k < pile; k++)
@@ -156,7 +163,7 @@ function shelf(cell: CellBox, list: Stored[], rand: () => number): { spots: Spot
               y: y0 + hh * (k + 0.5) - (a.shape === "soft" ? hh * 0.004 : 0),
               z: cell.z + cell.facing * (cell.d / 2 - d / 2 - z * d * 1.05) + (rand() - 0.5) * 0.006,
               yaw: (cell.facing === 1 ? 0 : Math.PI) + (rand() - 0.5) * (a.shape === "round" ? 0.22 : 0.05),
-              pitch: 0,
+              pitch: a.lies ? -Math.PI / 2 : 0,
               roll: 0,
               s: e,
               row: z,
@@ -231,7 +238,7 @@ function counter(cell: CellBox, list: Stored[], rand: () => number): Spot[] {
   list.forEach((a, k) => {
     const x0 = cell.x + cell.facing * (-cell.w / 2 + part * (k + 0.5));
     const sub: CellBox = { ...cell, x: x0, w: part };
-    const lying = !a.loose && (a.matter === "cloth" || a.h > cell.h * 0.98 || (a.shape !== "round" && a.d < a.h * 0.2));
+    const lying = !a.loose && !single(a) && (a.matter === "cloth" || a.h > cell.h * 0.98 || (a.shape !== "round" && a.d < a.h * 0.2));
     if (a.loose) spots.push(...heap(sub, [a], rand));
     else if (!lying) spots.push(...shelf(sub, [a], rand).spots);
     else {

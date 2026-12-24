@@ -6,7 +6,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { CellFill, Fixture, Floor, ShelfItem } from "../../types";
 import { buildFixture, cellItems, disposeObject, type Built, type FixtureSpec, type Item } from "./models";
 import { floorTexture, FLOOR_COLOR, surface, textTexture } from "./materials";
-import { articleMesh, disposeMesh, makeArticle, photoCutout } from "./article";
+import { articleMesh, disposeMesh, makeArticle, photoCutout, tiltOf } from "./article";
 import { shopLight, StillRender } from "./light";
 import { Shelves, type FoundArticle, type ShelfCell } from "./shelves";
 import { approachPoints, entryPoint, findPath, footprint, frontDir, isObstacle, isTable, placementProblem, seatsOf, snapPosition, type PlacementProblem, type Point } from "./geometry";
@@ -1003,10 +1003,12 @@ export class StoreEngine {
     const D = Math.max(0.35, Math.min(0.85, reach * 0.55));
     const to = view.clone().addScaledVector(dir, D);
     const size = 2 * D * Math.tan((this.camera.fov * Math.PI) / 360);
-    const scale = Math.min((size * 0.46) / article.h, (size * Math.min(1, this.camera.aspect) * 0.5) / Math.max(article.w, article.d));
+    const tilt = tiltOf(article);
+    const tall = article.h * Math.cos(tilt) + article.w * Math.sin(tilt);
+    const scale = Math.min((size * 0.46) / tall, (size * Math.min(1, this.camera.aspect) * 0.5) / Math.max(article.w, article.d));
     const side = new THREE.Vector3(0, 1, 0).cross(dir).normalize();
     // Face vers la caméra.
-    const face = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.atan2(view.x - to.x, view.z - to.z), 0));
+    const face = new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, Math.atan2(view.x - to.x, view.z - to.z), 0, "YXZ"));
     const q0 = pivot.quaternion.clone();
     const s0 = found.scale;
     const mid = from.clone().addScaledVector(found.outward, Math.min(0.35, reach * 0.3));
