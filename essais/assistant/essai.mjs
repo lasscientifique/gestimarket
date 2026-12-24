@@ -6,6 +6,8 @@
 //   options : --modeles opus,haiku  --demandes q01,i03  --max-usd 3  --nom essai1 (reprend où il s'était arrêté)
 //             --nouvelles           les demandes jamais utilisées pour régler les consignes, au lieu des 60
 //             --etageres            les demandes d'étagère en photo (0.45), au lieu des 60
+//             --photos <dossier>    de vraies photos d'étagères, gardées hors du dépôt : <dossier>/attendu.json, une liste de
+//                                   { id, photo, text?, levels, sections, models } (plusieurs réponses justes : une liste)
 //             --complet             joue les 3 modèles partout (environ deux fois plus cher)
 //
 // Sans --complet, un modèle plus cher ne joue que les types de demandes où aucun moins cher ne réussit 95 % : au-dessus,
@@ -13,6 +15,7 @@
 //
 // Connexion : `ant auth login`, ou la variable ANTHROPIC_API_KEY. Résultats : resultats/<nom>.json et .md.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { check, costMicro, read, request, toolsFor } from "../../supabase/functions/gm-ai/assistant.ts";
 import { PRODUCTS, run, search } from "./boutique.mjs";
@@ -23,7 +26,12 @@ const arg = (n) => {
   return i < 0 ? undefined : process.argv[i + 1];
 };
 const has = (n) => process.argv.includes("--" + n);
-const DEMANDES = has("etageres") ? ETAGERES : has("nouvelles") ? NOUVELLES : SOIXANTE;
+const PHOTOS = arg("photos");
+/** Vraies photos : mêmes demandes que la carte « Une étagère, un rayon » ; les produits ne sont pas notés, sauf un faux lien. */
+const reelles = (dir) => JSON.parse(readFileSync(path.join(dir, "attendu.json"), "utf8")).map(({ id, photo, text, ...shelf }) => ({
+  id, kind: "photo", subject: "shelf", role: "manager", text: text ?? "", files: [path.resolve(dir, photo)], want: { shelf: { products: {}, ...shelf } },
+}));
+const DEMANDES = PHOTOS ? reelles(PHOTOS) : has("etageres") ? ETAGERES : has("nouvelles") ? NOUVELLES : SOIXANTE;
 /** La boutique sait montrer une étagère proposée (GestiMarket 0.45), comme `can` dans la fonction. */
 const shelf = (d) => !!d.shelf || d.subject === "shelf";
 // Du moins cher au plus cher : l'ordre de l'essai.
@@ -37,14 +45,16 @@ const PRICE = { question: 1, photo: 4, invoice: 8, plan: 8 }; // crédits
 const FCFA_PER_USD = 650, FCFA_PER_CREDIT = 25, MAX_TURNS = 8, PARALLEL = 4;
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
 
+const pictures = (d) => d.files ?? (d.images ?? []).map((name) => here(`images/${name}.jpg`));
+
 /** Premier message d'une demande, écrit comme par l'appareil serveur. */
 function first(d) {
   const role = { admin: "propriétaire", manager: "gestionnaire", cashier: "caissière" }[d.role];
   const page = d.role === "cashier" ? "Caisse" : { invoice: "Achats", plan: "Plan de la boutique", shelf: "Plan de la boutique" }[d.subject ?? d.kind] ?? "Produits";
   const context = `[mode ${d.subject === "shelf" ? "photo-shelf" : d.kind} · rôle ${role} · écran ${page} · 2026-12-23 10:15 · boutique supermarket · monnaie F · langue ${d.lang ?? "fr"}]`;
-  const photos = (d.images ?? []).flatMap((name, i) => [
+  const photos = pictures(d).flatMap((file, i) => [
     { type: "text", text: `Photo ${i + 1} :` },
-    { type: "image", source: { type: "base64", media_type: "image/jpeg", data: readFileSync(here(`images/${name}.jpg`)).toString("base64") } },
+    { type: "image", source: { type: "base64", media_type: `image/${{ ".png": "png", ".webp": "webp" }[path.extname(file)] ?? "jpeg"}`, data: readFileSync(file).toString("base64") } },
   ]);
   return [...photos, { type: "text", text: `${context}\n${d.text}`.trim() }];
 }
@@ -122,7 +132,7 @@ function ideal(d) {
   }
   if (w.shelf)
     return use("propose_shelf", {
-      message, photo: 1, model: w.shelf.models[0], name: "Étagère", levels: w.shelf.levels, sections: w.shelf.sections, color: "#96693c", width: 1.2, height: 2, depth: 0.4, doubts: [],
+      message, photo: 1, model: w.shelf.models[0], name: "Étagère", levels: [w.shelf.levels].flat()[0], sections: [w.shelf.sections].flat()[0], color: "#96693c", width: 1.2, height: 2, depth: 0.4, doubts: [],
       products: [...Object.entries(w.shelf.products).map(([id, [level, section]]) => ({ product_id: Number(id), name: name(Number(id)), level, section, doubt: "" })), ...(w.shelf.unknown ? [{ product_id: 0, name: word(w.shelf.unknown), level: 4, section: 3, doubt: "" }] : [])],
     });
   return use("propose_shapes", { message, products: w.shapes.map(([id, s]) => ({ product_id: id, name: name(id), shape: s[0], height_cm: 25 })) });
@@ -145,7 +155,7 @@ function verify() {
     if (good.length) bad.push(`${d.id} : la réponse parfaite échoue (${good.join(" ; ")})`);
     if (!grade(d.want, { state: "failed", text: "" }).length) bad.push(`${d.id} : une panne passe`);
     if (!grade(d.want, { state: "done", text: "D'accord.", proposal: { name: "propose_cart", input: { lines: [], missing: [] } } }).length) bad.push(`${d.id} : un panier vide passe`);
-    for (const f of d.images ?? []) if (!existsSync(here(`images/${f}.jpg`))) bad.push(`${d.id} : image ${f} absente (python images.py)`);
+    for (const f of pictures(d)) if (!existsSync(f)) bad.push(`${d.id} : image ${path.basename(f)} absente (python images.py)`);
     // Une quantité ou un prix faux est vu.
     const wrong = structuredClone(call.input ?? {});
     const line = (wrong.lines ?? wrong.products ?? [])[0];

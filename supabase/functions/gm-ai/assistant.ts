@@ -292,7 +292,7 @@ export const SHELF = `
 - Un seul meuble par demande : plusieurs photos montrent le même meuble sous plusieurs angles. S'il y en a plusieurs sur la photo, prends celui du milieu et dis-le dans message.
 - Compte les étages de bas en haut, plateau du bas compris, et les cases de gauche à droite. Deux bouteilles du même produit côte à côte ne font pas deux cases : un frigo à une porte rempli d'un seul produit par étage a 1 case. Recompte une fois avant de répondre.
 - Une photo ne donne pas les mètres : estime d'après des objets connus (une bouteille de 1,5 L fait 32 cm, une porte de frigo 60 cm de large). La personne tapera la vraie largeur dans la fenêtre, et combien elle a de meubles pareils : tous se posent en une fois. N'en demande pas plus.
-- Produits : lis les emballages, puis cherche-les tous dans un seul appel à search_products, 15 recherches au plus. Ne devine pas un nom illisible.
+- Produits : lis les emballages, reconnais les fruits, légumes et pains en vrac, puis cherche-les tous dans un seul appel à search_products, 15 recherches au plus. Ne devine pas un nom illisible.
 - Meuble coupé, flou ou absent : cannot_help, et demande une photo de face où l'on voit ses deux bords, le haut et le bas.`;
 
 /** Réponse maximale (réflexion comprise) par type de demande. */

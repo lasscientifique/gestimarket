@@ -222,7 +222,7 @@ export function grade(want, o) {
   if (want.shelf && need("propose_shelf")) {
     const w = want.shelf, s = p.input;
     if (!w.models.includes(s.model)) bad.push(`meuble ${s.model}`);
-    for (const k of ["levels", "sections"]) if (s[k] !== w[k]) bad.push(`${k} : ${s[k]} au lieu de ${w[k]}`);
+    for (const k of ["levels", "sections"]) if (![w[k]].flat().includes(s[k])) bad.push(`${k} : ${s[k]} au lieu de ${[w[k]].flat().join(" ou ")}`);
     for (const [id, [l, c]] of Object.entries(w.products)) {
       const at = s.products.filter((x) => x.product_id === Number(id));
       if (!at.length) bad.push(`produit ${id} non reconnu`);
