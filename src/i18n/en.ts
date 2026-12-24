@@ -3521,7 +3521,7 @@ export const EN: Record<string, string> = {
   "Rappeler la dette par WhatsApp": "Remind about the debt by WhatsApp",
   "Rappeler une dette": "Debt reminder",
   "Recompter": "Recount",
-  "Rendu : {0}": "Given back: {0}",
+  "Rendu ({0})": "Given back ({0})",
   "Reste à compter": "Still to count",
   "Retour {0}": "Return {0}",
   "Retour {0} enregistré : {1} rendus.": "Return {0} recorded: {1} given back.",

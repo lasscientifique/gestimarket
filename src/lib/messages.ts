@@ -16,6 +16,11 @@ export const plain = (s: string | null | undefined): string =>
 const bold = (s: string) => `*${plain(s).replace(/\*/g, "")}*`;
 const cash = (n: number, symbol = true) => plain(money(n, symbol));
 const line = (label: string, value: string) => `${label} : ${value}`;
+/** Montant d'un article : jamais coupé en fin de ligne (« 2 / 250 ») sur un petit écran. */
+const itemTotal = (n: number) => cash(n, false).replace(/ /g, "\u00a0");
+/** « 3 × Savon », et « 5 kg × Riz » pour ce qui se pèse ou se mesure. */
+const itemLabel = (i: { quantity: number; unit: string; product_name: string }) =>
+  `${qty(i.quantity)}${/^(kg|g|gr|l|cl|ml|m|cm|kilo|gramme|litre|mètre)s?$/i.test((i.unit ?? "").trim()) ? ` ${plain(i.unit)}` : ""} × ${plain(i.product_name)}`;
 
 /** Longueur de l'adresse wa.me une fois le texte encodé (un caractère accentué en prend 6). */
 export function urlLength(text: string): number {
@@ -38,7 +43,7 @@ function assemble(head: string[], lines: string[], foot: string[], budget: numbe
 export function ticketText(sale: Sale, settings: Settings, budget: number): string {
   const head = [bold(settings.shop_name), `${ts("Ticket")} ${sale.number}`, dateTime(sale.created_at)];
   if (sale.status === "cancelled") head.push(bold(ts("VENTE ANNULÉE")));
-  const lines = sale.items.map((i) => line(`${qty(i.quantity)} × ${plain(i.product_name)}`, cash(i.total, false)));
+  const lines = sale.items.map((i) => line(itemLabel(i), itemTotal(i.total)));
   const foot: string[] = [];
   if (sale.discount > 0) foot.push(line(ts("Sous-total"), cash(sale.subtotal)), line(ts("Remise"), `-${cash(sale.discount)}`));
   foot.push(bold(line(ts("TOTAL"), cash(sale.total))));
@@ -63,7 +68,7 @@ export const creditNoteText = (n: CreditNote, settings: Settings): string => [bo
 
 export function returnText(r: SaleReturn, settings: Settings, budget: number): string {
   const head = [bold(settings.shop_name), `${ts("Retour")} ${r.number}`, line(ts("Ticket d'origine"), r.sale_number), dateTime(r.created_at)];
-  const lines = r.items.map((i) => line(`${qty(i.quantity)} × ${plain(i.product_name)}`, `-${cash(i.total, false)}`));
+  const lines = r.items.map((i) => line(itemLabel(i), `-${itemTotal(i.total)}`));
   const foot = [bold(line(ts("Montant rendu"), cash(r.total))), line(ts("Remboursement"), paymentLabelShop(r.refund_method))];
   if (r.credit_note) foot.push("", ...noteLines(r.credit_note));
   return assemble(head, lines, foot, budget);
@@ -88,7 +93,7 @@ export function dayText(d: DaySummary, settings: Settings, today: boolean): stri
   if (d.returns_total > 0) out.push(line(ts("Retours"), `-${cash(d.returns_total)}`));
   out.push(bold(line(ts("Net"), cash(d.revenue))), line(ts("Marge"), cash(d.margin)), "");
   for (const p of d.payments) out.push(line(paymentLabelShop(p.label), cash(p.amount)));
-  for (const r of d.refunds) out.push(line(ts("Rendu : {0}", [paymentLabelShop(r.label)]), `-${cash(r.amount)}`));
+  for (const r of d.refunds) out.push(line(ts("Rendu ({0})", [paymentLabelShop(r.label)]), `-${cash(r.amount)}`));
   if (d.customer_payments > 0) out.push(line(ts("Versements des clients"), cash(d.customer_payments)));
   if (d.closed_sessions > 0) out.push(line(ts("Écart de caisse"), d.cash_difference === 0 ? ts("aucun") : cash(d.cash_difference)));
   if (d.open_sessions > 0) out.push(ts("Attention : {0} caisse(s) encore ouverte(s).", [d.open_sessions]));
@@ -112,7 +117,7 @@ export function zText(d: ZData, settings: Settings): string {
   out.push(bold(line(ts("Net"), cash(d.net_total))), "");
   for (const p of d.payments) out.push(line(paymentLabelShop(p.method), cash(p.amount)));
   if (d.sales.credit > 0) out.push(line(ts("Crédit client"), cash(d.sales.credit)));
-  for (const r of d.returns.by_method) out.push(line(ts("Rendu : {0}", [paymentLabelShop(r.method)]), `-${cash(r.amount)}`));
+  for (const r of d.returns.by_method) out.push(line(ts("Rendu ({0})", [paymentLabelShop(r.method)]), `-${cash(r.amount)}`));
   const paid = d.customer_payments.cash + d.customer_payments.electronic;
   if (paid > 0) out.push(line(ts("Règlements clients"), cash(paid)));
   if (d.cash.difference != null) out.push(line(ts("Écart de caisse"), d.cash.difference === 0 ? ts("aucun") : cash(d.cash.difference)));
