@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { TrendingUp, TrendingDown, ShoppingBag, Wallet, Boxes, AlertTriangle, HandCoins, RefreshCw } from "lucide-react";
+import { TrendingUp, TrendingDown, ShoppingBag, Wallet, Boxes, AlertTriangle, HandCoins, MessageCircle, RefreshCw } from "lucide-react";
 import { api } from "../api";
 import { useApp } from "../context/AppContext";
 import { Badge, Empty, Loading, PageHeader, RefundLines, StatCard } from "../components/ui";
@@ -10,12 +10,14 @@ import type { BackupStatus, Dashboard } from "../types";
 import { locale, tl } from "../lib/i18n";
 import { every } from "../lib/visibility";
 import { OrdersBanner } from "./Orders";
+import { DaySummaryModal } from "../components/WhatsAppSend";
 
 export default function DashboardPage() {
   const { toast, user } = useApp();
   const [data, setData] = useState<Dashboard | null>(null);
   const [noCashier, setNoCashier] = useState(false);
   const [backup, setBackup] = useState<BackupStatus | null>(null);
+  const [summary, setSummary] = useState(false);
   useEffect(() => {
     api.listUsers().then((u) => setNoCashier(!u.some((x) => x.role === "cashier" && x.active))).catch(() => undefined);
     api.backupStatus().then(setBackup).catch(() => undefined);
@@ -43,11 +45,15 @@ export default function DashboardPage() {
         title={tl("Bonjour {0}", [user?.full_name.split(" ")[0] ?? ""])}
         subtitle={new Date().toLocaleDateString(locale(), { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
         actions={
-          <button className="btn" onClick={load}>
-            <RefreshCw size={16} />  {tl("Actualiser")}</button>
+          <>
+            <button className="btn" onClick={() => setSummary(true)}><MessageCircle size={16} />  {tl("Envoyer le bilan")}</button>
+            <button className="btn" onClick={load}>
+              <RefreshCw size={16} />  {tl("Actualiser")}</button>
+          </>
         }
       />
 
+      {summary && <DaySummaryModal onClose={() => setSummary(false)} />}
       <OrdersBanner />
 
       {backup && (backup.stale || backup.error) && (

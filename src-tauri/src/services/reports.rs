@@ -312,6 +312,78 @@ pub struct Breakdown {
     pub margin: i64,
 }
 
+/// Bilan d'une journée, envoyé le soir au propriétaire.
+#[derive(Debug, Serialize)]
+pub struct DaySummary {
+    pub date: String,
+    pub gross_sales: i64,
+    pub sales_count: i64,
+    pub returns_count: i64,
+    pub returns_total: i64,
+    /// Chiffres nets des retours.
+    pub revenue: i64,
+    pub margin: i64,
+    pub payments: Vec<Breakdown>,
+    pub refunds: Vec<Breakdown>,
+    /// Versements reçus des clients (dettes remboursées, fonds déposés).
+    pub customer_payments: i64,
+    /// Caisses clôturées ce jour et total de leurs écarts ; caisses encore ouvertes.
+    pub closed_sessions: i64,
+    pub cash_difference: i64,
+    pub open_sessions: i64,
+    /// Ruptures de stock à l'instant présent : nombre, et les 5 plus récentes.
+    pub out_of_stock_count: i64,
+    pub out_of_stock: Vec<String>,
+}
+
+pub fn day_summary(conn: &Connection, date: &str) -> AppResult<DaySummary> {
+    let Ok(day) = NaiveDate::parse_from_str(date, "%Y-%m-%d") else {
+        return invalid("Dates invalides.");
+    };
+    let day = day.to_string();
+    let t = totals(conn, &day, &day)?;
+    let back = return_totals(conn, &day, &day)?;
+    let customer_payments = conn.query_row(
+        "SELECT COALESCE(SUM(amount), 0) FROM customer_payments
+         WHERE kind = 'payment' AND created_at >= ?1 AND created_at < date(?1, '+1 day')",
+        [&day],
+        |r| r.get(0),
+    )?;
+    let (closed_sessions, cash_difference) = conn.query_row(
+        "SELECT COUNT(*), COALESCE(SUM(difference), 0) FROM cash_sessions
+         WHERE status = 'closed' AND closed_at >= ?1 AND closed_at < date(?1, '+1 day')",
+        [&day],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let open_sessions = conn.query_row(
+        "SELECT COUNT(*) FROM cash_sessions WHERE status = 'open' AND opened_at < date(?1, '+1 day')",
+        [&day],
+        |r| r.get(0),
+    )?;
+    let mut stmt = conn.prepare(
+        "SELECT name FROM products WHERE active = 1 AND is_system = 0 AND track_stock = 1 AND stock <= 0
+         ORDER BY updated_at DESC, id DESC LIMIT 5",
+    )?;
+    let out_of_stock = stmt.query_map([], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?;
+    Ok(DaySummary {
+        gross_sales: t.revenue + back.total,
+        sales_count: t.count,
+        returns_count: back.count,
+        returns_total: back.total,
+        revenue: t.revenue,
+        margin: t.margin,
+        payments: payments_breakdown(conn, &day, &day)?,
+        refunds: refunds_breakdown(conn, &day, &day)?,
+        customer_payments,
+        closed_sessions,
+        cash_difference,
+        open_sessions,
+        out_of_stock_count: stock::summary(conn)?.out_of_stock_count,
+        out_of_stock,
+        date: day,
+    })
+}
+
 /// Remises d'un caissier sur la période : ventes concernées, montant (lignes + ticket), validées par un responsable.
 #[derive(Debug, Serialize)]
 pub struct DiscountRow {

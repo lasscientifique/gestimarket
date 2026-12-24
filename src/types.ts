@@ -688,6 +688,8 @@ export interface Customer {
   purchases_12m: number;
   stars: number;
   card_code: string | null;
+  /** Dernier rappel de dette (absent d'un serveur avant la 0.46). */
+  reminded_at?: string | null;
 }
 
 /** Mouvement du bonus fidélité d'un client. */
@@ -757,6 +759,8 @@ export interface CreditNote {
   code: string;
   customer_id: number | null;
   customer_name: string | null;
+  /** Téléphone de la fiche du client (absent d'un serveur avant la 0.46). */
+  customer_phone?: string | null;
   amount: number;
   balance: number;
   status: "active" | "used" | "cancelled";
@@ -771,6 +775,8 @@ export interface SaleReturn {
   sale_id: number;
   sale_number: string;
   customer_name: string | null;
+  /** Téléphone de la fiche du client (absent d'un serveur avant la 0.46). */
+  customer_phone?: string | null;
   user_name: string;
   approved_by_name: string | null;
   session_id: number | null;
@@ -887,6 +893,8 @@ export interface Sale {
   number: string;
   customer_id: number | null;
   customer_name: string | null;
+  /** Téléphone de la fiche du client (absent d'un serveur avant la 0.46). */
+  customer_phone?: string | null;
   user_id: number;
   user_name: string;
   session_id: number | null;
@@ -1073,6 +1081,25 @@ export interface Breakdown {
   count: number;
   amount: number;
   margin: number;
+}
+
+/** Bilan d'une journée (retours déduits), envoyé le soir au propriétaire. */
+export interface DaySummary {
+  date: string;
+  gross_sales: number;
+  sales_count: number;
+  returns_count: number;
+  returns_total: number;
+  revenue: number;
+  margin: number;
+  payments: Breakdown[];
+  refunds: Breakdown[];
+  customer_payments: number;
+  closed_sessions: number;
+  cash_difference: number;
+  open_sessions: number;
+  out_of_stock_count: number;
+  out_of_stock: string[];
 }
 
 export interface SalesReport {

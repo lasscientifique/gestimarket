@@ -623,6 +623,8 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
             confirm_pin(state, c, u, &a, 3, "Archivage de client")?;
             out(partners::archive_customer(c, u, arg(&a, "id")?)?)
         }),
+        // Rappel de dette : gestionnaires et administrateur (la date évite d'insister auprès d'un client).
+        "customer_reminded" => run(Manager, &|c, u| out(partners::mark_reminded(c, u, arg(&a, "id")?)?)),
         "record_customer_payment" => run(Any, &|c, u| out(partners::record_payment(c, u, arg(&a, "input")?)?)),
         // Fonds rendus au client : PIN d'un gestionnaire ou de l'administrateur.
         "refund_customer_funds" => run(Any, &|c, u| {
@@ -1264,6 +1266,7 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
             });
             out(crate::shop_ai::recharge(state, origin, "topup", fields)?)
         }
+        "day_summary" => run(Admin, &|c, _| out(reports::day_summary(c, &arg::<String>(&a, "date")?)?)),
         "sales_report" => run(Admin, &|c, _| {
             out(reports::sales_report(c, &arg::<String>(&a, "from")?, &arg::<String>(&a, "to")?)?)
         }),

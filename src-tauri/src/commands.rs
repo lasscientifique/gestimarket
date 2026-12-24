@@ -56,9 +56,7 @@ pub async fn open_contact(app: AppHandle, kind: String, number: Option<String>) 
         // choisit elle-même le contact. Texte court, sans caractère de contrôle.
         "whatsapp_share" => {
             let text = number.unwrap_or_default();
-            if text.trim().is_empty() || text.chars().count() > 1000 || text.chars().any(|c| c.is_control() && c != '\n') {
-                return invalid("Message à partager invalide.");
-            }
+            whatsapp_text_ok(&text)?;
             format!("https://wa.me/?text={}", percent_encode(&text))
         }
         // Le même APK servi par le poste serveur, sur le Wi-Fi de la boutique (sans données mobiles).
@@ -69,7 +67,7 @@ pub async fn open_contact(app: AppHandle, kind: String, number: Option<String>) 
             }
             url
         }
-        // Commande prête (0.40) : message prérempli au client, « numéro|texte » ; la boutique l'envoie elle-même.
+        // Commande prête (0.40), ticket, rappel de dette et bilan du soir (0.46) : message prérempli au client, « numéro|texte » ; la boutique l'envoie elle-même.
         "whatsapp_to" => {
             let raw = number.unwrap_or_default();
             let (to, text) = raw.split_once('|').unwrap_or(("", ""));
@@ -77,9 +75,7 @@ pub async fn open_contact(app: AppHandle, kind: String, number: Option<String>) 
             if !(8..=15).contains(&digits.len()) {
                 return invalid("Numéro WhatsApp du client invalide.");
             }
-            if text.trim().is_empty() || text.chars().count() > 1000 || text.chars().any(|c| c.is_control() && c != '\n') {
-                return invalid("Message à partager invalide.");
-            }
+            whatsapp_text_ok(text)?;
             format!("https://wa.me/{digits}?text={}", percent_encode(text))
         }
         "whatsapp_gm" => {
@@ -124,6 +120,18 @@ fn apk_version_ok(v: &str) -> bool {
 }
 
 /// Texte d'adresse (paramètre « text » de wa.me) : tout sauf lettres, chiffres et « -._~ » est encodé.
+/// Message WhatsApp : ni vide ni caractère de contrôle, et assez court pour que le système ouvre l'adresse entière
+/// (Windows refuse une adresse de plus de 2 083 caractères ; l'écran raccourcit déjà un long ticket).
+fn whatsapp_text_ok(text: &str) -> AppResult<()> {
+    if text.trim().is_empty() || text.chars().count() > 3000 || text.chars().any(|c| c.is_control() && c != '\n') {
+        return invalid("Message à partager invalide.");
+    }
+    if cfg!(windows) && percent_encode(text).len() > 2000 {
+        return invalid("Message trop long pour être ouvert dans WhatsApp depuis ce PC : raccourcissez-le.");
+    }
+    Ok(())
+}
+
 fn percent_encode(text: &str) -> String {
     text.bytes()
         .map(|b| if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') { (b as char).to_string() } else { format!("%{b:02X}") })
@@ -651,6 +659,16 @@ mod tests {
         assert!(super::apk_lan_url_ok("http://192.168.1.10:7878/app/android") && super::apk_lan_url_ok("http://10.0.0.2:7878/app/android"));
         assert!(!super::apk_lan_url_ok("http://41.73.10.20:7878/app/android") && !super::apk_lan_url_ok("https://192.168.1.10:7879/app/android"));
         assert!(!super::apk_lan_url_ok("http://192.168.1.10:7878/app/android?x=1") && !super::apk_lan_url_ok("http://192.168.1.10/app/android"));
+    }
+
+    #[test]
+    fn message_whatsapp_long_mais_ouvrable() {
+        let ok = |t: &str| super::whatsapp_text_ok(t).is_ok();
+        // 25 articles : plus de 1 000 caractères une fois le total et les remerciements ajoutés (ancienne limite).
+        assert!(ok(&"2 x Lait en poudre 400 g : 3 500\n".repeat(32)));
+        assert!(!ok("  \n ") && !ok("a\u{7}b") && !ok(&"a".repeat(3001)));
+        // Windows n'ouvre pas une adresse de plus de 2 083 caractères : refus clair plutôt qu'un message coupé.
+        assert_eq!(ok(&"é".repeat(400)), !cfg!(windows));
     }
 
     #[test]

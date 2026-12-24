@@ -1817,6 +1817,15 @@ fn returns_are_deducted_from_reports_and_dashboard() {
     let net = |id: i64| zreport::build(&conn, id).unwrap()["net_total"].as_i64().unwrap();
     assert_eq!(net(s1) + net(s2), r.revenue);
 
+    // Bilan du soir : mêmes chiffres, écarts des caisses clôturées, ruptures du moment.
+    product(&mut conn, &admin, "Farine 1 kg", 400, 500, 0.0);
+    cash::close(&mut conn, &binta, cash::CloseInput { counted_amount: 5000, note: None }).unwrap();
+    let b = reports::day_summary(&conn, &today).unwrap();
+    assert_eq!((b.gross_sales, b.returns_total, b.revenue, b.margin, b.sales_count, b.returns_count), (9400, 4700, 4700, -100, 1, 1));
+    assert_eq!((b.closed_sessions, b.cash_difference, b.open_sessions), (1, -300, 1));
+    assert_eq!((b.out_of_stock_count, b.out_of_stock.clone()), (1, vec!["Farine 1 kg".to_string()]));
+    assert!(reports::day_summary(&conn, "hier").is_err());
+
     // Vente d'hier rendue aujourd'hui : hier ne change pas, le retour compte aujourd'hui.
     conn.execute("UPDATE sales SET created_at = datetime(created_at, '-1 day') WHERE id = ?1", [sale.id]).unwrap();
     let yesterday = (chrono::Local::now().date_naive() - chrono::Duration::days(1)).to_string();

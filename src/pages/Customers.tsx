@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { Plus, Search, Pencil, Archive, HandCoins, FileText, Phone, Undo2, QrCode } from "lucide-react";
+import { Plus, Search, Pencil, Archive, HandCoins, FileText, MessageCircle, Phone, Undo2, QrCode } from "lucide-react";
 import { api } from "../api";
 import { useApp } from "../context/AppContext";
 import { HelpTip } from "../components/Help";
 import { Badge, Empty, Field, Modal, PageHeader, useShowMore } from "../components/ui";
 import { SaleDetailModal } from "../components/SaleDetail";
+import { DebtReminderModal } from "../components/WhatsAppSend";
 import { AccountBalance, DepositModal, LoyaltyCardModal, LoyaltyHistory, RefundFundsModal, Stars, balanceText, useLoyaltyActive } from "../components/CustomerAccount";
 import { currencySymbol, dateOnly, dateTime, minorToInput, money, paymentLabel, toMinor } from "../lib/format";
 import type { Customer, Sale, StatementLine } from "../types";
@@ -13,7 +14,8 @@ import { tl } from "../lib/i18n";
 type View = "all" | "debt" | "funds";
 
 export default function CustomersPage() {
-  const { toast, confirm, isAdmin, askPin } = useApp();
+  const { toast, confirm, isAdmin, askPin, user } = useApp();
+  const canRemind = user?.role === "admin" || user?.role === "manager";
   const loyalty = useLoyaltyActive();
   const [list, setList] = useState<Customer[]>([]);
   const [search, setSearch] = useState("");
@@ -23,6 +25,7 @@ export default function CustomersPage() {
   const [refunding, setRefunding] = useState<Customer | null>(null);
   const [card, setCard] = useState<Customer | null>(null);
   const [statement, setStatement] = useState<Customer | null>(null);
+  const [reminding, setReminding] = useState<Customer | null>(null);
   const shown = useShowMore(list, `${search}|${view}`);
 
   const load = useCallback(
@@ -104,8 +107,12 @@ export default function CustomersPage() {
                   )}
                   {showPoints && <td className="num">{c.loyalty_points}</td>}
                   <td className="num">{c.credit_limit > 0 ? money(c.credit_limit) : <span className="muted">{tl("aucun")}</span>}</td>
-                  <td className="num"><AccountBalance balance={c.balance} /></td>
+                  <td className="num">
+                    <AccountBalance balance={c.balance} />
+                    {c.balance > 0 && c.reminded_at && <div className="muted small">{tl("rappelé le {0}", [dateOnly(c.reminded_at)])}</div>}
+                  </td>
                   <td className="actions">
+                    {canRemind && c.balance > 0 && <button className="icon-btn" title={tl("Rappeler la dette par WhatsApp")} onClick={() => setReminding(c)}><MessageCircle size={16} /></button>}
                     <button className="icon-btn" title={c.balance > 0 ? tl("Encaisser un versement (dette)") : tl("Ajouter des fonds")} onClick={() => setPaying(c)}><HandCoins size={16} /></button>
                     {c.balance < 0 && <button className="icon-btn" title={tl("Rendre des fonds")} onClick={() => setRefunding(c)}><Undo2 size={16} /></button>}
                     {loyalty && <button className="icon-btn" title={tl("Carte de fidélité")} onClick={() => setCard(c)}><QrCode size={16} /></button>}
@@ -124,6 +131,7 @@ export default function CustomersPage() {
       {paying && <DepositModal customer={paying} onClose={() => setPaying(null)} onSaved={() => { setPaying(null); load(); }} />}
       {refunding && <RefundFundsModal customer={refunding} onClose={() => setRefunding(null)} onSaved={() => { setRefunding(null); load(); }} />}
       {card && <LoyaltyCardModal customer={card} onClose={() => { setCard(null); load(); }} />}
+      {reminding && <DebtReminderModal customer={reminding} onClose={() => setReminding(null)} onDone={() => { setReminding(null); load(); }} />}
       {statement && <StatementModal customer={statement} loyalty={loyalty} onClose={() => setStatement(null)} />}
     </div>
   );

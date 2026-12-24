@@ -82,6 +82,10 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     // Retours : délai après la vente (jours) et durée de validité d'un avoir (jours)
     ("return_days", "7"),
     ("credit_note_days", "90"),
+    // Messages WhatsApp envoyés par la boutique (0.46) : numéro qui reçoit le bilan du soir, texte du rappel de
+    // dette (vide : texte proposé ; {client}, {boutique}, {montant} et {paiement} sont remplacés).
+    ("summary_phone", ""),
+    ("debt_reminder_text", ""),
     // Sauvegarde automatique
     ("auto_backup_dir", ""),
     ("auto_backup_keep", "14"),
@@ -215,6 +219,12 @@ pub fn update(
         }
         if key == "discount_free_percent" && !matches!(value.trim().parse::<i64>(), Ok(0..=100)) {
             return invalid("La remise maximale sans validation doit être comprise entre 0 et 100 %.");
+        }
+        if key == "summary_phone" && !value.trim().is_empty() && !(8..=15).contains(&value.chars().filter(char::is_ascii_digit).count()) {
+            return invalid("Numéro WhatsApp du bilan du soir invalide.");
+        }
+        if key == "debt_reminder_text" && value.chars().count() > 600 {
+            return invalid("Le texte du rappel de dette est trop long (600 caractères au plus).");
         }
         if key == "shop_name" && value.trim().is_empty() {
             return invalid("Le nom du commerce est obligatoire.");

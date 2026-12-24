@@ -131,6 +131,8 @@ pub struct Customer {
     pub purchases_12m: i64,
     pub stars: i64,
     pub card_code: Option<String>,
+    /// Dernier rappel de dette préparé pour ce client.
+    pub reminded_at: Option<String>,
 }
 
 const CUSTOMER_SELECT: &str = "SELECT c.id, c.name, c.phone, c.email, c.address, c.notes, c.credit_limit, c.balance,
@@ -141,7 +143,8 @@ const CUSTOMER_SELECT: &str = "SELECT c.id, c.name, c.phone, c.email, c.address,
         c.wholesale, c.loyalty_bonus, c.card_code,
         (SELECT COUNT(*) FROM sales s WHERE s.customer_id = c.id AND s.status = 'completed'
             AND s.created_at >= datetime('now', 'localtime', '-12 months')
-            AND s.total >= COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'loyalty_min_purchase'), 500))
+            AND s.total >= COALESCE((SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'loyalty_min_purchase'), 500)),
+        c.reminded_at
     FROM customers c";
 
 fn customer_from_row(r: &Row) -> rusqlite::Result<Customer> {
@@ -163,6 +166,7 @@ fn customer_from_row(r: &Row) -> rusqlite::Result<Customer> {
         loyalty_bonus: r.get(14)?,
         card_code: r.get(15)?,
         purchases_12m: r.get(16)?,
+        reminded_at: r.get(17)?,
         stars: 0,
     })
 }
@@ -393,6 +397,17 @@ pub fn refund_funds(conn: &mut Connection, user: &SessionUser, approver: &Sessio
     audit::log(&tx, user, "Fonds rendus au client", "customer", Some(input.customer_id), format!("{name} : {}{approved}", input.amount))?;
     tx.commit()?;
     get_customer(conn, input.customer_id)
+}
+
+/// Rappel de dette ouvert dans WhatsApp (la boutique envoie elle-même) : date gardée, pour ne pas insister.
+pub fn mark_reminded(conn: &Connection, user: &SessionUser, id: i64) -> AppResult<Customer> {
+    let c = get_customer(conn, id)?;
+    if c.balance <= 0 {
+        return invalid("Ce client n'a pas de dette.");
+    }
+    conn.execute("UPDATE customers SET reminded_at = ?1 WHERE id = ?2", params![db::now(), id])?;
+    audit::log(conn, user, "Rappel de dette", "customer", Some(id), format!("{} : {}", c.name, c.balance))?;
+    get_customer(conn, id)
 }
 
 #[derive(Debug, Serialize)]

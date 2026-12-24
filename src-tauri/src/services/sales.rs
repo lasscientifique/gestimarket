@@ -203,6 +203,8 @@ pub struct Sale {
     pub number: String,
     pub customer_id: Option<i64>,
     pub customer_name: Option<String>,
+    /// Téléphone de la fiche du client (ticket par WhatsApp).
+    pub customer_phone: Option<String>,
     pub user_id: i64,
     pub user_name: String,
     pub session_id: Option<i64>,
@@ -240,7 +242,7 @@ const SALE_SELECT: &str = "SELECT s.id, s.number, s.customer_id, c.name, s.user_
         s.credit_amount, s.payment_method, s.status, s.note, s.created_at, s.cancelled_at, s.cancel_reason,
         (SELECT COALESCE(SUM(quantity), 0) FROM sale_items si WHERE si.sale_id = s.id),
         (SELECT COALESCE(SUM(total), 0) FROM returns rt WHERE rt.sale_id = s.id),
-        s.account_amount, s.loyalty_earned, c.balance, c.loyalty_bonus
+        s.account_amount, s.loyalty_earned, c.balance, c.loyalty_bonus, c.phone
     FROM sales s
     JOIN users u ON u.id = s.user_id
     LEFT JOIN customers c ON c.id = s.customer_id";
@@ -251,6 +253,7 @@ fn sale_from_row(r: &Row) -> rusqlite::Result<Sale> {
         number: r.get(1)?,
         customer_id: r.get(2)?,
         customer_name: r.get(3)?,
+        customer_phone: r.get(27)?,
         user_id: r.get(4)?,
         user_name: r.get(5)?,
         session_id: r.get(6)?,
@@ -523,6 +526,7 @@ pub struct CreditNote {
     pub code: String,
     pub customer_id: Option<i64>,
     pub customer_name: Option<String>,
+    pub customer_phone: Option<String>,
     pub amount: i64,
     pub balance: i64,
     pub status: String,
@@ -532,7 +536,7 @@ pub struct CreditNote {
 }
 
 const CREDIT_NOTE_SELECT: &str = "SELECT cn.id, cn.number, cn.code, cn.customer_id, c.name, cn.amount, cn.balance, cn.status,
-        cn.expires_on, cn.created_at, r.number
+        cn.expires_on, cn.created_at, r.number, c.phone
     FROM credit_notes cn
     LEFT JOIN customers c ON c.id = cn.customer_id
     LEFT JOIN returns r ON r.id = cn.return_id";
@@ -544,6 +548,7 @@ fn credit_note_from_row(r: &Row) -> rusqlite::Result<CreditNote> {
         code: r.get(2)?,
         customer_id: r.get(3)?,
         customer_name: r.get(4)?,
+        customer_phone: r.get(11)?,
         amount: r.get(5)?,
         balance: r.get(6)?,
         status: r.get(7)?,

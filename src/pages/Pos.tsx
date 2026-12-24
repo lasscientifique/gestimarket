@@ -45,6 +45,7 @@ import { pispiReference } from "../lib/pispi";
 import { HelpTip, PageHelpButton } from "../components/Help";
 import { NumPad } from "../components/PinPad";
 import { CameraScanner } from "../components/CameraScanner";
+import { TicketWhatsApp, WhatsAppButton } from "../components/WhatsAppSend";
 import { Stars, balanceText, useLoyaltyActive } from "../components/CustomerAccount";
 import { openCustomerDisplay } from "../components/CustomerDisplayPanel";
 import { posteId } from "../lib/presence";
@@ -239,6 +240,7 @@ export default function PosPage() {
   /** Panier transformé en commande à l'avance (« Mettre en commande »). */
   const [orderDraft, setOrderDraft] = useState<OrderDraft | null>(null);
   const [lastSale, setLastSale] = useState<Sale | null>(null);
+  const [sendingTicket, setSendingTicket] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   /** PIN du responsable qui a validé la remise du ticket en cours (envoyé avec la vente), et jusqu'à quel montant. */
   const [discountPin, setDiscountPin] = useState<{ pin: string; upTo: number } | null>(null);
@@ -1254,6 +1256,7 @@ export default function PosPage() {
           width={460}
           footer={
             <>
+              <WhatsAppButton onClick={() => setSendingTicket(true)} />
               <button className="btn" onClick={() => printReceipt(lastSale, settings).catch(toast.error)}>
                 <Printer size={16} />  {tl("Imprimer le ticket")}</button>
               <button
@@ -1286,6 +1289,7 @@ export default function PosPage() {
           </div>
         </Modal>
       )}
+      {lastSale && sendingTicket && <TicketWhatsApp sale={lastSale} onClose={() => setSendingTicket(false)} />}
     </div>
   );
 }

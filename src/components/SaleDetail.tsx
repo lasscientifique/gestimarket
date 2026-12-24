@@ -4,10 +4,11 @@ import { api } from "../api";
 import { useApp } from "../context/AppContext";
 import { dateTime, money, paymentLabel, qty } from "../lib/format";
 import { printReceipt } from "../lib/receipt";
-import type { Sale } from "../types";
+import type { Sale, SaleReturn } from "../types";
 import { Badge, Field, Modal } from "./ui";
 import { HelpTip } from "./Help";
 import { ReturnModal } from "./ReturnModal";
+import { ReturnWhatsApp, TicketWhatsApp, WhatsAppButton } from "./WhatsAppSend";
 import { tl } from "../lib/i18n";
 
 export function SaleDetailModal({ sale, onClose, onChanged }: { sale: Sale; onClose: () => void; onChanged?: (s: Sale) => void }) {
@@ -16,6 +17,8 @@ export function SaleDetailModal({ sale, onClose, onChanged }: { sale: Sale; onCl
   const [reason, setReason] = useState("");
   const [current, setCurrent] = useState(sale);
   const [returning, setReturning] = useState(false);
+  const [sending, setSending] = useState<"ticket" | "return" | null>(null);
+  const [lastReturn, setLastReturn] = useState<SaleReturn | null>(null);
   const canReturn = current.status === "completed" && current.items.some((i) => i.quantity - i.returned_quantity > 1e-9);
 
   const doCancel = async () => {
@@ -54,6 +57,7 @@ export function SaleDetailModal({ sale, onClose, onChanged }: { sale: Sale; onCl
           {current.status === "completed" && !cancelling && (
             <HelpTip k="cancel_sale" side="top" />
           )}
+          <WhatsAppButton onClick={() => setSending("ticket")} />
           <button className="btn" onClick={() => printReceipt(current, settings).catch(toast.error)}>
             <Printer size={16} />  {tl("Réimprimer le ticket")}</button>
           <button className="btn btn-primary" onClick={onClose}>{tl("Fermer")}</button>
@@ -118,12 +122,22 @@ export function SaleDetailModal({ sale, onClose, onChanged }: { sale: Sale; onCl
         </div>
       )}
 
+      {lastReturn && (
+        <div className="alert alert-success wa-done">
+          <span>{tl("Retour {0} enregistré : {1} rendus.", [lastReturn.number, money(lastReturn.total)])}</span>
+          <WhatsAppButton onClick={() => setSending("return")} />
+        </div>
+      )}
+      {sending === "ticket" && <TicketWhatsApp sale={current} onClose={() => setSending(null)} />}
+      {sending === "return" && lastReturn && <ReturnWhatsApp ret={lastReturn} onClose={() => setSending(null)} />}
+
       {returning && (
         <ReturnModal
           sale={current}
           onClose={() => setReturning(false)}
-          onDone={async () => {
+          onDone={async (r) => {
             setReturning(false);
+            setLastReturn(r);
             const s = await api.getSale(current.id);
             setCurrent(s);
             onChanged?.(s);

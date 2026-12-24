@@ -26,6 +26,7 @@ import type { AssistantStatus, BackupStatus, CloudStatus, Settings, TunnelStatus
 import { PrinterSettings } from "../components/PrinterSettings";
 import { LANGS, tl, tm } from "../lib/i18n";
 import { loginId } from "../lib/phone";
+import { defaultDebtText } from "../lib/messages";
 import { invoke } from "@tauri-apps/api/core";
 import { isMobileApp, isTauri } from "../lib/transport";
 import { appCacheDir, join } from "@tauri-apps/api/path";
@@ -287,6 +288,19 @@ export default function SettingsPage() {
         </div>
       </div>
       {isTauri && <PrinterSettings />}
+
+      <div className="card">
+        <h3 className="card-title"><MessageCircle size={18} />  {tl("Messages WhatsApp")} <HelpTip k="whatsapp_messages" /></h3>
+        <p className="muted small">{tl("Tickets, rappels de dette et bilan du soir partent du WhatsApp de la boutique : GestiMarket prépare le message, vous appuyez sur Envoyer.")}</p>
+        <div className="form-grid">
+          <Field label={tl("Numéro WhatsApp qui reçoit le bilan du soir")} hint={tl("Vide : le numéro est demandé à chaque envoi.")}>
+            <input type="tel" inputMode="tel" value={f.summary_phone ?? ""} onChange={set("summary_phone")} placeholder={tl("Ex. 70 00 00 00")} />
+          </Field>
+          <Field label={tl("Texte du rappel de dette")} span={2} hint={tl("Laissez vide pour garder ce texte. {client}, {boutique}, {montant} et {paiement} sont remplacés à l'envoi.")}>
+            <textarea rows={4} maxLength={600} value={f.debt_reminder_text ?? ""} onChange={set("debt_reminder_text")} placeholder={defaultDebtText()} />
+          </Field>
+        </div>
+      </div>
 
       <div className="card">
         <h3 className="card-title"><Coins size={18} />  {tl("Devise, taxes et ventes")}</h3>

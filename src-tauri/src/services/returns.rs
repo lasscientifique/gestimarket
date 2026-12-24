@@ -47,6 +47,7 @@ pub struct SaleReturn {
     pub sale_id: i64,
     pub sale_number: String,
     pub customer_name: Option<String>,
+    pub customer_phone: Option<String>,
     pub user_name: String,
     pub approved_by_name: Option<String>,
     pub session_id: Option<i64>,
@@ -63,7 +64,7 @@ pub struct SaleReturn {
 }
 
 const RETURN_SELECT: &str = "SELECT r.id, r.number, r.sale_id, s.number, c.name, u.full_name, a.full_name, r.session_id,
-        r.total, r.tax_total, r.refund_method, r.refund_reference, r.reason, r.created_at, r.credit_note_id, r.loyalty_refund
+        r.total, r.tax_total, r.refund_method, r.refund_reference, r.reason, r.created_at, r.credit_note_id, r.loyalty_refund, c.phone
     FROM returns r
     JOIN sales s ON s.id = r.sale_id
     JOIN users u ON u.id = r.user_id
@@ -78,6 +79,7 @@ fn return_from_row(r: &Row) -> rusqlite::Result<(SaleReturn, Option<i64>)> {
             sale_id: r.get(2)?,
             sale_number: r.get(3)?,
             customer_name: r.get(4)?,
+            customer_phone: r.get(16)?,
             user_name: r.get(5)?,
             approved_by_name: r.get(6)?,
             session_id: r.get(7)?,

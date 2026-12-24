@@ -27,6 +27,7 @@ import type {
   StockAlert,
   CloudStatus,
   Customer,
+  DaySummary,
   Dashboard,
   Order,
   OrderCancelInput,
@@ -287,6 +288,7 @@ export const api = {
   archiveCustomer: (id: number, pin: string) => call<void>("archive_customer", { id, pin }),
   recordCustomerPayment: (input: { customer_id: number; amount: number; method: string; reference: string | null; phone: string | null; note: string | null }) =>
     call<Customer>("record_customer_payment", { input }),
+  customerReminded: (id: number) => call<Customer>("customer_reminded", { id }),
   customerStatement: (id: number) => call<StatementLine[]>("customer_statement", { id }),
   /** Fonds rendus au client : PIN d'un gestionnaire ou de l'administrateur. */
   refundCustomerFunds: (
@@ -415,6 +417,7 @@ export const api = {
 
   // Rapports & système
   dashboard: () => call<Dashboard>("dashboard"),
+  daySummary: (date: string) => call<DaySummary>("day_summary", { date }),
   salesReport: (from: string, to: string) => call<SalesReport>("sales_report", { from, to }),
   listAuditLog: (filter: { search?: string; from?: string; to?: string; limit?: number; user_id?: number } = {}) =>
     call<AuditEntry[]>("list_audit_log", { filter }),

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { LockOpen, Lock, ArrowDownUp, Eye, FileText, Printer, ShieldCheck, ShieldAlert } from "lucide-react";
+import { LockOpen, Lock, ArrowDownUp, Eye, FileText, MessageCircle, Printer, ShieldCheck, ShieldAlert } from "lucide-react";
 import { api } from "../api";
 import { useApp } from "../context/AppContext";
 import { HelpTip } from "../components/Help";
@@ -7,7 +7,8 @@ import { Badge, Empty, Modal, PageHeader } from "../components/ui";
 import { CashMovementModal, CloseSessionModal, OpenSessionModal, SessionSummary } from "../components/CashModals";
 import { addDays, dateTime, isoDate, money } from "../lib/format";
 import { printZReport } from "../lib/receipt";
-import type { CashMovement, CashSession, ZReport } from "../types";
+import { WhatsAppButton, ZWhatsApp } from "../components/WhatsAppSend";
+import type { CashMovement, CashSession, ZData, ZReport } from "../types";
 import { tl } from "../lib/i18n";
 
 export default function CashSessionsPage() {
@@ -22,6 +23,7 @@ export default function CashSessionsPage() {
   const [modal, setModal] = useState<null | "open" | "move" | "close">(null);
   const [viewing, setViewing] = useState<CashSession | null>(null);
   const [zs, setZs] = useState<ZReport[]>([]);
+  const [sending, setSending] = useState<ZData | null>(null);
   const { settings } = useApp();
 
   /** Rapport X : chiffres de la caisse en cours, imprimés sans la clôturer. */
@@ -151,7 +153,7 @@ export default function CashSessionsPage() {
         )}
       </div>
 
-      <ZReportsCard reports={zs} />
+      <ZReportsCard reports={zs} onSend={setSending} />
 
       {modal === "open" && <OpenSessionModal onClose={() => setModal(null)} onOpened={() => { setModal(null); load(); }} />}
       {modal === "move" && <CashMovementModal onClose={() => setModal(null)} onDone={() => { setModal(null); load(); }} />}
@@ -165,6 +167,7 @@ export default function CashSessionsPage() {
           {viewing.z_number != null &&
             zs.filter((z) => z.number === viewing.z_number).map((z) => (
               <div key={z.number} className="row-end" style={{ marginBottom: 8 }}>
+                <button className="btn" onClick={() => setSending(z.data)}><MessageCircle size={15} />  {tl("Envoyer le bilan")}</button>
                 <button className="btn" onClick={() => printZReport(z.data, "Z", settings)}>
                   <Printer size={15} />  {tl("Imprimer le rapport Z-{0}", [String(z.number).padStart(4, "0")])}</button>
               </div>
@@ -177,12 +180,13 @@ export default function CashSessionsPage() {
           )}
         </Modal>
       )}
+      {sending && <ZWhatsApp data={sending} onClose={() => setSending(null)} />}
     </div>
   );
 }
 
 /** Rapports Z de la période : un par clôture, numérotés, non modifiables ; total par jour. */
-function ZReportsCard({ reports }: { reports: ZReport[] }) {
+function ZReportsCard({ reports, onSend }: { reports: ZReport[]; onSend: (d: ZData) => void }) {
   const { settings } = useApp();
   if (reports.length === 0) return null;
   const days = new Map<string, { count: number; sales: number; returns: number; net: number; difference: number }>();
@@ -221,6 +225,7 @@ function ZReportsCard({ reports }: { reports: ZReport[] }) {
                 <td className="num"><strong>{money(z.data.net_total)}</strong></td>
                 <td className="num">{money(z.data.cash.difference ?? 0)}</td>
                 <td className="actions">
+                  <WhatsAppButton icon onClick={() => onSend(z.data)} />
                   <button className="icon-btn" title={tl("Imprimer (ticket)")} onClick={() => printZReport(z.data, "Z", settings)}><Printer size={16} /></button>
                   <button className="btn btn-sm" title={tl("Imprimer en A4")} onClick={() => printZReport(z.data, "Z", settings, true)}>A4</button>
                 </td>

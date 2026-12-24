@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useApp } from "../context/AppContext";
 import { Badge, Empty, PageHeader } from "../components/ui";
 import { SaleDetailModal } from "../components/SaleDetail";
+import { CreditNoteWhatsApp, ReturnWhatsApp, WhatsAppButton } from "../components/WhatsAppSend";
 import { addDays, dateTime, isoDate, money, paymentLabel } from "../lib/format";
 import { printCreditNote, printReturn } from "../lib/receipt";
 import type { CreditNote, Sale, SaleReturn } from "../types";
@@ -20,6 +21,8 @@ export default function ReturnsPage() {
   const [notes, setNotes] = useState<CreditNote[]>([]);
   const [search, setSearch] = useState("");
   const [sale, setSale] = useState<Sale | null>(null);
+  const [sendReturn, setSendReturn] = useState<SaleReturn | null>(null);
+  const [sendNote, setSendNote] = useState<CreditNote | null>(null);
 
   const load = useCallback(() => {
     if (tab === "returns") api.listReturns({ from, to }).then(setReturns).catch(toast.error);
@@ -79,6 +82,7 @@ export default function ReturnsPage() {
                       <td className="num"><strong>{money(r.total)}</strong></td>
                       <td>{r.approved_by_name ?? "—"}</td>
                       <td className="actions">
+                        <WhatsAppButton icon onClick={() => setSendReturn(r)} />
                         <button className="icon-btn" title={tl("Réimprimer")} onClick={() => printReturn(r, settings)}><Printer size={16} /></button>
                       </td>
                     </tr>
@@ -115,7 +119,10 @@ export default function ReturnsPage() {
                         </td>
                         <td className="actions">
                           {n.status === "active" && !expired && (
-                            <button className="icon-btn" title={tl("Réimprimer le bon")} onClick={() => printCreditNote(n, settings)}><Printer size={16} /></button>
+                            <>
+                              <WhatsAppButton icon onClick={() => setSendNote(n)} />
+                              <button className="icon-btn" title={tl("Réimprimer le bon")} onClick={() => printCreditNote(n, settings)}><Printer size={16} /></button>
+                            </>
                           )}
                         </td>
                       </tr>
@@ -127,6 +134,8 @@ export default function ReturnsPage() {
           </div>
         </>
       )}
+      {sendReturn && <ReturnWhatsApp ret={sendReturn} onClose={() => setSendReturn(null)} />}
+      {sendNote && <CreditNoteWhatsApp note={sendNote} onClose={() => setSendNote(null)} />}
       {sale && <SaleDetailModal sale={sale} onClose={() => setSale(null)} onChanged={() => load()} />}
     </div>
   );
