@@ -1083,6 +1083,98 @@ export interface Breakdown {
   margin: number;
 }
 
+// ───────────── Inventaire guidé (0.46) ─────────────
+
+export interface Inventory {
+  id: number;
+  number: string;
+  name: string;
+  scope: "all" | "floor" | "fixture" | "category";
+  scope_id: number | null;
+  status: "open" | "applied" | "cancelled";
+  note: string | null;
+  created_by_name: string | null;
+  created_at: string;
+  closed_by_name: string | null;
+  closed_at: string | null;
+  /** Lignes à compter et comptées (un article rangé à deux endroits fait deux lignes). */
+  total: number;
+  counted: number;
+  missing_value: number | null;
+  surplus_value: number | null;
+}
+
+export interface InventoryOverview {
+  inventory: Inventory;
+  fixtures: { fixture_id: number | null; code: string | null; name: string | null; floor_name: string | null; total: number; counted: number; recount: number }[];
+}
+
+/** Ligne à compter : jamais le stock attendu. */
+export interface InventoryRow {
+  product_id: number;
+  variant_id: number | null;
+  location_id: number | null;
+  name: string;
+  color: string | null;
+  size: string | null;
+  unit: string;
+  barcode: string | null;
+  image_id: number | null;
+  fixture_id: number | null;
+  fixture_code: string | null;
+  fixture_name: string | null;
+  etage: string | null;
+  rangee: string | null;
+  quantity: number | null;
+  recount: boolean;
+  user_id: number | null;
+  user_name: string | null;
+  counted_at: string | null;
+  packagings: { name: string; quantity: number }[];
+  places: number;
+}
+
+export interface InventorySheet {
+  rows: InventoryRow[];
+  total: number;
+}
+
+export interface InventoryFilter {
+  fixture_id?: number;
+  unplaced?: boolean;
+  product_id?: number;
+  search?: string;
+  todo?: boolean;
+  full?: boolean;
+}
+
+export interface ReviewLine {
+  product_id: number;
+  variant_id: number | null;
+  name: string;
+  color: string | null;
+  size: string | null;
+  unit: string;
+  status: "diff" | "incomplete" | "recount" | "uncounted";
+  expected: number;
+  counted: number | null;
+  diff: number | null;
+  value: number | null;
+  sold_after: boolean;
+  places: { location_id: number | null; bloc: string | null; etage: string | null; rangee: string | null; fixture_name: string | null; quantity: number | null; recount: boolean }[];
+}
+
+export interface InventoryReview {
+  inventory: Inventory;
+  lines: ReviewLine[];
+  counted: number;
+  exact: number;
+  missing_value: number;
+  surplus_value: number;
+  uncounted: number;
+  uncounted_zero: number;
+}
+
 /** Bilan d'une journée (retours déduits), envoyé le soir au propriétaire. */
 export interface DaySummary {
   date: string;

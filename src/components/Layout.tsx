@@ -2,6 +2,7 @@ import { Fragment, lazy, Suspense, useEffect, useState, type ReactNode } from "r
 import { LanguageSwitch } from "./LanguageSwitch";
 import { NavLink, useLocation } from "react-router-dom";
 import {
+  ClipboardList,
   LayoutDashboard,
   ShoppingCart,
   Receipt,
@@ -36,6 +37,8 @@ import {
   UserRound,
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
+import { api } from "../api";
+import { every } from "../lib/visibility";
 import { LicenceBanner, UpdateBanner } from "./LicenceBanner";
 import { PhoneBanners } from "./PhoneBanners";
 import { isMobileApp } from "../lib/transport";
@@ -95,6 +98,8 @@ const NAV: { title: string; items: NavItem[] }[] = [
       { to: "/promotions", label: tl("Promotions"), icon: <BadgePercent size={18} />, roles: M },
       { to: "/locations", label: tl("Plan de la boutique"), short: tl("Plan"), icon: <LayoutGrid size={18} />, roles: M },
       { to: "/stock", label: tl("Stock & inventaire"), short: tl("Stock"), icon: <Boxes size={18} />, roles: M },
+      // Affiché quand un inventaire est en cours : tout le personnel compte.
+      { to: "/inventory", label: tl("Inventaire en cours"), short: tl("Inventaire"), icon: <ClipboardList size={18} />, roles: A },
       { to: "/purchases", label: tl("Achats / réceptions"), icon: <Truck size={18} />, roles: M },
       { to: "/suppliers", label: tl("Fournisseurs"), icon: <Factory size={18} />, roles: M },
     ],
@@ -127,6 +132,17 @@ export function Layout({ children }: { children: ReactNode }) {
     window.scrollTo(0, 0);
     document.querySelector(".content")?.scrollTo(0, 0);
   }, [location.pathname]);
+  // Inventaire en cours : entrée du menu pour tout le personnel (serveur avant la 0.46 : rien).
+  const [counting, setCounting] = useState(false);
+  const userId = user?.id;
+  useEffect(() => {
+    if (!userId) return;
+    let live = true;
+    const check = () => api.inventoryList(true).then((l) => live && setCounting(l.length > 0)).catch(() => live && setCounting(false));
+    check();
+    const stop = every(5 * 60_000, check);
+    return () => { live = false; stop(); };
+  }, [userId, location.pathname, location.search]);
   // Fiches ou réception enregistrées par l'assistant boutique : la liste affichée est relue.
   const [saved, setSaved] = useState(0);
   useEffect(() => {
@@ -184,7 +200,8 @@ export function Layout({ children }: { children: ReactNode }) {
     .toUpperCase();
 
   const collapsed = collapsedPref && !isMobile;
-  const allowed = NAV.flatMap((g) => g.items).filter((i) => i.roles.includes(user.role));
+  const shown = (i: NavItem) => i.roles.includes(user.role) && (i.to !== "/inventory" || counting);
+  const allowed = NAV.flatMap((g) => g.items).filter(shown);
   const tabs = (MOBILE_TABS[user.role] ?? []).map((to) => allowed.find((i) => i.to === to)).filter((i): i is NavItem => !!i);
   const current = allowed.find((i) => location.pathname.startsWith(i.to));
 
@@ -229,7 +246,7 @@ export function Layout({ children }: { children: ReactNode }) {
 
         <nav className="nav">
           {NAV.map((group) => {
-            const items = group.items.filter((i) => i.roles.includes(user.role));
+            const items = group.items.filter(shown);
             if (!items.length) return null;
             return (
               <div key={group.title} className="nav-group">

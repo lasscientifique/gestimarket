@@ -28,6 +28,11 @@ import type {
   CloudStatus,
   Customer,
   DaySummary,
+  Inventory,
+  InventoryFilter,
+  InventoryOverview,
+  InventoryReview,
+  InventorySheet,
   Dashboard,
   Order,
   OrderCancelInput,
@@ -417,6 +422,20 @@ export const api = {
 
   // Rapports & système
   dashboard: () => call<Dashboard>("dashboard"),
+  // ───── Inventaire guidé ─────
+  inventoryList: (brief = false) => call<Inventory[]>("inventory_list", { brief }),
+  inventoryCreate: (input: { scope: Inventory["scope"]; scope_id: number | null }) => call<Inventory>("inventory_create", { input }),
+  inventoryOverview: (id: number) => call<InventoryOverview>("inventory_overview", { id }),
+  inventorySheet: (id: number, filter: InventoryFilter) => call<InventorySheet>("inventory_sheet", { id, filter }),
+  inventoryCount: (input: { inventory_id: number; product_id: number; variant_id: number | null; location_id: number | null; quantity: number; add: boolean }) =>
+    call<InventorySheet>("inventory_count", { input }),
+  inventoryUncount: (input: { inventory_id: number; product_id: number; variant_id: number | null; location_id: number | null }) =>
+    call<InventorySheet>("inventory_uncount", { input }),
+  inventoryReview: (id: number) => call<InventoryReview>("inventory_review", { id }),
+  inventoryZero: (id: number, items: { product_id: number; variant_id: number | null }[]) => call<InventoryReview>("inventory_zero", { id, items }),
+  inventoryApply: (id: number, pin: string) => call<InventoryReview>("inventory_apply", { id, pin }),
+  inventoryCancel: (id: number) => call<void>("inventory_cancel", { id }),
+
   daySummary: (date: string) => call<DaySummary>("day_summary", { date }),
   salesReport: (from: string, to: string) => call<SalesReport>("sales_report", { from, to }),
   listAuditLog: (filter: { search?: string; from?: string; to?: string; limit?: number; user_id?: number } = {}) =>

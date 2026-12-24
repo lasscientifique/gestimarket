@@ -410,6 +410,35 @@ button.pick-item:hover { border-color: var(--accent); background: var(--accent-t
 .pie-layout { display: flex; align-items: center; gap: 18px; }
 .bars { display: flex; flex-direction: column; gap: 12px; }
 .refund-lines { border-top: 1px dashed var(--border); padding-top: 6px; }
+/* Inventaire guidé (0.46) : grandes lignes à toucher, sur téléphone d'abord */
+.inv-progress { height: 8px; border-radius: 99px; background: var(--surface-3); overflow: hidden; margin: 6px 0 10px; }
+.inv-progress span { display: block; height: 100%; background: var(--accent); border-radius: 99px; transition: width 0.3s; }
+.inv-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; }
+.inv-card { margin: 0; }
+.inv-scopes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+.inv-scopes .btn { justify-content: center; min-height: 46px; }
+.inv-bar .search-box { flex: 1 1 220px; }
+.inv-fixtures { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr)); gap: 10px; }
+.inv-fixture { display: flex; align-items: center; gap: 12px; padding: 12px; text-align: left; color: var(--text); font: inherit; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); cursor: pointer; }
+.inv-fixture:hover { border-color: var(--accent); }
+.inv-fixture.done { background: var(--surface-2); }
+.inv-code { display: grid; place-items: center; min-width: 48px; height: 48px; padding: 0 6px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-strong); font-weight: 750; }
+.inv-fixture-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.inv-fixture-text .inv-progress { margin: 4px 0 0; height: 5px; }
+.inv-rows { display: flex; flex-direction: column; }
+.inv-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 58px; padding: 9px 14px; text-align: left; color: var(--text); font: inherit; background: none; border: 0; border-bottom: 1px solid var(--border); cursor: pointer; }
+.inv-row:last-child { border-bottom: 0; }
+.inv-row:hover { background: var(--surface-2); }
+.inv-row.static { cursor: default; flex-wrap: wrap; }
+.inv-row.static:hover { background: none; }
+.inv-row-text { flex: 1 1 160px; min-width: 0; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+.inv-todo { color: var(--accent-strong); font-weight: 650; white-space: nowrap; }
+:root[data-theme="dark"] .inv-todo, :root[data-theme="dark"] .inv-code { color: var(--accent); }
+.inv-diff { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.inv-section { padding: 12px 14px 4px; margin: 0; }
+.inv-hint { padding: 0 14px 6px; margin: 0; }
+.inv-more { padding: 10px 14px; margin: 0; }
+.inv-where { margin-top: 0; }
 /* Messages WhatsApp prêts à envoyer (0.46) */
 a.btn.disabled { opacity: 0.5; pointer-events: none; }
 .wa-preview { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 38vh; overflow-y: auto; margin-top: 10px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); font-size: 13.5px; line-height: 1.5; }

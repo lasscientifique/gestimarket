@@ -27,6 +27,7 @@ const PostePage = lazy(() => import("./pages/Poste"));
 const ProductsPage = lazy(() => import("./pages/Products"));
 const CategoriesPage = lazy(() => import("./pages/Categories"));
 const StockPage = lazy(() => import("./pages/Stock"));
+const InventoryPage = lazy(() => import("./pages/Inventory"));
 const PurchasesPage = lazy(() => import("./pages/Purchases"));
 const SuppliersPage = lazy(() => import("./pages/Suppliers"));
 const CustomersPage = lazy(() => import("./pages/Customers"));
@@ -166,6 +167,7 @@ function MainApp() {
         <Route path="/products" element={<Guard roles={MANAGERS}><ProductsPage /></Guard>} />
         <Route path="/categories" element={<Guard roles={MANAGERS}><CategoriesPage /></Guard>} />
         <Route path="/stock" element={<Guard roles={MANAGERS}><StockPage /></Guard>} />
+        <Route path="/inventory" element={<Guard roles={ALL}><InventoryPage /></Guard>} />
         <Route path="/purchases" element={<Guard roles={MANAGERS}><PurchasesPage /></Guard>} />
         <Route path="/suppliers" element={<Guard roles={MANAGERS}><SuppliersPage /></Guard>} />
         <Route path="/reports" element={<Guard roles={ADMIN}><ReportsPage /></Guard>} />

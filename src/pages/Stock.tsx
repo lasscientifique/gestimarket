@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { SlidersHorizontal, Download, Boxes, AlertTriangle, PackageX, Coins } from "lucide-react";
+import { Link } from "react-router-dom";
+import { ClipboardList, SlidersHorizontal, Download, Boxes, AlertTriangle, PackageX, Coins } from "lucide-react";
 import { api } from "../api";
 import { useApp } from "../context/AppContext";
 import { Badge, Empty, Field, LocationBadge, Modal, PageHeader, StatCard, Thumb, useShowMore } from "../components/ui";
@@ -54,8 +55,11 @@ export default function StockPage() {
         title={tl("Stock & inventaire")}
         subtitle={tl("Suivez les niveaux de stock, les alertes et l'historique des mouvements.")}
         actions={
-          <button className="btn btn-primary" onClick={() => setAdjust("pick")}>
-            <SlidersHorizontal size={16} />  {tl("Ajuster / inventorier")}</button>
+          <>
+            <button className="btn" onClick={() => setAdjust("pick")}>
+              <SlidersHorizontal size={16} />  {tl("Ajuster / inventorier")}</button>
+            <Link className="btn btn-primary" to="/inventory"><ClipboardList size={16} />  {tl("Inventaire guidé")}</Link>
+          </>
         }
       />
 
