@@ -13,7 +13,7 @@ const SCREENS = [
   ["pos", "pos", "cashier"], ["my_dashboard", "my-dashboard", "cashier"], ["dashboard", "dashboard", "admin"],
   ["sales", "sales", "admin"], ["cash", "cash", "admin"], ["returns", "returns", "admin"], ["customers", "customers", "admin"],
   ["promotions", "promotions", "admin"], ["products", "products", "admin"], ["categories", "categories", "admin"],
-  ["stock", "stock", "admin"], ["purchases", "purchases", "admin"], ["suppliers", "suppliers", "admin"],
+  ["stock", "stock", "admin"], ["inventory", "inventory", "admin"], ["purchases", "purchases", "admin"], ["suppliers", "suppliers", "admin"],
   ["locations", "locations", "admin"], ["finder", "finder", "admin"], ["reports", "reports", "admin"],
   ["payments", "payments", "admin"], ["users", "users", "admin"], ["audit", "audit", "admin"],
   ["poste", "poste", "admin"], ["settings", "settings", "admin"],

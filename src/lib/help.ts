@@ -17,7 +17,10 @@ export const PAGE_HELP: Record<string, PageHelp> = {
       tl("Comparez le chiffre d'affaires du jour à celui de la veille (flèche verte ou rouge)."),
       tl("Cliquez sur « Voir tout » ou « Gérer le stock » pour agir directement."),
     ],
-    tips: [tl("Les chiffres se mettent à jour automatiquement toutes les minutes ; « Actualiser » force la mise à jour.")],
+    tips: [
+      tl("Les chiffres se mettent à jour automatiquement toutes les minutes ; « Actualiser » force la mise à jour."),
+      tl("« Envoyer le bilan » (administrateur) prépare le résumé de la journée dans WhatsApp : ventes, retours, marge, encaissements, ruptures."),
+    ],
   },
   pos: {
     title: tl("Caisse"),
@@ -27,7 +30,7 @@ export const PAGE_HELP: Record<string, PageHelp> = {
       tl("Scannez les articles avec la douchette, avec la caméra du téléphone / de la tablette (bouton appareil photo), ou touchez les vignettes. Tapez « 3*code » pour en ajouter 3 d'un coup."),
       tl("F4 : associer un client (obligatoire pour une vente à crédit)."),
       tl("F9 : encaisser. Choisissez le moyen de paiement ; « Paiement partiel » permet de combiner plusieurs moyens."),
-      tl("Imprimez le ticket, puis « Nouvelle vente »."),
+      tl("Imprimez le ticket ou envoyez-le par WhatsApp, puis « Nouvelle vente »."),
     ],
     tips: [
       tl("F2 : revenir à la recherche · F8 : tickets en attente · Ctrl+K : où se trouve un produit ?"),
@@ -57,7 +60,7 @@ export const PAGE_HELP: Record<string, PageHelp> = {
     title: tl("Historique des ventes"),
     purpose: tl("Retrouver une vente, la consulter, réimprimer son ticket ou l'annuler (gérant)."),
     steps: [tl("Choisissez la période."), tl("Cherchez par n° de ticket, nom de client, ID de transaction Orange Money ou téléphone."), tl("Double-cliquez sur une vente pour le détail.")],
-    tips: [tl("Un caissier ne voit que ses propres ventes."), tl("L'annulation remet les articles en stock et annule la dette du client ; le motif est obligatoire et tracé.")],
+    tips: [tl("« Envoyer par WhatsApp », dans le détail d'une vente, prépare le ticket pour le client, sans papier."), tl("Un caissier ne voit que ses propres ventes."), tl("L'annulation remet les articles en stock et annule la dette du client ; le motif est obligatoire et tracé.")],
   },
   cash: {
     title: tl("Sessions de caisse"),
@@ -70,6 +73,7 @@ export const PAGE_HELP: Record<string, PageHelp> = {
     tips: [
       tl("Les paiements Orange Money et carte n'entrent pas dans le tiroir : ils sont détaillés à part."),
       tl("Rapport X : les chiffres de la caisse en cours, sans la fermer. Rapport Z : imprimé et figé à chaque clôture, numéroté, impossible à modifier."),
+      tl("Le bouton WhatsApp d'un rapport Z prépare le bilan de la caisse pour la propriétaire, sans la marge."),
     ],
   },
   returns: {
@@ -100,7 +104,10 @@ export const PAGE_HELP: Record<string, PageHelp> = {
     title: tl("Clients"),
     purpose: tl("Suivre les clients réguliers : achats, dettes (crédit), règlements et points de fidélité."),
     steps: [tl("Créez le client (nom, téléphone)."), tl("Un gérant fixe son plafond de crédit (0 = crédit interdit)."), tl("Encaissez ses règlements avec le bouton « main avec pièces ».")],
-    tips: [tl("Le relevé de compte liste tous les achats et règlements.")],
+    tips: [
+      tl("Le relevé de compte liste tous les achats et règlements."),
+      tl("Dette à réclamer : « Rappeler la dette par WhatsApp » (gestionnaire, administrateur) prépare un message poli ; la date du dernier rappel reste affichée."),
+    ],
   },
   orders: {
     title: tl("Commandes à l'avance"),
@@ -166,8 +173,23 @@ export const PAGE_HELP: Record<string, PageHelp> = {
   stock: {
     title: tl("Stock & inventaire"),
     purpose: tl("Surveiller les niveaux de stock, les dates de péremption et l'historique de tous les mouvements."),
-    steps: [tl("Onglet Alertes : produits à réapprovisionner."), tl("Onglet Péremption : produits à vendre en priorité ou à retirer."), tl("« Ajuster / inventorier » : saisir la quantité comptée, une perte ou un retour.")],
+    steps: [tl("Onglet Alertes : produits à réapprovisionner."), tl("Onglet Péremption : produits à vendre en priorité ou à retirer."), tl("« Ajuster / inventorier » : saisir la quantité comptée, une perte ou un retour."), tl("« Inventaire guidé » : compter un meuble, un niveau, une catégorie ou toute la boutique, à plusieurs.")],
     tips: [tl("Chaque ajustement est tracé (qui, quand, pourquoi) dans les mouvements et le journal d'activité.")],
+  },
+  inventory: {
+    title: tl("Inventaire guidé"),
+    purpose: tl("Vérifier que le stock du logiciel correspond à ce qu'il y a vraiment en rayon : on compte meuble par meuble, GestiMarket montre les manquants et les surplus, un responsable valide."),
+    steps: [
+      tl("Un responsable touche « Nouvel inventaire » et choisit un meuble, un niveau, une catégorie ou toute la boutique."),
+      tl("Chacun ouvre « Compter » sur son téléphone ou sur un poste, choisit un meuble, scanne ou touche chaque article, puis tape la quantité trouvée (cartons et unités ensemble)."),
+      tl("« Écarts et validation » : recomptez les lignes douteuses, puis validez avec le code PIN d'un gestionnaire ou de l'administrateur. Le stock est corrigé tout de suite."),
+    ],
+    tips: [
+      tl("La vente continue pendant l'inventaire. Si le stock d'un article bouge entre deux comptages, GestiMarket demande de le recompter."),
+      tl("Le stock attendu n'est pas montré pendant le comptage : on écrit ce qu'on voit vraiment."),
+      tl("Sans téléphone : « Feuille à imprimer » donne une page par meuble, à remplir au stylo puis à saisir."),
+      tl("Un article oublié garde son stock. Il est listé à part, avec un bouton « Zéro » s'il n'y en a vraiment plus."),
+    ],
   },
   purchases: {
     title: tl("Achats / réceptions"),
@@ -184,6 +206,10 @@ export const PAGE_HELP: Record<string, PageHelp> = {
     title: tl("Rapports"),
     purpose: tl("Analyser l'activité sur une période : ventes, marge, TVA, moyens de paiement, catégories, caissiers, meilleurs produits."),
     steps: [tl("Choisissez une période (boutons rapides ou dates)."), tl("Imprimez ou exportez vers Excel.")],
+    tips: [
+      tl("Les retours sont déduits le jour où l'article est rendu, comme dans le rapport Z : le chiffre d'affaires affiché est net."),
+      tl("Par caissier, un retour est déduit chez la personne qui avait fait la vente. Un article rendu abîmé est une perte : son coût reste compté."),
+    ],
   },
   payments: {
     title: tl("Paiements mobiles"),
@@ -303,6 +329,8 @@ export const TIPS: Record<string, string> = {
     tl("Pose en une fois plusieurs gondoles sur le plan. Exemple : rayons A à C, étages 1 à 5, cases 1 à 6 = 3 rayons de 30 cases."),
   import: tl("Importez votre catalogue depuis Excel (CSV). Téléchargez le modèle pour connaître les colonnes : catégorie, sous-catégorie, bloc, étage, rangée…"),
   labels: tl("Imprime des étiquettes code-barres ou QR code (planche A4) ou des étiquettes de rayon (prix + emplacement) pour les produits cochés."),
+  inventory_count: tl("Scannez l'article (douchette ou caméra) ou tapez son nom. Un article scanné ailleurs qu'à sa place s'ouvre quand même, avec l'endroit prévu par le plan. « Ajouter » additionne à ce qui est déjà compté, « Recompter » le remplace."),
+  whatsapp_messages: tl("GestiMarket écrit le message et ouvre WhatsApp ; c'est vous qui appuyez sur Envoyer. Le message part du WhatsApp de cet appareil, sans frais de GestiMarket."),
   cash_close: tl("Comptez les espèces du tiroir et saisissez le total : le logiciel compare au montant attendu et enregistre l'écart."),
   cash_movement: tl("Enregistrez toute sortie d'espèces (dépense, versement à la banque) ou entrée (appoint de monnaie) pour que la caisse reste juste."),
   credit_limit: tl("Montant maximum de dette autorisé pour ce client. 0 = vente à crédit interdite. Seul un gérant peut le modifier."),

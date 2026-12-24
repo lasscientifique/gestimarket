@@ -33,8 +33,27 @@ With the **PRO** and **BUSINESS** plans, the shop shows the products it chooses 
 ## Stock
 
 - **Alerts**: products under the threshold or out of stock, and products expiring soon (Stock & inventory, dashboard).
-- **Adjust**: loss, breakage, inventory. Each movement is recorded with its author.
+- **Adjust**: loss, breakage, correction of a single item. Each movement is recorded with its author.
 - **Purchases**: Purchases / deliveries → new supplier delivery. Stock goes up and the average purchase price (WAC) is recomputed.
+
+## Guided stocktake
+
+Count the shop without closing it: **Stock & inventory → Guided stocktake**. Start with a single fixture, a few minutes are enough.
+
+1. A manager or the administrator taps **New stocktake** and chooses **a fixture**, **a level**, **a category** or **the whole shop**. While a stocktake is open, the **Stocktake in progress** menu appears for all the staff.
+2. Everyone taps **Count** on their phone, tablet or a workstation, chooses a fixture, then **scans** or taps each item and types the quantity found. Cartons and units are typed together (2 cartons + 5); colours and sizes are counted one by one. **Next** moves on to the following item.
+3. The fixture shows its progress (12 of 18). You can stop and resume later, or count with several people at the same time.
+4. A manager opens **Differences and approval**: missing and surplus items, with their value at purchase price. They recount doubtful lines, then **Approve** with their PIN. The stock is corrected at once and the stocktake can no longer be changed.
+
+**Good to know**:
+
+- **The expected stock is not shown** while counting: you write what you see. Only managers and the administrator see the differences.
+- **Sales go on.** Only the difference found at the time of counting is applied: a later sale changes nothing. If an item's stock moves between two places, or because of a loss or a correction, the item becomes **To recount**.
+- An item **stored in two places** (shelf and storeroom) is counted in both. If a place is missing, it is **Incomplete** and does not change.
+- An item **without a location** is counted in one go: everything in the shop and the storeroom.
+- An item **not counted** keeps its stock. It is listed separately; if there really is none left, tap **Zero**.
+- **Without a phone**: **Sheet to print** gives one page per fixture, to fill in by pen and then type in.
+- The list of differences can be printed and exported to Excel, even after approval. In the stock movements, each correction carries the stocktake number.
 
 ## Shop plan
 

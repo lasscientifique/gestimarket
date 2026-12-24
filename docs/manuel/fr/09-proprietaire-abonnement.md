@@ -12,6 +12,12 @@ Avec le compte Eden Dev de la boutique (e-mail et mot de passe), sur n'importe q
 
 La connexion reste ouverte sur le téléphone ; « Se déconnecter » l'efface.
 
+## Le bilan du soir par WhatsApp
+
+Sur le tableau de bord, l'administrateur touche **Envoyer le bilan** : ventes, retours, net, marge, encaissements par moyen, versements des clients, écart de caisse et articles en rupture, dans un message court. Choisissez le jour, puis **Ouvrir WhatsApp** et appuyez sur Envoyer. Le numéro qui le reçoit se règle dans Paramètres → Ventes → **Messages WhatsApp**.
+
+Une personne en caisse peut envoyer le bilan de **sa** caisse depuis son rapport Z, sans la marge.
+
 ## Compte de la boutique : WhatsApp, e-mail, mot de passe
 
 - **Avec un numéro WhatsApp** (quand Eden Dev l'a ouvert) : à la création du compte, choisissez « Avec mon numéro WhatsApp ». L'indicatif vient du pays de la boutique (+223 pour le Mali) ; tapez le numéro tel quel (70 00 00 00). Un **code à 6 chiffres arrive sur WhatsApp** : tapez-le pour terminer. Le compte a aussi un mot de passe. Si GestiMarket le demande, touchez d'abord « **Écrire à GestiMarket** » : WhatsApp s'ouvre avec le message « GestiMarket » prêt, envoyez-le, puis demandez le code (il vous est répondu sur WhatsApp).

@@ -4,14 +4,14 @@
 
 1. **Ouvrir la caisse** : Sessions de caisse → Ouvrir, en déclarant le fond de caisse.
 2. **Encaisser** chaque client (ci-dessous).
-3. **Fermer la caisse** le soir : comptez les espèces, GestiMarket calcule l'écart. Le rapport Z de la journée est numéroté et ne peut plus être modifié.
+3. **Fermer la caisse** le soir : comptez les espèces, GestiMarket calcule l'écart. Le rapport Z de la journée est numéroté et ne peut plus être modifié. Le bouton WhatsApp, sur la ligne du rapport Z, prépare le **bilan de la caisse** pour la propriétaire (sans la marge).
 
 ## Encaisser un client
 
 1. **Scanner** les articles : douchette, caméra du téléphone (bouton appareil photo), ou toucher les vignettes. Tapez `3*code` pour ajouter 3 articles d'un coup.
 2. **Client** (facultatif) : F4. Obligatoire pour une vente sur le compte client.
 3. **Encaisser** : F9. Choisissez le moyen de paiement. « Paiement partiel » combine plusieurs moyens (espèces + Orange Money…).
-4. **Ticket** : imprimez-le, puis « Nouvelle vente ».
+4. **Ticket** : imprimez-le ou envoyez-le par WhatsApp, puis « Nouvelle vente ».
 
 | Touche | Action |
 |---|---|
@@ -20,6 +20,15 @@
 | F8 | Tickets mis en attente |
 | F9 ou F12 | Encaisser |
 | Ctrl + K | Où est ce produit ? (partout) |
+
+## Ticket par WhatsApp
+
+À la fin de la vente, **Envoyer par WhatsApp** prépare le ticket en message : articles, total, paiement, monnaie rendue. Le même bouton existe dans l'**historique des ventes**, les **retours** et les **avoirs** (avec le code de l'avoir).
+
+- Vérifiez le numéro du client, puis **Ouvrir WhatsApp**. Le message est prêt : **appuyez vous-même sur Envoyer**. GestiMarket ne sait pas si le message est parti.
+- Client de passage : tapez son numéro. Il n'est **pas gardé**, sauf si vous cochez **Créer sa fiche client avec ce numéro**. Laissé vide, vous choisissez le contact dans WhatsApp.
+- Le message part du WhatsApp ouvert sur l'appareil (téléphone, ou WhatsApp sur le PC), sans frais de GestiMarket.
+- Un très long ticket est raccourci (« … et 12 autre(s) article(s) ») ; le total est toujours là.
 
 ## Article sans fiche (article libre)
 
@@ -56,6 +65,10 @@ Le bouton « Autres caisses » montre en direct les tickets des collègues. Un c
 ## Retours et avoirs
 
 Historique des ventes ou Retours & avoirs : choisissez la vente, les articles rendus, puis le remboursement : espèces, **avoir** (bon numéroté, payable en caisse) ou sur le compte du client. Un article abîmé n'est pas remis en stock.
+
+**Dans les chiffres** : le tableau de bord et les rapports déduisent un retour **le jour où l'article est rendu**, comme le rapport Z. Le chiffre d'affaires affiché est donc **net** ; les ventes avant retours et l'argent rendu sont montrés à côté. Dans les ventes par caissier, le retour est déduit chez la personne qui avait vendu. Un article rendu abîmé est une perte : son coût reste compté (« Articles rendus abîmés »).
+
+Jusqu'à la version 0.45, les retours n'étaient pas déduits des rapports. Un ancien mois avec des retours affiche donc aujourd'hui un chiffre **plus bas** qu'avant : c'est le chiffre juste.
 
 ## Commandes à l'avance
 

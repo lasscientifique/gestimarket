@@ -4,14 +4,14 @@
 
 1. **Open the till**: Till sessions → Open, declaring the opening float.
 2. **Serve** each customer (below).
-3. **Close the till** in the evening: count the cash, GestiMarket computes the difference. The day's Z report is numbered and can no longer be changed.
+3. **Close the till** in the evening: count the cash, GestiMarket computes the difference. The day's Z report is numbered and can no longer be changed. The WhatsApp button on the Z report line prepares the **till summary** for the owner (without the margin).
 
 ## Serving a customer
 
 1. **Scan** the items: barcode scanner, phone camera (camera button), or tap the tiles. Type `3*code` to add 3 items at once.
 2. **Customer** (optional): F4. Required for a sale on the customer account.
 3. **Take payment**: F9. Choose the payment method. “Partial payment” combines several methods (cash + Orange Money…).
-4. **Receipt**: print it, then “New sale”.
+4. **Receipt**: print it or send it by WhatsApp, then “New sale”.
 
 | Key | Action |
 |---|---|
@@ -20,6 +20,15 @@
 | F8 | Tickets on hold |
 | F9 or F12 | Take payment |
 | Ctrl + K | Where is this product? (everywhere) |
+
+## Receipt by WhatsApp
+
+At the end of the sale, **Send by WhatsApp** prepares the receipt as a message: items, total, payment, change. The same button is in the **sales history**, on **returns** and on **credit notes** (with the credit note code).
+
+- Check the customer's number, then **Open WhatsApp**. The message is ready: **press Send yourself**. GestiMarket does not know whether the message was sent.
+- Walk-in customer: type their number. It is **not kept**, unless you tick **Create their customer record with this number**. Left empty, you choose the contact in WhatsApp.
+- The message goes from the WhatsApp open on the device (phone, or WhatsApp on the PC), with no charge from GestiMarket.
+- A very long receipt is shortened (“… and 12 more item(s)”); the total is always there.
 
 ## Item without a sheet (free item)
 
@@ -56,6 +65,10 @@ The “Other tills” button shows colleagues' tickets live. A customer can be *
 ## Returns and credit notes
 
 Sales history or Returns & credit notes: choose the sale, the returned items, then the refund: cash, **credit note** (numbered voucher, payable at the till) or on the customer's account. A damaged item is not put back in stock.
+
+**In the figures**: the dashboard and the reports deduct a return **on the day the item is given back**, like the Z report. The revenue shown is therefore **net**; sales before returns and money given back are shown next to it. In sales by cashier, the return is deducted from the person who made the sale. An item returned damaged is a loss: its cost stays counted (“Items returned damaged”).
+
+Up to version 0.45, returns were not deducted from the reports. An old month with returns therefore shows a **lower** figure today than before: this is the correct figure.
 
 ## Advance orders
 

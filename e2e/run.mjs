@@ -948,6 +948,79 @@ try {
   }
   await helpPage.close();
 
+  // ── 0.46 « Gestion au quotidien » : inventaire guidé compté par la caissière sur un téléphone, écarts validés
+  //    par l'administrateur, retours déduits des rapports, messages WhatsApp prêts à envoyer.
+  try {
+    const boss = await login();
+    const counterToken = (await rpc("login", { username: "caisse1", pin: caisse.pin })).token;
+    const stockOf = async (id) => (await rpc("get_product", { id }, boss)).stock;
+    const planNow = await rpc("plan_get", {}, boss);
+    const shelf = planNow.fixtures.find((f) => f.storage && f.product_count > 0) ?? planNow.fixtures.find((f) => f.storage);
+    const slot = (await rpc("plan_fixture_contents", { id: shelf.id }, boss)).slots[0];
+    const savon = await rpc("save_product", { id: null, input: { name: "Savon E2E 200 g", purchase_price: 250, sale_price: 400, initial_stock: 20 } }, boss);
+    const sucre = await rpc("save_product", { id: null, input: { name: "Sucre E2E 1 kg", purchase_price: 500, sale_price: 700, initial_stock: 9 } }, boss);
+    for (const p of [savon, sucre]) await rpc("plan_put", { input: { product_id: p.id, location_id: slot.id } }, boss);
+
+    const refused = await rpc("inventory_create", { input: { scope: "all", scope_id: null } }, counterToken).then(() => "acceptée", (e) => e.message);
+    check("inventaire : une caissière ne peut pas en ouvrir un", refused !== "acceptée", refused);
+    const inv = await rpc("inventory_create", { input: { scope: "fixture", scope_id: shelf.id } }, boss);
+    const sheet = await rpc("inventory_sheet", { id: inv.id, filter: { full: true } }, counterToken);
+    const keys = Object.keys(sheet.rows[0] ?? {});
+    check("inventaire : la feuille de comptage ne donne ni stock ni prix d'achat", sheet.rows.length >= 2 && !keys.some((k) => /stock|expected|cost|price|value/.test(k)), keys.join(", "));
+    const noReview = await rpc("inventory_review", { id: inv.id }, counterToken).then(() => "acceptée", (e) => e.message);
+    check("inventaire : écarts refusés à la caissière, même par le réseau", noReview !== "acceptée", noReview);
+
+    const counting = await device(browser, { name: "comptage", url: PUB, token: counterToken, viewport: { width: 390, height: 844 }, mobile: true });
+    await counting.evaluate(() => (location.hash = "#/inventory"));
+    await counting.getByRole("button", { name: "Compter", exact: true }).first().click({ timeout: 45_000 });
+    await counting.locator(".inv-fixture").first().click({ timeout: 45_000 });
+    await counting.locator(".inv-row").filter({ hasText: "Savon E2E 200 g" }).click({ timeout: 45_000 });
+    await shot(counting, "46-inventaire-compter.png");
+    await counting.locator(".modal .input-lg").last().fill("17");
+    await counting.locator(".modal-footer .btn-primary").click();
+    await counting.waitForTimeout(1500);
+    await counting.context().close();
+
+    await pc.goto(`${SRV}/#/inventory?id=${inv.id}&view=review`);
+    await seen(pc, "inventaire : écart du savon à l'écran", "compté 17 pour 20");
+    await shot(pc, "46-inventaire-ecarts.png");
+    await pc.getByRole("button", { name: "Valider", exact: true }).click();
+    await pc.locator(".pin-dialog").waitFor({ timeout: 15_000 });
+    await pc.keyboard.type(PIN, { delay: 80 });
+    if (await pc.locator(".pin-dialog").count()) await pc.keyboard.press("Enter");
+    await seen(pc, "inventaire validé avec le code PIN", "Inventaire validé");
+    const [s1, s2] = [await stockOf(savon.id), await stockOf(sucre.id)];
+    check("inventaire : stock corrigé, article non compté inchangé", s1 === 17 && s2 === 9, `savon ${s1}, sucre ${s2}`);
+    const late = await rpc("inventory_count", { input: { inventory_id: inv.id, product_id: savon.id, variant_id: null, location_id: slot.id, quantity: 1, add: false } }, counterToken).then(() => "acceptée", (e) => e.message);
+    check("inventaire validé : plus rien ne peut y être changé", late.includes("terminé"), late);
+
+    const rep = await rpc("sales_report", { from: today, to: today }, boss);
+    const zNet = (await rpc("day_summary", { date: today }, boss)).revenue;
+    check("rapport : chiffre d'affaires net des retours, comme le bilan du jour", rep.revenue === rep.gross_sales - rep.returns_total && rep.revenue === zNet, `${rep.gross_sales} - ${rep.returns_total} = ${rep.revenue} / bilan ${zNet}`);
+
+    await pc.goto(`${SRV}/#/dashboard`);
+    await pc.getByRole("button", { name: "Envoyer le bilan" }).click({ timeout: 45_000 });
+    await seen(pc, "bilan du soir prêt pour WhatsApp", "Bilan du");
+    const link = pc.locator('.modal a[href^="https://wa.me/"]');
+    const href = await link.getAttribute("href", { timeout: 15_000 });
+    check("bilan du soir : lien WhatsApp assez court pour Windows", href.length <= 2083 && decodeURIComponent(href).includes("Eden Superrette"), `${href.length} caractères`);
+    await shot(pc, "46-bilan-whatsapp.png");
+    await pc.keyboard.press("Escape");
+
+    await pc.goto(`${SRV}/#/sales`);
+    await pc.locator("table.table tbody tr").first().dblclick({ timeout: 45_000 });
+    await pc.locator(".modal").getByRole("button", { name: "Envoyer par WhatsApp" }).click({ timeout: 45_000 });
+    await seen(pc, "ticket prêt pour WhatsApp", "TOTAL");
+    await shot(pc, "46-ticket-whatsapp.png");
+    await pc.keyboard.press("Escape");
+    await pc.keyboard.press("Escape");
+    // Un inventaire de toute la boutique reste ouvert pour la visite sur téléphone.
+    await rpc("inventory_create", { input: { scope: "all", scope_id: null } }, boss);
+  } catch (e) {
+    await shot(pc, "46-echec.png").catch(() => undefined);
+    check("0.46 : inventaire guidé, retours et messages WhatsApp", false, e.message);
+  }
+
   // ── Version mobile : toutes les pages sur un téléphone de 360 px, par Internet (administrateur et caissière).
   const cashierToken = caisse ? (await rpc("login", { username: "caisse1", pin: caisse.pin })).token : null;
   await phoneTour({ browser, url: PUB, adminToken: await login(), cashierToken, out: OUT, strict: process.env.MOBILE_STRICT !== "0", check });

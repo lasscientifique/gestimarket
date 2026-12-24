@@ -33,8 +33,27 @@ Avec les formules **PRO** et **BUSINESS**, la boutique montre les produits de so
 ## Stock
 
 - **Alertes** : produits sous le seuil ou en rupture, et produits bientôt périmés (Stock & inventaire, tableau de bord).
-- **Ajuster** : perte, casse, inventaire. Chaque mouvement est noté avec son auteur.
+- **Ajuster** : perte, casse, correction d'un seul article. Chaque mouvement est noté avec son auteur.
 - **Achats** : Achats / réceptions → nouvelle réception du fournisseur. Le stock augmente et le prix d'achat moyen (CMUP) est recalculé.
+
+## Inventaire guidé
+
+Compter la boutique sans la fermer : **Stock & inventaire → Inventaire guidé**. Commencez par un seul meuble, quelques minutes suffisent.
+
+1. Un gestionnaire ou l'administrateur touche **Nouvel inventaire** et choisit **un meuble**, **un niveau**, **une catégorie** ou **toute la boutique**. Tant qu'un inventaire est ouvert, le menu **Inventaire en cours** apparaît chez tout le personnel.
+2. Chacun touche **Compter** sur son téléphone, sa tablette ou un poste, choisit un meuble, puis **scanne** ou touche chaque article et tape la quantité trouvée. Les cartons et les unités se tapent ensemble (2 cartons + 5) ; les couleurs et les tailles se comptent une par une. **Suivant** enchaîne avec l'article d'après.
+3. Le meuble affiche son avancement (12 sur 18). On peut s'arrêter et reprendre plus tard, ou compter à plusieurs en même temps.
+4. Un responsable ouvre **Écarts et validation** : manquants et surplus, avec leur valeur au prix d'achat. Il recompte les lignes douteuses, puis **Valider** avec son code PIN. Le stock est corrigé tout de suite et l'inventaire ne peut plus être modifié.
+
+**À savoir** :
+
+- **Le stock attendu n'est pas montré** pendant le comptage : on écrit ce qu'on voit. Seuls les gestionnaires et l'administrateur voient les écarts.
+- **Les ventes continuent.** Seul l'écart trouvé au moment du comptage est appliqué : une vente faite après ne fausse rien. Si le stock d'un article bouge entre deux places, ou à cause d'une perte ou d'une correction, l'article passe **À recompter**.
+- Un article **rangé à deux endroits** (rayon et réserve) se compte aux deux. S'il manque une place, il est **Incomplet** et ne change pas.
+- Un article **sans emplacement** se compte en une fois : tout ce qu'il y a dans la boutique et la réserve.
+- Un article **non compté** garde son stock. Il est listé à part ; s'il n'y en a vraiment plus, touchez **Zéro**.
+- **Sans téléphone** : **Feuille à imprimer** donne une page par meuble, à remplir au stylo puis à saisir.
+- La liste des écarts s'imprime et s'exporte vers Excel, même après la validation. Dans les mouvements de stock, chaque correction porte le numéro de l'inventaire.
 
 ## Plan de la boutique
 

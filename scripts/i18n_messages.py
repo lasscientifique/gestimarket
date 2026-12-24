@@ -11,7 +11,7 @@ import sys
 
 sys.stdout.reconfigure(encoding="utf-8")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SQL = re.compile(r"^\s*(SELECT|INSERT|UPDATE|DELETE|CREATE|WITH|PRAGMA|ALTER|DROP|BEGIN|COMMIT|ROLLBACK|ORDER BY)\b|\bFROM\b|\bWHERE\b|\bJOIN\b|\bIS (NOT )?NULL\b|\bCOLLATE\b|\bLIMIT \?")
+SQL = re.compile(r"^\s*(SELECT|INSERT|UPDATE|DELETE|CREATE|WITH|PRAGMA|ALTER|DROP|BEGIN|COMMIT|ROLLBACK|ORDER BY)\b|\bFROM\b|\bWHERE\b|\bJOIN\b|\bIS (NOT )?NULL\b|\bCOLLATE\b|\bLIMIT \?|\bORDER BY\b|^AND [a-z]+\.[a-z_]+ ")
 RUST_STR = re.compile(r'(?<![A-Za-z0-9_#])"((?:[^"\\]|\\.)*)"', re.S)
 
 

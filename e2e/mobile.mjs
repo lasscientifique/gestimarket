@@ -16,9 +16,9 @@ const WEBVIEW = "Mozilla/5.0 (Linux; Android 14; SM-A155F Build/UP1A; wv) AppleW
 // Pages de l'administrateur (tout le menu) et de la caissière (celle qui se sert le plus du téléphone).
 const ADMIN_PAGES = [
   "dashboard", "poste", "finder", "locations", "sales", "cash", "returns", "customers", "promotions", "products",
-  "categories", "stock", "purchases", "suppliers", "payments", "reports", "users", "audit", "settings", "licence",
+  "categories", "stock", "inventory", "purchases", "suppliers", "payments", "reports", "users", "audit", "settings", "licence",
 ];
-const CASHIER_PAGES = ["pos", "my-dashboard", "sales", "cash", "returns", "customers", "finder", "poste"];
+const CASHIER_PAGES = ["pos", "my-dashboard", "sales", "cash", "returns", "customers", "inventory", "finder", "poste"];
 
 // Mesures faites dans la page (sérialisées par Playwright : pas de variable extérieure).
 // opts.covered : chercher les boutons cachés sous une barre fixe : "top" en haut de la page (barre du haut,
@@ -217,6 +217,43 @@ export async function phoneTour({ browser, url, adminToken, cashierToken, out, s
       await page.evaluate(() => window.scrollTo(0, 0));
       await record(page, `Paramètres → ${label}`, `m-admin-settings-${String(i + 1).padStart(2, "0")}.png`);
     }
+
+    // Inventaire guidé : meubles à compter, feuille, quantité, écarts, nouvel inventaire.
+    await go(page, "#/inventory");
+    const count46 = page.getByRole("button", { name: "Compter", exact: true });
+    if (await count46.count()) {
+      await count46.first().click();
+      await settle(page);
+      await record(page, "inventaire : meubles à compter", "m-admin-inventaire-meubles.png");
+      await bottom(page, "inventaire : meubles à compter");
+      await page.locator(".inv-fixture").first().click();
+      await settle(page);
+      await record(page, "inventaire : feuille d'un meuble", "m-admin-inventaire-feuille.png");
+      await bottom(page, "inventaire : feuille d'un meuble");
+      await page.locator(".inv-row").first().click();
+      await settle(page, 700);
+      await record(page, "inventaire : quantité comptée", "m-admin-inventaire-quantite.png");
+      await page.locator(".modal .input-lg").last().fill("3");
+      await page.locator(".modal-footer .btn-primary").click();
+      await settle(page, 700);
+      await page.keyboard.press("Escape");
+      const id = new URLSearchParams((await page.evaluate(() => location.hash)).split("?")[1]).get("id");
+      await go(page, `#/inventory?id=${id}&view=review`);
+      await record(page, "inventaire : écarts", "m-admin-inventaire-ecarts.png");
+      await bottom(page, "inventaire : écarts");
+    }
+    await go(page, "#/inventory");
+    await page.getByRole("button", { name: "Nouvel inventaire" }).click().catch(() => {});
+    await settle(page, 700);
+    await record(page, "fenêtre « Nouvel inventaire »", "m-admin-inventaire-nouveau.png");
+    await page.keyboard.press("Escape");
+
+    // Messages WhatsApp : bilan du soir.
+    await go(page, "#/dashboard");
+    await page.getByRole("button", { name: "Envoyer le bilan" }).click().catch(() => {});
+    await settle(page, 900);
+    await record(page, "fenêtre « Envoyer le bilan »", "m-admin-bilan.png");
+    await page.keyboard.press("Escape");
 
     // Menu en tiroir.
     await go(page, "#/dashboard");

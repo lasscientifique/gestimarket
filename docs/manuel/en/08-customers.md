@@ -15,6 +15,12 @@ Each customer has **a single balance**:
 
 The customer's **statement** shows purchases, deposits, refunded funds and returns.
 
+## Reminding a customer of a debt by WhatsApp
+
+On the line of a customer who owes money, the WhatsApp button (managers and administrator) prepares a **polite reminder**: the customer's name, the amount due, the shop's name, and the Orange Money merchant number if it is set. The window also shows their last credit purchase, their last deposit and the **last reminder**: it is better to wait a week between two.
+
+Read it again, correct it if needed, then **Open WhatsApp** and press Send. One customer at a time. To write your own text: Settings → Sales → **WhatsApp messages**.
+
 ## Loyalty programme (PRO and BUSINESS plans)
 
 Turn it on in Settings → Sales → Loyal customer.

@@ -12,6 +12,12 @@ With the shop's Eden Dev account (e-mail and password), on any phone:
 
 The session stays open on the phone; “Sign out” erases it.
 
+## The evening summary by WhatsApp
+
+On the dashboard, the administrator taps **Send the summary**: sales, returns, net, margin, payments by method, customer deposits, till difference and out-of-stock items, in a short message. Choose the day, then **Open WhatsApp** and press Send. The number that receives it is set in Settings → Sales → **WhatsApp messages**.
+
+A person at the till can send the summary of **their** till from their Z report, without the margin.
+
 ## Shop account: WhatsApp, e-mail, password
 
 - **With a WhatsApp number** (once Eden Dev has opened it): when creating the account, choose “With my WhatsApp number”. The country code comes from the shop's country (+223 for Mali); type the number as it is (70 00 00 00). A **6-digit code arrives on WhatsApp**: type it to finish. The account also has a password. If GestiMarket asks for it, first tap “**Write to GestiMarket**”: WhatsApp opens with the message “GestiMarket” ready, send it, then ask for the code (it is sent back to you on WhatsApp).
