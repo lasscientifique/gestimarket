@@ -13,8 +13,12 @@
 //     Meta accepte l'envoi même hors de cette fenêtre puis l'abandonne sans le dire ici : la fonction
 //     gm-whatsapp-webhook note donc l'heure du dernier message reçu de chaque numéro, et le code n'est envoyé
 //     que dans la fenêtre (sinon « Écrivez d'abord… » tout de suite) ;
-//   - avec le modèle d'authentification WHATSAPP_TEMPLATE, s'il est défini (entreprise vérifiée par Meta) :
+//   - avec le modèle d'authentification WHATSAPP_CODE_TEMPLATE, s'il est défini (entreprise vérifiée par Meta) :
 //     le code part sans que la personne écrive d'abord.
+//
+// Ne pas lire ici WHATSAPP_TEMPLATE : ce secret, commun au projet, est le modèle des avis de commande de Sugu Eden
+// (fonction sugu-worker, deux variables et pas de bouton). Pris pour le modèle des codes, il faisait refuser tous
+// les codes par Meta (erreur 132000, du 7 au 24 décembre 2026).
 //
 // Réglages :
 //   - Authentication → Hooks → Send SMS : HTTPS, adresse …/functions/v1/gm-whatsapp, « Generate secret ».
@@ -22,7 +26,7 @@
 //       SEND_SMS_HOOK_SECRET  le secret du crochet (« v1,whsec_… »)
 //       WHATSAPP_TOKEN        jeton permanent d'un utilisateur système Meta (whatsapp_business_messaging)
 //       WHATSAPP_PHONE_ID     identifiant du numéro d'envoi (WhatsApp Manager → Numéros de téléphone)
-//       WHATSAPP_TEMPLATE     facultatif : nom du modèle d'authentification approuvé (ex. « gestimarket_code »)
+//       WHATSAPP_CODE_TEMPLATE  facultatif : nom du modèle d'authentification approuvé (ex. « gestimarket_code »)
 //       WHATSAPP_LANG         langue du modèle (« fr » par défaut)
 //   - Puis gm_config : whatsapp_number = le numéro d'envoi (+223…), whatsapp_enabled = 'true'.
 import { Webhook } from "https://esm.sh/standardwebhooks@1.0.0";
@@ -30,7 +34,7 @@ import { Webhook } from "https://esm.sh/standardwebhooks@1.0.0";
 const HOOK_SECRET = (Deno.env.get("SEND_SMS_HOOK_SECRET") ?? "").replace(/^v1,whsec_/, "");
 const TOKEN = Deno.env.get("WHATSAPP_TOKEN") ?? "";
 const PHONE_ID = Deno.env.get("WHATSAPP_PHONE_ID") ?? "";
-const TEMPLATE = (Deno.env.get("WHATSAPP_TEMPLATE") ?? "").trim();
+const TEMPLATE = (Deno.env.get("WHATSAPP_CODE_TEMPLATE") ?? "").trim();
 const LANG = Deno.env.get("WHATSAPP_LANG") ?? "fr";
 const GRAPH = "https://graph.facebook.com/v21.0";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -49,7 +53,8 @@ async function rpc(name: string, args: Record<string, unknown>) {
 
 /** Erreur rendue à Supabase Auth, qui la transmet telle quelle à GestiMarket (avec le code http_code).
  *  La réponse HTTP reste 200 : sur un 400, Supabase Auth ignore le corps (« Invalid payload sent to hook ») ;
- *  sur un 429 ou un 503, il rappelle la fonction. */
+ *  sur un 429 ou un 503, il rappelle la fonction. Un http_code 502 fait rejouer la demande entière : une seule
+ *  demande de l'application a donné 4 envois (24 décembre 2026) et use la limite de 6 codes par heure. */
 function fail(http_code: number, e: { message: string }) {
   return new Response(JSON.stringify({ error: { http_code, message: e.message } }), {
     status: 200,
@@ -191,5 +196,6 @@ Deno.serve(async (req) => {
   if (code) await rpc("gm_whatsapp_failed", { p_phone: phone, p_code: code, p_error: why }).catch(() => null);
   if (code === WINDOW_CLOSED) return fail(400, { message: t.writeFirst });
   if (RECIPIENT_ERRORS.has(code)) return fail(400, NO_WHATSAPP);
-  return fail(502, SEND_FAILED);
+  // 400 et non 502 : la demande n'est pas rejouée (voir fail).
+  return fail(400, SEND_FAILED);
 });
