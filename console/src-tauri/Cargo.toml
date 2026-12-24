@@ -1,6 +1,6 @@
 [package]
 name = "console-eden-dev"
-version = "1.6.0"
+version = "1.7.0"
 description = "Console Eden Dev — administration de GestiMarket, réservée à Eden Dev"
 authors = ["Eden Dev"]
 edition = "2021"

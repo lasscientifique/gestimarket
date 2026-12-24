@@ -7,18 +7,27 @@
 //     code que dans la fenêtre, sinon GestiMarket demande tout de suite d'écrire d'abord ;
 //   - note les messages non remis et leur code d'erreur (gm_whatsapp_failed, et journal de la fonction) ;
 //   - cartes de bon vendues par WhatsApp (Console Eden Dev) : accusés « remis », « lu », « non remis »
-//     (gm_card_sale_wa_status), et envoi des cartes en attente dès que le client écrit (fonction gm-cartes).
+//     (gm_card_sale_wa_status), et envoi des cartes en attente dès que le client écrit (fonction gm-cartes) ;
+//   - demande d'essai gratuit par WhatsApp : le mot ESSAI (ou TRIAL) lance le robot de questions (essai_bot.ts) ;
+//     la conversation en cours est gardée dans gm_essai_wa (gm_essai_wa_begin / gm_essai_wa_save), la demande finie
+//     va dans gm_demandes_essai. Quand Eden Dev répond depuis l'application WhatsApp Business (champ
+//     « smb_message_echoes », à abonner dans l'app Meta), le robot se tait 24 heures pour ce numéro.
 // Aucun texte de message n'est gardé : seulement le numéro, l'heure et, si le message le dit, l'application d'où
 // vient la personne (« Sugu Eden » ou « GestiMarket ») pour que gm-whatsapp écrive le code au nom de la bonne application.
+// Seule exception : les réponses au robot de demande d'essai, pendant la conversation que le client a lui-même lancée.
 //
 // Réglages :
 //   - App Meta → WhatsApp → Configuration → Webhook : URL de rappel …/functions/v1/gm-whatsapp-webhook,
-//     jeton de vérification = secret WHATSAPP_VERIFY_TOKEN ; puis abonner le champ « messages ».
+//     jeton de vérification = secret WHATSAPP_VERIFY_TOKEN ; puis abonner les champs « messages » et
+//     « smb_message_echoes ».
 //   - Secrets de la fonction (Edge Functions → Secrets), jamais dans le code ni dans une conversation :
 //       WHATSAPP_VERIFY_TOKEN  texte choisi par Eden Dev, tapé aussi chez Meta (vérification de l'adresse)
 //       WHATSAPP_APP_SECRET    clé secrète de l'app Meta (Paramètres de l'app → Général) : signature des envois
 //       WHATSAPP_PHONE_ID      (déjà là pour gm-whatsapp) : seules les notifications de ce numéro comptent
+//       WHATSAPP_TOKEN         (déjà là pour gm-whatsapp) : envoi des questions du robot de demande d'essai
 // Secrets lus à chaque appel : un secret ajouté ou changé compte tout de suite.
+import { finished, handle, type Incoming, type Out, type Session, trigger } from "./essai_bot.ts";
+
 const env = (k: string) => (Deno.env.get(k) ?? "").trim();
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -46,13 +55,15 @@ async function signed(body: string, header: string | null, secret: string) {
   return same(hex, header.slice(7).toLowerCase());
 }
 
-async function rpc(name: string, args: Record<string, unknown>) {
+async function rpc<T = unknown>(name: string, args: Record<string, unknown>): Promise<T> {
   const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
     method: "POST",
     headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify(args),
   });
-  if (!r.ok) throw new Error(`${name} ${r.status} ${(await r.text()).slice(0, 200)}`);
+  const t = await r.text();
+  if (!r.ok) throw new Error(`${name} ${r.status} ${t.slice(0, 200)}`);
+  return (t ? JSON.parse(t) : null) as T;
 }
 
 const digits = (v: unknown) => String(v ?? "").replace(/\D/g, "");
@@ -62,10 +73,19 @@ const when = (v: unknown) => {
 };
 
 type Status = { id?: string; status?: string; recipient_id?: string; errors?: { code?: number; title?: string; message?: string; error_data?: { details?: string } }[] };
+type Message = {
+  id?: string;
+  from?: string;
+  timestamp?: string;
+  type?: string;
+  text?: { body?: string };
+  interactive?: { type?: string; button_reply?: { id?: string; title?: string }; list_reply?: { id?: string; title?: string } };
+};
 type Value = {
   metadata?: { phone_number_id?: string };
-  messages?: { from?: string; timestamp?: string; type?: string; text?: { body?: string } }[];
+  messages?: Message[];
   statuses?: Status[];
+  message_echoes?: { to?: string }[];
 };
 type MetaEvent = { object?: string; entry?: { changes?: { field?: string; value?: Value }[] }[] };
 
@@ -76,6 +96,70 @@ function appOf(body: string | undefined): string {
   if (/sugu\s*eden/.test(t)) return "sugu";
   if (/gesti\s*market/.test(t)) return "gestimarket";
   return "";
+}
+
+// ───────────────────────────── Robot de demande d'essai ─────────────────────────────
+
+/** Un message du robot (texte, boutons ou liste) au client. */
+async function sendOut(to: string, o: Out) {
+  const message = o.kind === "text"
+    ? { type: "text", text: { preview_url: false, body: o.body } }
+    : o.kind === "buttons"
+    ? { type: "interactive", interactive: { type: "button", body: { text: o.body },
+        action: { buttons: o.buttons.map((b) => ({ type: "reply", reply: b })) } } }
+    : { type: "interactive", interactive: { type: "list", body: { text: o.body },
+        action: { button: o.button, sections: [{ title: o.button, rows: o.rows }] } } };
+  const r = await fetch(`https://graph.facebook.com/v21.0/${env("WHATSAPP_PHONE_ID")}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${env("WHATSAPP_TOKEN")}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to, ...message }),
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!r.ok) throw new Error(`Meta ${r.status} ${(await r.text()).slice(0, 300)}`);
+  await r.body?.cancel();
+}
+
+async function sendAll(to: string, outs: Out[]) {
+  for (const o of outs) await sendOut(to, o); // l'un après l'autre : l'ordre des messages compte
+}
+
+type Begin = { state?: Session | null; v?: number; paused?: boolean; skip?: string };
+
+/** Le robot répond à un message du client (s'il a une conversation en cours, ou si le message est ESSAI/TRIAL). */
+async function essai(phone: string, m: Message) {
+  if (!m.id) return;
+  const msg: Incoming = {
+    id: m.id,
+    type: m.type ?? "",
+    text: m.text?.body,
+    replyId: m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id,
+    replyTitle: m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title,
+  };
+  const start = msg.type === "text" ? trigger(msg.text) : null;
+  // Demande de code de connexion (« … GestiMarket », « … Sugu Eden ») : c'est gm-whatsapp qui répond, pas le robot.
+  if (!start && appOf(msg.text)) return;
+  const b = await rpc<Begin>("gm_essai_wa_begin", { p_phone: phone, p_msg_id: m.id });
+  if (b.skip) return;
+  if (!b.state && !start) return; // conversation ordinaire : le robot ne dit rien
+  if (b.paused && !start) return; // Eden Dev a repris la main
+  const res = handle(b.state ?? null, msg, phone);
+  if (!b.state && !res.session) return;
+  const lang = res.session?.lang ?? b.state?.lang ?? "fr";
+  if (res.finish) {
+    let r: { numero?: string; error?: string; stale?: boolean };
+    try {
+      r = await rpc("gm_essai_wa_save", { p_phone: phone, p_v: b.v ?? 0, p_state: res.session, p_msg_id: m.id, p_demande: res.finish });
+    } catch (e) {
+      console.error("Robot essai : demande non enregistrée", String(e).slice(0, 300));
+      r = { error: "panne" }; // la conversation reste au résumé : « J'accepte » peut être touché de nouveau
+    }
+    if (r.stale) return;
+    await sendAll(phone, finished(lang, r));
+    return;
+  }
+  const r = await rpc<{ stale?: boolean }>("gm_essai_wa_save", { p_phone: phone, p_v: b.v ?? 0, p_state: res.session, p_msg_id: m.id });
+  if (r.stale) return;
+  await sendAll(phone, res.send);
 }
 
 Deno.serve(async (req) => {
@@ -123,19 +207,28 @@ Deno.serve(async (req) => {
   }
   if (event.object !== "whatsapp_business_account") return text("ok");
 
-  const tasks: Promise<void>[] = [];
+  const tasks: Promise<unknown>[] = [];
   const writers = new Set<string>();
+  const robot: [string, Message][] = []; // messages pour le robot de demande d'essai, dans l'ordre
   for (const entry of event.entry ?? []) {
     for (const change of entry.changes ?? []) {
-      if (change.field !== "messages" || !change.value) continue;
+      if ((change.field !== "messages" && change.field !== "smb_message_echoes") || !change.value) continue;
       const v = change.value;
       // Autres numéros du compte (numéro de test de Meta…) : ignorés.
       if (PHONE_ID && v.metadata?.phone_number_id && v.metadata.phone_number_id !== PHONE_ID) continue;
+      // Eden Dev a écrit depuis l'application WhatsApp Business : le robot se tait 24 heures pour ce client.
+      for (const e of v.message_echoes ?? []) {
+        const phone = digits(e.to);
+        if (phone.length >= 8 && phone.length <= 15) {
+          tasks.push(rpc("gm_essai_wa_echo", { p_phone: phone }).catch((e) => console.error("Robot essai : pause", String(e).slice(0, 200))));
+        }
+      }
       for (const m of v.messages ?? []) {
         const phone = digits(m.from);
         if (phone.length >= 8 && phone.length <= 15) {
           tasks.push(rpc("gm_whatsapp_inbound", { p_phone: phone, p_at: when(m.timestamp), p_app: appOf(m.text?.body) }));
           writers.add(phone);
+          robot.push([phone, m]);
         }
       }
       for (const s of v.statuses ?? []) {
@@ -157,6 +250,11 @@ Deno.serve(async (req) => {
   if (failed.length) {
     console.error("Notification WhatsApp non enregistrée", String((failed[0] as PromiseRejectedResult).reason).slice(0, 300));
     return text("Erreur d'enregistrement.", 500); // Meta renvoie la notification plus tard.
+  }
+  // Robot de demande d'essai : une erreur est notée mais ne fait pas renvoyer la notification (le client recevrait
+  // deux fois les mêmes questions) ; le client peut réécrire, le robot reprend où il en était.
+  for (const [phone, m] of robot) {
+    await essai(phone, m).catch((e) => console.error("Robot essai", `${phone.slice(0, 3)}…${phone.slice(-2)}`, String(e).slice(0, 300)));
   }
   // Le client vient d'écrire : ses cartes en attente partent maintenant (fenêtre de 24 heures ouverte).
   // Sugu Eden : les avis de commande en attente aussi (sugu_worker_kick réveille sugu-worker par pg_net s'il y a
