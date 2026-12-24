@@ -5,13 +5,13 @@ export const PIN = "135792";
 // Licence BUSINESS signée avec la clé de test (kid 99), reconnue par les compilations de développement
 // (même licence que e2e/demo.mjs).
 const TEST_SEED = Buffer.from("gestimarket-cle-de-test-e2e-0001");
-export async function testLicense(pcId) {
+export async function testLicense(pcId, extra = []) {
   const der = Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), TEST_SEED]);
   const key = await crypto.subtle.importKey("pkcs8", der, { name: "Ed25519" }, false, ["sign"]);
   const now = Date.now();
   const payload = {
     v: 1, license_id: crypto.randomUUID(), store_code: "GM-DEMO", store_name: "Supérette Le Bon Prix", plan: "business", max_postes: 20,
-    features: ["write", "server", "internet", "customer_display", "logo"], pc_id: pcId.replace(/-/g, ""),
+    features: ["write", "server", "internet", "customer_display", "logo", ...extra], pc_id: pcId.replace(/-/g, ""),
     issued_at: new Date(now).toISOString(), starts_at: new Date(now - 3600e3).toISOString(), expires_at: new Date(now + 365 * 86400e3).toISOString(),
   };
   const bytes = Buffer.from(JSON.stringify(payload));
@@ -19,8 +19,11 @@ export async function testLicense(pcId) {
   return JSON.stringify({ format: "gestimarket-licence", kid: 99, payload: bytes.toString("base64"), sig: sig.toString("base64") });
 }
 
-/** Remplit la boutique. `rpc(cmd, args, token)` appelle le poste serveur. */
-export async function seedShop(rpc) {
+/**
+ * Remplit la boutique. `rpc(cmd, args, token)` appelle le poste serveur.
+ * Options : `sugu` (la licence comprend Sugu Eden), `photos` (code-barres → { mime, data en base64 } : photo du produit).
+ */
+export async function seedShop(rpc, { sugu = false, photos = {} } = {}) {
   const setup = await rpc("initial_setup", {
     input: {
       shop_name: "Supérette Le Bon Prix", shop_phone: "76 00 00 00", shop_address: "Bamako, Hamdallaye ACI 2000",
@@ -32,7 +35,7 @@ export async function seedShop(rpc) {
   const admin = setup.token;
   const caisse = setup.team.find((m) => m.username === "caisse1");
   const lic = await rpc("license_status", {}, admin);
-  await rpc("license_import", { text: await testLicense(lic.pc_id) }, admin);
+  await rpc("license_import", { text: await testLicense(lic.pc_id, sugu ? ["sugu"] : []) }, admin);
   await rpc("set_business_type", { ids: ["superette"], id: "superette", features: null, seed: false, pin: PIN }, admin).catch((e) => console.log(e.message));
   await rpc("update_settings", {
     values: { om_merchant_number: "70 12 34 56", om_merchant_name: "Le Bon Prix", om_qr_payload: "GESTIMARKET-DEMO-OM-70123456", loyalty_enabled: "1" },
@@ -62,9 +65,11 @@ export async function seedShop(rpc) {
   ];
   const ids = {};
   for (const [barcode, name, cat, achat, vente, stock, min, gros, grosQte] of produits) {
+    const photo = photos[barcode];
+    const image_id = photo ? await rpc("upload_image", photo, admin).catch((e) => console.log("photo :", e.message) ?? null) : null;
     const input = {
       barcode, name, description: null, category_id: cats[cat], supplier_id: null, unit: "pièce", purchase_price: achat, sale_price: vente,
-      tax_rate: 0, min_stock: min, track_stock: true, active: true, image_id: null, location_id: null, expiry_date: null, brand: null, sku: null,
+      tax_rate: 0, min_stock: min, track_stock: true, active: true, image_id, location_id: null, expiry_date: null, brand: null, sku: null,
       initial_stock: stock, ...(gros ? { wholesale_price: gros, wholesale_min_qty: grosQte } : {}),
     };
     const p = await rpc("save_product", { id: null, input, pin: PIN }, admin);

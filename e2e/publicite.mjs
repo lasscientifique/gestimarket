@@ -9,9 +9,17 @@
 //     puis la gestion (tableau de bord, plan 2D/3D, localiser, stock, journal, sécurité, sauvegarde, appareils connectés) ;
 //   - ecran-client.mp4 : l'écran client de la même caisse, filmé en même temps (même départ) ;
 //   - reperes.json : début de chaque séquence (secondes depuis le départ commun) ;
-//   - ticket.png : le ticket de la vente ; telephone-*.png, tablette-*.png : captures nettes.
+//   - ticket.png : le ticket de la vente ; telephone-*.png, tablette-*.png : captures nettes ;
+//   - Sugu Eden (démo) : dans caisse.mp4, la boutique se publie, choisit ses produits et les envoie ; puis
+//     vitrine.mp4 (téléphone 780 x 1688, $PUB_DISPLAY_PHONE) : la vraie vitrine (dist-sugu) avec les produits de la
+//     boutique, recherche « riz », fiche produit, « Commander sur WhatsApp » ; vitrine-reperes.json,
+//     vitrine-message.txt (le message WhatsApp préparé par la vitrine), vitrine-*.png.
+//     Le poste filmé n'est relié à aucun compte : l'état « Sugu Eden » et les données de la vitrine sont simulés dans
+//     les navigateurs filmés. Rien n'est envoyé à Sugu Eden, et la vitrine n'interroge pas la vraie base.
+// PUB_SCENES=sugu (étiquette « pub-sugu-* ») : seulement les scènes Sugu Eden et la vitrine, sans le reste de la publicité.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
+import path from "node:path";
 import { chromium } from "playwright";
 import { PIN, seedShop } from "./boutique-exemple.mjs";
 
@@ -19,7 +27,9 @@ const SRV = "http://127.0.0.1:7878";
 const OUT = "pub/out";
 const DISPLAY = process.env.PUB_DISPLAY ?? ":100";
 const DISPLAY_CLIENT = process.env.PUB_DISPLAY_CLIENT ?? ":101";
+const DISPLAY_PHONE = process.env.PUB_DISPLAY_PHONE ?? ":102";
 const POSTE = "Caisse 1";
+const SUGU_SEUL = process.env.PUB_SCENES === "sugu";
 fs.mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -36,10 +46,11 @@ async function rpc(cmd, args = {}, token = null) {
 
 // ───────────── Repères ─────────────
 const reperes = [];
+let liste = reperes;     // repères du film en cours (caisse, puis vitrine)
 let t0 = 0;
 const repere = (nom) => {
   const s = (Date.now() - t0) / 1000;
-  reperes.push({ nom, s: Math.round(s * 100) / 100 });
+  liste.push({ nom, s: Math.round(s * 100) / 100 });
   console.log(`repère ${nom} : ${s.toFixed(2)} s`);
 };
 
@@ -82,15 +93,106 @@ async function pleinEcran(ctx, page) {
   }
 }
 
-function filmer(display, fichier) {
-  return spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "x11grab", "-video_size", "1920x1080", "-framerate", "30", "-draw_mouse", "0",
+function filmer(display, fichier, taille = "1920x1080") {
+  return spawn("ffmpeg", ["-y", "-loglevel", "error", "-f", "x11grab", "-video_size", taille, "-framerate", "30", "-draw_mouse", "0",
     "-i", `${display}.0`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "17", "-pix_fmt", "yuv420p", `${OUT}/${fichier}`],
   { stdio: ["pipe", "inherit", "inherit"] });
 }
 
 // ───────────── 1. Boutique d'exemple (la même que les vidéos d'aide) ─────────────
-const shop = await seedShop((cmd, args, token) => rpc(cmd, args, token));
-console.log("boutique d'exemple prête");
+// Avec Sugu Eden dans la licence de test, et les photos des produits de la démo Sugu Eden (e2e/sugu-demo/<code>.jpg).
+const PHOTOS = "e2e/sugu-demo";
+const MIMES = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
+const photos = {};
+for (const f of fs.existsSync(PHOTOS) ? fs.readdirSync(PHOTOS) : []) {
+  const m = f.match(/^(\d+)\.(jpe?g|png|webp)$/i);
+  if (m) photos[m[1]] = { mime: MIMES[m[2].toLowerCase()], data: fs.readFileSync(path.join(PHOTOS, f)).toString("base64"), fichier: f };
+}
+const shop = await seedShop((cmd, args, token) => rpc(cmd, args, token), {
+  sugu: true,
+  photos: Object.fromEntries(Object.entries(photos).map(([code, p]) => [code, { mime: p.mime, data: p.data }])),
+});
+console.log("boutique d'exemple prête :", Object.keys(photos).length, "photo(s) de produits");
+
+// ───────────── Sugu Eden (démo) ─────────────
+// Produits publiés (dans l'ordre de la liste des produits) : nom, code-barres, rayon montré sur la vitrine.
+const SUGU_PRODUITS = [
+  ["Café soluble 50 g", "6130234000067", "Alimentation"],
+  ["Huile végétale 5 L", "6130234000029", "Alimentation"],
+  ["Jus d'orange 1 L", "6130234000081", "Boissons"],
+  ["Lait en poudre 400 g", "6130234000043", "Alimentation"],
+  ["Riz parfumé 25 kg", "6130234000012", "Alimentation"],
+  ["Sucre en poudre 1 kg", "6130234000036", "Alimentation"],
+];
+// Le numéro de la boutique d'exemple (déjà dans ses réglages), et sa présentation.
+const SUGU_WHATSAPP = "76 00 00 00";
+const SUGU_PRESENTATION = "Supérette de quartier à Hamdallaye : riz, huile, lait, boissons. Ouvert tous les jours de 7 h à 22 h, livraison dans Bamako.";
+const SUGU_SLUG = "superette-le-bon-prix";
+const VITRINE = "https://lasscientifique.github.io/gestimarket/";
+const SUPABASE = "https://wpuchfnyuyujdflbmqpn.supabase.co";
+
+// État « Sugu Eden » simulé pour le navigateur filmé : le poste de tournage n'est relié à aucun compte (il ne publierait
+// rien). Le nombre de produits choisis, lui, vient du vrai serveur (cases cochées dans la liste des produits).
+const sugu = { enabled: false, accepted_at: null, whatsapp: "", description: "", stock_mode: "available", stock_margin: 1,
+  online: 0, envoi_fin: 0, last_ok_at: null };
+async function suguStatus(token) {
+  const vrai = await rpc("sugu_status", {}, token);
+  if (sugu.envoi_fin && Date.now() >= sugu.envoi_fin) {
+    sugu.online = vrai.chosen;
+    sugu.last_ok_at = new Date(sugu.envoi_fin).toISOString();
+    sugu.envoi_fin = 0;
+  }
+  const online = sugu.enabled ? sugu.online : 0;
+  return { ...vrai, allowed: true, linked: true, here: true, enabled: sugu.enabled, accepted_at: sugu.accepted_at,
+    whatsapp: sugu.whatsapp, description: sugu.description, stock_mode: sugu.stock_mode, stock_margin: sugu.stock_margin,
+    online, pending: sugu.enabled ? Math.max(0, vrai.chosen - online) : 0, shop_url: sugu.enabled ? `${VITRINE}#/b/${SUGU_SLUG}` : null,
+    busy: sugu.envoi_fin > 0, last_ok_at: sugu.last_ok_at, last_error: null };
+}
+const SUGU_SIMULE = {
+  sugu_status: (_, token) => suguStatus(token),
+  sugu_settings: (a, token) => {
+    for (const k of ["whatsapp", "description", "stock_mode", "stock_margin"]) if (a[k] !== undefined) sugu[k] = a[k];
+    if (a.enabled === true) {
+      if (!sugu.whatsapp) throw new Error("Indiquez le numéro WhatsApp qui reçoit les commandes.");
+      sugu.enabled = true;
+      sugu.accepted_at ??= new Date().toISOString();
+    }
+    if (a.enabled === false) sugu.enabled = false;
+    return suguStatus(token);
+  },
+  sugu_sync_now: () => {
+    sugu.envoi_fin = Date.now() + 3000;
+    return null;
+  },
+};
+// Appels seuls (/rpc/sugu_*) et groupés (/rpc-batch) : les commandes Sugu Eden sont simulées, les autres vont au serveur.
+async function routeSugu(route) {
+  const req = route.request();
+  const auth = req.headers()["authorization"] ?? "";
+  const token = auth.replace(/^Bearer /, "") || null;
+  const corps = JSON.parse(req.postData() || "{}");
+  const appel = async (cmd, args = {}) => {
+    if (SUGU_SIMULE[cmd]) {
+      try {
+        return { ok: await SUGU_SIMULE[cmd](args, token) };
+      } catch (e) {
+        return { error: e.message };
+      }
+    }
+    const r = await fetch(`${SRV}/rpc/${cmd}`, { method: "POST", headers: { "Content-Type": "application/json", ...(auth ? { Authorization: auth } : {}) }, body: JSON.stringify(args) });
+    return r.json();
+  };
+  const chemin = new URL(req.url()).pathname;
+  if (chemin === "/rpc-batch") {
+    if (!(corps.calls ?? []).some((c) => SUGU_SIMULE[c.cmd])) return route.continue();
+    const results = [];
+    for (const c of corps.calls) results.push(await appel(c.cmd, c.args));
+    return route.fulfill({ json: { results } });
+  }
+  const cmd = chemin.slice("/rpc/".length);
+  if (!SUGU_SIMULE[cmd]) return route.continue();
+  return route.fulfill({ json: await appel(cmd, corps) });
+}
 
 // La caisse et son écran client se présentent comme un PC Windows dans la liste des appareils connectés.
 const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -136,6 +238,7 @@ await ctx.addInitScript(([t, poste]) => {
   window.__GM_DISPLAY_POSTE__ = poste;
 }, [shop.caissiere, POSTE]);
 await ctx.addInitScript({ content: curseur });
+await ctx.route((u) => u.href.startsWith(`${SRV}/rpc/sugu_`) || u.href === `${SRV}/rpc-batch`, routeSugu);
 const page = await ctx.newPage();
 page.on("pageerror", (e) => console.log("erreur page :", e.message));
 await pleinEcran(ctx, page);
@@ -164,6 +267,7 @@ async function taper(loc, texte, delai = 95) {
   await page.keyboard.type(texte, { delay: delai });
 }
 async function sequence(nom, fn) {
+  if (SUGU_SEUL && !nom.startsWith("sugu-")) return;
   repere(nom);
   try {
     await fn();
@@ -474,6 +578,73 @@ try {
   await sequence("rapports", async () => {
     await allerA("#/reports", 3500);
   });
+
+  // Sugu Eden : la boutique se publie (Paramètres → Sugu Eden), choisit ses produits, puis les envoie.
+  await sequence("sugu-reglages", async () => {
+    await allerA("#/settings?tab=sugu", 3000);
+    await aller(700, 260, 30);
+    await sleep(1800);
+    const carte = page.locator(".card").filter({ hasText: "Votre boutique sur Sugu Eden" });
+    await enHaut(carte);
+    await sleep(1200);
+    repere("sugu-whatsapp");
+    await taper(carte.locator(".phone-input input"), SUGU_WHATSAPP, 120);
+    await sleep(600);
+    repere("sugu-presentation");
+    await taper(carte.locator("textarea"), SUGU_PRESENTATION, 26);
+    await sleep(700);
+    repere("sugu-accord");
+    await cliquer(carte.locator(".sugu-accept input"));
+    await sleep(1000);
+    repere("sugu-publier");
+    await cliquer(carte.getByRole("button", { name: "Publier ma boutique sur Sugu Eden" }));
+    await sleep(1600);
+    await enHaut(page.locator(".sugu-card"));
+    await sleep(1500);
+    await aller(560, 300, 30);
+    await sleep(2000);
+  });
+
+  await sequence("sugu-produits", async () => {
+    await cliquer(page.getByRole("link", { name: "Choisir les produits" }));
+    await page.waitForURL(/#\/products/, { timeout: 10_000 }).catch(() => {});
+    await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => {});
+    await sleep(2500);
+    repere("sugu-cocher");
+    for (const [nom] of SUGU_PRODUITS) {
+      await cliquer(page.locator("tbody tr").filter({ hasText: nom }).locator('input[type="checkbox"]'), 120);
+      await sleep(380);
+    }
+    await sleep(900);
+    repere("sugu-publier-produits");
+    await cliquer(page.locator(".selection-bar button").filter({ hasText: "Publier sur Sugu Eden" }));
+    await sleep(2800);
+    await cliquer(page.locator(".selection-bar button").filter({ hasText: "Désélectionner" }));
+    await sleep(1200);
+    // les produits publiés portent le petit sac de Sugu Eden
+    await enHaut(page.locator("tbody tr").filter({ hasText: SUGU_PRODUITS[0][0] }));
+    await sleep(1000);
+    await aller(560, 420, 30);
+    await sleep(2200);
+  });
+
+  await sequence("sugu-envoi", async () => {
+    await allerA("#/settings?tab=sugu", 2800);
+    await enHaut(page.locator(".sugu-card"));
+    await sleep(1500);
+    repere("sugu-envoyer");
+    await cliquer(page.locator(".sugu-card button").filter({ hasText: "Envoyer maintenant" }));
+    // l'état se met à jour tout seul pendant l'envoi (toutes les 5 s)
+    await page.locator(".sugu-card").filter({ hasText: /6 en ligne/ }).waitFor({ timeout: 15_000 }).catch(() => {});
+    repere("sugu-en-ligne");
+    await sleep(1200);
+    const voir = page.locator(".sugu-card button").filter({ hasText: "Voir ma boutique sur Sugu Eden" });
+    if (await voir.count()) {
+      const b = await voir.first().boundingBox();
+      if (b) await aller(b.x + b.width / 2, b.y + b.height / 2, 30);
+    }
+    await sleep(2800);
+  });
   repere("fin");
 } catch (e) {
   console.log("tournage :", e.message);
@@ -486,10 +657,183 @@ await nav.close();
 await navClient.close();
 await navAppareils.close();
 
-// ───────────── 5. Téléphone et tablette (captures nettes) ─────────────
+// ───────────── 6. La vitrine Sugu Eden sur un téléphone (vidéo) ─────────────
+// La vraie vitrine (npm run sugu:build → dist-sugu), servie sous son adresse publique mais depuis les fichiers
+// fabriqués ; ses données sont les produits publiés de la boutique d'exemple, simulés ici : aucune requête ne sort.
+const DIST = path.resolve("dist-sugu");
+async function vitrine() {
+  if (!fs.existsSync(path.join(DIST, "index.html"))) {
+    console.log("vitrine : dist-sugu absent (npm run sugu:build), pas de film du téléphone");
+    return;
+  }
+  // Produits publiés, avec les vrais prix de la boutique.
+  const items = [];
+  for (const [nom, code, rayon] of SUGU_PRODUITS) {
+    const id = shop.ids[nom];
+    const p = await rpc("get_product", { id }, shop.admin);
+    const photo = photos[code] ? `demo/${photos[code].fichier}` : null;
+    items.push({
+      id: `00000000-0000-4000-8000-${String(id).padStart(12, "0")}`, name: p.name, price: p.sale_price, unit: p.unit, brand: p.brand ?? "",
+      category: rayon, code: null, condition: "new", audience: null, photos: photo ? [photo] : [], colors: [], variants_count: 0,
+      in_stock: true, stock: null, photo, currency: "XOF", decimals: 0, description: p.description ?? "",
+      shop: { slug: SUGU_SLUG, name: "Supérette Le Bon Prix", city: "Bamako", country: "ML" },
+    });
+  }
+  const boutique = { slug: SUGU_SLUG, name: "Supérette Le Bon Prix", city: "Bamako", country: "ML", found: true, address: "Hamdallaye ACI 2000",
+    whatsapp: "+223" + SUGU_WHATSAPP.replace(/\D/g, ""), phone: "", description: SUGU_PRESENTATION, logo: null, shop_type: "superette",
+    products: items.length, since: new Date().toISOString() };
+  const plier = (t) => (t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const rayons = [...new Set(items.map((i) => i.category))].map((category) => ({ category, products: items.filter((i) => i.category === category).length }));
+  const donnees = {
+    sugu_home: () => ({ countries: [{ code: "ML", shops: 1 }], cities: [{ city: "Bamako", shops: 1 }], categories: rayons,
+      shops: [{ slug: SUGU_SLUG, name: boutique.name, city: "Bamako", country: "ML", logo: null, products: items.length, shop_type: "superette" }] }),
+    sugu_search: (a) => {
+      const r = items.filter((i) => (!a.p_q || plier(i.name).includes(plier(a.p_q))) && (!a.p_category || i.category === a.p_category)
+        && (!a.p_city || a.p_city === "Bamako") && (!a.p_country || a.p_country === "ML"));
+      return { total: r.length, items: r.slice(a.p_offset ?? 0, (a.p_offset ?? 0) + (a.p_limit ?? 24)), colors: [] };
+    },
+    sugu_product: (a) => {
+      const p = items.find((i) => i.id === a.p_id);
+      return p ? { found: true, product: { ...p, variants: [], videos: [], axis: null }, shop: boutique, more: items.filter((i) => i !== p) } : { found: false };
+    },
+    sugu_shop: (a) => (a.p_slug === SUGU_SLUG ? boutique : { found: false }),
+    sugu_counts: () => ({}),
+    sugu_taxonomy: () => ({ items: [] }),
+  };
+
+  const nav = await chromium.launch({
+    headless: false,
+    env: { ...process.env, DISPLAY: DISPLAY_PHONE },
+    args: ["--window-position=0,0", "--window-size=390,844", "--force-device-scale-factor=2", "--hide-scrollbars",
+      "--disable-infobars", "--no-first-run", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
+  });
+  const ctx = await nav.newContext({ viewport: null, locale: "fr-FR", userAgent: ANDROID, colorScheme: "light" });
+  await ctx.route("**/*", (r) => r.abort());                       // rien ne sort…
+  await ctx.route((u) => u.href.startsWith(VITRINE), async (r) => {                   // …la vitrine vient de dist-sugu…
+    const rel = decodeURIComponent(new URL(r.request().url()).pathname.replace(/^\/gestimarket\/?/, "")) || "index.html";
+    const f = path.resolve(DIST, rel);
+    if (!f.startsWith(DIST) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return r.fulfill({ status: 404, body: "" });
+    return r.fulfill({ path: f });
+  });
+  await ctx.route((u) => u.href.startsWith(`${SUPABASE}/`), async (r) => {                // …et ses données de la boutique d'exemple
+    const u = new URL(r.request().url());
+    const rpcNom = u.pathname.match(/^\/rest\/v1\/rpc\/(\w+)$/)?.[1];
+    if (rpcNom && donnees[rpcNom]) return r.fulfill({ json: donnees[rpcNom](JSON.parse(r.request().postData() || "{}")) });
+    const photo = u.pathname.match(/^\/storage\/v1\/object\/public\/sugu\/demo\/([\w.-]+)$/)?.[1];
+    if (photo && fs.existsSync(path.join(PHOTOS, photo))) return r.fulfill({ path: path.join(PHOTOS, photo) });
+    return r.fulfill({ status: 404, body: "" });
+  });
+  // Le doigt : un rond qui suit les gestes, et une onde quand il touche l'écran.
+  await ctx.addInitScript({ content: `addEventListener("DOMContentLoaded", () => {
+    const d = document.createElement("div");
+    Object.assign(d.style, { position: "fixed", left: "0", top: "0", width: "38px", height: "38px", borderRadius: "50%", zIndex: 2147483647,
+      pointerEvents: "none", background: "rgba(15,23,42,.28)", border: "2px solid rgba(255,255,255,.85)", boxShadow: "0 2px 8px rgba(0,0,0,.3)",
+      transform: "translate(-200px,-200px)", transition: "width .12s, height .12s, margin .12s" });
+    document.body.appendChild(d);
+    addEventListener("mousemove", (e) => { d.style.transform = "translate(" + (e.clientX - 19) + "px," + (e.clientY - 19) + "px)"; }, true);
+    addEventListener("mousedown", (e) => {
+      d.style.width = d.style.height = "30px"; d.style.margin = "4px";
+      const o = document.createElement("div");
+      Object.assign(o.style, { position: "fixed", left: e.clientX - 22 + "px", top: e.clientY - 22 + "px", width: "44px", height: "44px",
+        borderRadius: "50%", border: "3px solid rgba(217,72,15,.9)", zIndex: 2147483646, pointerEvents: "none",
+        transition: "transform .45s ease-out, opacity .45s ease-out" });
+      document.body.appendChild(o);
+      requestAnimationFrame(() => { o.style.transform = "scale(1.9)"; o.style.opacity = "0"; });
+      setTimeout(() => o.remove(), 500);
+    }, true);
+    addEventListener("mouseup", () => { d.style.width = d.style.height = "38px"; d.style.margin = "0"; }, true);
+    // « Commander sur WhatsApp » : le message préparé est gardé, WhatsApp ne s'ouvre pas pendant le tournage.
+    addEventListener("click", (e) => {
+      const a = e.target.closest && e.target.closest("a.wa");
+      if (a) { e.preventDefault(); window.__pubWhatsApp = a.href; }
+    }, true);
+  });` });
+  const tel = await ctx.newPage();
+  tel.on("pageerror", (e) => console.log("erreur vitrine :", e.message));
+  await pleinEcran(ctx, tel);
+  await tel.goto(`${VITRINE}#/`);
+  await tel.locator(".grid .card").first().waitFor({ timeout: 30_000 });
+  await sleep(2000);
+
+  const glisser = async (x, y, etapes = 12) => tel.mouse.move(x, y, { steps: etapes });
+  const toucher = async (loc, pause = 300) => {
+    const l = loc.first();
+    await l.waitFor({ state: "visible", timeout: 15_000 });
+    await l.scrollIntoViewIfNeeded().catch(() => {});
+    const b = await l.boundingBox();
+    await glisser(b.x + b.width / 2, b.y + b.height / 2);
+    await sleep(pause);
+    await tel.mouse.down();
+    await sleep(90);
+    await tel.mouse.up();
+  };
+  const defiler = async (dy, n = 6) => {
+    for (let k = 0; k < n; k++) {
+      await tel.mouse.wheel(0, dy / n);
+      await sleep(70);
+    }
+  };
+
+  const film = filmer(DISPLAY_PHONE, "vitrine.mp4", "780x1688");
+  const marques = [];
+  liste = marques;
+  t0 = Date.now();
+  await sleep(600);
+  try {
+    await glisser(300, 620, 1);
+    repere("accueil");
+    await sleep(2200);
+    await glisser(250, 560, 20);
+    await defiler(420, 10);
+    await sleep(1600);
+    await tel.screenshot({ path: `${OUT}/vitrine-accueil.png` });
+    await defiler(380, 8);
+    await sleep(1800);
+    await defiler(-800, 10);
+    await sleep(900);
+    repere("recherche");
+    await toucher(tel.locator("form.search input"));
+    await tel.keyboard.type("riz", { delay: 230 });
+    await sleep(500);
+    await toucher(tel.locator("form.search button"));
+    await tel.locator(".grid .card").first().waitFor({ timeout: 10_000 });
+    repere("resultats");
+    await sleep(2200);
+    repere("fiche");
+    await toucher(tel.locator(".grid .card").filter({ hasText: "Riz" }));
+    await tel.locator(".product-info").waitFor({ timeout: 10_000 });
+    await sleep(2600);
+    await tel.screenshot({ path: `${OUT}/vitrine-fiche.png` });
+    await glisser(250, 640, 20);
+    await defiler(330, 8);
+    await sleep(1800);
+    repere("commander");
+    await toucher(tel.locator("a.wa"), 500);
+    await sleep(1500);
+    const lien = await tel.evaluate(() => window.__pubWhatsApp ?? null);
+    if (lien) fs.writeFileSync(`${OUT}/vitrine-message.txt`, new URL(lien).searchParams.get("text") ?? "");
+    repere("boutique");
+    await toucher(tel.locator("a.shop-line"));
+    await tel.locator(".shop-head").waitFor({ timeout: 10_000 }).catch(() => {});
+    await sleep(2500);
+    await tel.screenshot({ path: `${OUT}/vitrine-boutique.png` });
+    repere("fin");
+  } catch (e) {
+    console.log("vitrine :", e.message);
+  }
+  await sleep(500);
+  film.stdin.write("q");
+  await new Promise((r) => film.on("close", r));
+  fs.writeFileSync(`${OUT}/vitrine-reperes.json`, JSON.stringify(marques, null, 2));
+  liste = reperes;
+  await nav.close();
+}
+await vitrine().catch((e) => console.log("vitrine :", e.message));
+
+// ───────────── 7. Téléphone et tablette (captures nettes) ─────────────
 const headless = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 const android = "Mozilla/5.0 (Linux; Android 14; SM-A546B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36";
-for (const [nom, token, chemin, vue] of [
+for (const [nom, token, chemin, vue] of SUGU_SEUL ? [] : [
   ["telephone-caisse", shop.caissiere, "/#/pos", { width: 390, height: 844 }],
   ["telephone-tableau", shop.admin, "/#/dashboard", { width: 390, height: 844 }],
   ["telephone-stock", shop.admin, "/#/stock", { width: 390, height: 844 }],
@@ -510,7 +854,7 @@ for (const [nom, token, chemin, vue] of [
 await headless.close();
 console.log("tournage terminé :", reperes.length, "repères");
 
-// ───────────── 5. Commentaire provisoire (voix de synthèse Piper SIWIS, CC BY 4.0) ─────────────
+// ───────────── 8. Commentaire provisoire (voix de synthèse Piper SIWIS, CC BY 4.0) ─────────────
 // Remplacé au montage par une vraie voix quand elle est enregistrée (mêmes phrases, mêmes numéros).
 const COMMENTAIRE = [
   "Vous avez une boutique ? GestiMarket est la caisse simple, faite pour vous.",
@@ -530,8 +874,8 @@ const COMMENTAIRE = [
   "Avec Internet, suivez vos ventes et vos bénéfices de partout, sur votre téléphone.",
   "GestiMarket, par Eden Dev. Essai gratuit de quatorze jours. Écrivez-nous sur WhatsApp, au quatre-vingt-dix-sept, douze, soixante-deux, zéro deux.",
 ];
-fs.writeFileSync(`${OUT}/commentaire.json`, JSON.stringify(COMMENTAIRE, null, 2));
-if (process.env.PIPER_VOICES) {
+if (!SUGU_SEUL) fs.writeFileSync(`${OUT}/commentaire.json`, JSON.stringify(COMMENTAIRE, null, 2));
+if (process.env.PIPER_VOICES && !SUGU_SEUL) {
   const { spawnSync } = await import("node:child_process");
   COMMENTAIRE.forEach((texte, i) => {
     const fichier = `${OUT}/voix-${String(i + 1).padStart(2, "0")}.wav`;
