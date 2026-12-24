@@ -378,9 +378,10 @@ pub struct CashierStats {
     pub hourly: Vec<HourPoint>,
     pub top_products: Vec<TopLine>,
     pub recent: Vec<RecentSale>,
-    /// Toutes sessions confondues, aujourd'hui.
+    /// Toutes sessions confondues, aujourd'hui (retours rendus par ce caissier déduits).
     pub today_count: i64,
     pub today_total: i64,
+    pub today_returns: i64,
 }
 
 pub fn cashier_stats(conn: &Connection, user: &SessionUser) -> AppResult<CashierStats> {
@@ -396,6 +397,12 @@ pub fn cashier_stats(conn: &Connection, user: &SessionUser) -> AppResult<Cashier
         [user.id],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
+    let today_returns: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(total), 0) FROM returns
+         WHERE user_id = ?1 AND created_at >= date('now', 'localtime') AND created_at < date('now', 'localtime', '+1 day')",
+        [user.id],
+        |r| r.get(0),
+    )?;
     let mut stats = CashierStats {
         session: None,
         items_sold: 0.0,
@@ -409,7 +416,8 @@ pub fn cashier_stats(conn: &Connection, user: &SessionUser) -> AppResult<Cashier
         top_products: Vec::new(),
         recent: Vec::new(),
         today_count,
-        today_total,
+        today_total: today_total - today_returns,
+        today_returns,
     };
     let Some(sid) = session_id else { return Ok(stats) };
     let session = get_session(conn, sid)?;

@@ -1397,7 +1397,7 @@ pub struct SalesMap {
     pub fixtures: Vec<FixtureSales>,
 }
 
-/// Carte des ventes : chiffre d'affaires et marge de chaque meuble entre deux dates (AAAA-MM-JJ, incluses).
+/// Carte des ventes : chiffre d'affaires et marge de chaque meuble, retours déduits, entre deux dates (AAAA-MM-JJ, incluses).
 pub fn sales_map(conn: &Connection, from: &str, to: &str) -> AppResult<SalesMap> {
     let parse = |d: &str| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d");
     let (Ok(start), Ok(end)) = (parse(from), parse(to)) else {
@@ -1406,17 +1406,14 @@ pub fn sales_map(conn: &Connection, from: &str, to: &str) -> AppResult<SalesMap>
     if start > end {
         return invalid("La date de début est après la date de fin.");
     }
-    let alloc = crate::services::reports::ALLOCATED;
     let mut stmt = conn.prepare(&format!(
-        "SELECT l.fixture_id, CAST(ROUND(SUM({alloc})) AS INTEGER),
-                CAST(ROUND(SUM({alloc} - COALESCE(si.base_quantity, si.quantity) * si.unit_cost)) AS INTEGER),
-                SUM(COALESCE(si.base_quantity, si.quantity)), COUNT(DISTINCT si.product_id)
-         FROM sale_items si
-         JOIN sales s ON s.id = si.sale_id
-         JOIN products p ON p.id = si.product_id
-         LEFT JOIN locations l ON l.id = p.location_id
-         WHERE s.status = 'completed' AND s.created_at >= ?1 AND s.created_at < date(?2, '+1 day')
-         GROUP BY l.fixture_id"
+        "SELECT loc.fixture_id, CAST(ROUND(SUM(l.amount)) AS INTEGER), CAST(ROUND(SUM(l.margin)) AS INTEGER),
+                SUM(l.qty), COUNT(DISTINCT CASE WHEN l.sale_id IS NOT NULL THEN l.product_id END)
+         FROM ({}) l
+         JOIN products p ON p.id = l.product_id
+         LEFT JOIN locations loc ON loc.id = p.location_id
+         GROUP BY loc.fixture_id",
+        crate::services::reports::net_lines()
     ))?;
     let rows = stmt.query_map(params![from, to], |r| {
         Ok((

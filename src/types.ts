@@ -1051,6 +1051,9 @@ export interface Dashboard {
   month_revenue: number;
   month_margin: number;
   month_count: number;
+  /** Retours déjà déduits des chiffres ci-dessus (absents d'un serveur avant la 0.46). */
+  today_returns?: number;
+  month_returns?: number;
   customers_debt: number;
   /** Fonds déposés par les clients (argent gardé pour eux). */
   customers_funds: number;
@@ -1060,6 +1063,8 @@ export interface Dashboard {
   low_stock: { id: number; name: string; unit: string; stock: number; min_stock: number }[];
   expiring: { id: number; name: string; unit: string; stock: number; expiry_date: string; days_left: number }[];
   today_payments: Breakdown[];
+  /** Argent rendu aujourd'hui, par moyen (les encaissements restent bruts). */
+  today_refunds?: Breakdown[];
   recent_sales: Sale[];
 }
 
@@ -1073,6 +1078,12 @@ export interface Breakdown {
 export interface SalesReport {
   from: string;
   to: string;
+  /** Ventes avant retours, retours de la période, coût des articles rendus abîmés (absents avant la 0.46). */
+  gross_sales?: number;
+  returns_count?: number;
+  returns_total?: number;
+  damaged_cost?: number;
+  /** Chiffre d'affaires net : ventes moins retours. */
   revenue: number;
   sales_count: number;
   discount_total: number;
@@ -1089,6 +1100,7 @@ export interface SalesReport {
   free_lines: number;
   by_day: DayPoint[];
   by_payment: Breakdown[];
+  refunds?: Breakdown[];
   by_category: Breakdown[];
   by_user: Breakdown[];
   /** Remises par caissier : ventes concernées, montant (lignes + ticket), validées par un responsable. */
@@ -1177,6 +1189,7 @@ export interface CashierStats {
   recent: { id: number; number: string; created_at: string; total: number; status: string; customer_name: string | null; items: number }[];
   today_count: number;
   today_total: number;
+  today_returns?: number;
 }
 
 export interface PosteInfo {

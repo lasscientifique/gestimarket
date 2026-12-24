@@ -4,7 +4,7 @@ import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YA
 import { TrendingUp, TrendingDown, ShoppingBag, Wallet, Boxes, AlertTriangle, HandCoins, RefreshCw } from "lucide-react";
 import { api } from "../api";
 import { useApp } from "../context/AppContext";
-import { Badge, Empty, Loading, PageHeader, StatCard } from "../components/ui";
+import { Badge, Empty, Loading, PageHeader, RefundLines, StatCard } from "../components/ui";
 import { dateTime, fromMinor, money, paymentLabel, percent, qty, shortDay } from "../lib/format";
 import type { BackupStatus, Dashboard } from "../types";
 import { locale, tl } from "../lib/i18n";
@@ -31,7 +31,8 @@ export default function DashboardPage() {
   if (!data) return <Loading />;
 
   const evolution = data.yesterday_revenue > 0 ? ((data.today_revenue - data.yesterday_revenue) / data.yesterday_revenue) * 100 : null;
-  const basket = data.today_count > 0 ? Math.round(data.today_revenue / data.today_count) : 0;
+  const returned = data.today_returns ?? 0;
+  const basket = data.today_count > 0 ? Math.round((data.today_revenue + returned) / data.today_count) : 0;
   const marginRate = data.month_revenue > 0 ? (data.month_margin / data.month_revenue) * 100 : 0;
   const chart = data.daily.map((d) => ({ ...d, label: shortDay(d.date), ca: fromMinor(d.revenue), marge: fromMinor(d.margin) }));
 
@@ -74,18 +75,21 @@ export default function DashboardPage() {
           icon={evolution !== null && evolution < 0 ? <TrendingDown size={18} /> : <TrendingUp size={18} />}
           tone="accent"
           hint={
-            evolution === null ? (
-              tl("Pas de ventes hier")
-            ) : (
-              <span className={evolution >= 0 ? "text-success" : "text-danger"}>
-                {evolution >= 0 ? "+" : ""}
-                {percent(evolution)}  {tl("vs hier")}</span>
-            )
+            <>
+              {evolution === null ? (
+                tl("Pas de ventes hier")
+              ) : (
+                <span className={evolution >= 0 ? "text-success" : "text-danger"}>
+                  {evolution >= 0 ? "+" : ""}
+                  {percent(evolution)}  {tl("vs hier")}</span>
+              )}
+              {returned > 0 && <div>{tl("Retours déduits : {0}", [money(returned)])}</div>}
+            </>
           }
         />
         <StatCard label={tl("Ventes du jour")} value={data.today_count} icon={<ShoppingBag size={18} />} hint={tl("Panier moyen : {0}", [money(basket)])} />
         <StatCard label={tl("Marge brute du jour")} value={money(data.today_margin)} icon={<Wallet size={18} />} tone="success" hint={tl("Mois : {0} ({1})", [money(data.month_margin), percent(marginRate)])} />
-        <StatCard label={tl("CA du mois")} value={money(data.month_revenue)} icon={<TrendingUp size={18} />} hint={`${data.month_count} ventes`} />
+        <StatCard label={tl("CA du mois")} value={money(data.month_revenue)} icon={<TrendingUp size={18} />} hint={data.month_returns ? tl("{0} vente(s) · retours déduits : {1}", [data.month_count, money(data.month_returns)]) : tl("{0} vente(s)", [data.month_count])} />
         <StatCard
           label={tl("Valeur du stock (achat)")}
           value={money(data.stock.value_cost)}
@@ -212,7 +216,7 @@ export default function DashboardPage() {
             <h3>{tl("Encaissements du jour")}</h3>
             <Link to="/payments" className="link">{tl("Paiements mobiles")}</Link>
           </div>
-          {data.today_payments.length === 0 ? (
+          {data.today_payments.length === 0 && !data.today_refunds?.length ? (
             <Empty title={tl("Aucun encaissement aujourd'hui")} />
           ) : (
             <div className="bars">
@@ -228,6 +232,7 @@ export default function DashboardPage() {
                   </div>
                 );
               })}
+              <RefundLines refunds={data.today_refunds} />
             </div>
           )}
         </div>

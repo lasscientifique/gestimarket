@@ -409,6 +409,7 @@ button.pick-item:hover { border-color: var(--accent); background: var(--accent-t
 .rank-val { font-weight: 680; font-variant-numeric: tabular-nums; }
 .pie-layout { display: flex; align-items: center; gap: 18px; }
 .bars { display: flex; flex-direction: column; gap: 12px; }
+.refund-lines { border-top: 1px dashed var(--border); padding-top: 6px; }
 .hbar-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; gap: 10px; }
 .hbar-top > span:first-child { display: inline-flex; align-items: center; }
 .hbar-track { height: 8px; background: var(--surface-3); border-radius: 99px; overflow: hidden; }

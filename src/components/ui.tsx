@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { X, Inbox, Loader2, ImagePlus, Trash2, MapPin, Package } from "lucide-react";
 import { chooseAndUploadImage, mediaUrl } from "../lib/media";
-import { locationText } from "../lib/format";
+import { locationText, money, paymentLabel } from "../lib/format";
+import type { Breakdown } from "../types";
 import { PageHelpButton } from "./Help";
 import { tl } from "../lib/i18n";
 
@@ -53,6 +54,21 @@ export function Modal({
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-footer">{footer}</div>}
       </div>
+    </div>
+  );
+}
+
+/** Argent rendu aux clients, sous les encaissements (qui restent bruts, comme sur le rapport Z). */
+export function RefundLines({ refunds }: { refunds?: Breakdown[] }) {
+  if (!refunds?.length) return null;
+  return (
+    <div className="refund-lines">
+      {refunds.map((r) => (
+        <div key={r.label} className="kv">
+          <span>{tl("Rendu : {0}", [paymentLabel(r.label)])}</span>
+          <span className="text-danger"><strong>{money(-r.amount)}</strong> <span className="small">({r.count})</span></span>
+        </div>
+      ))}
     </div>
   );
 }

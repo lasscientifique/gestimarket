@@ -121,6 +121,7 @@ pub struct Customer {
     pub loyalty_points: i64,
     pub active: bool,
     pub created_at: String,
+    /// Achats du client, retours déduits.
     pub purchases_total: i64,
     pub last_purchase_at: Option<String>,
     /// Client grossiste : toujours au prix de gros (quand l'article en a un).
@@ -134,7 +135,8 @@ pub struct Customer {
 
 const CUSTOMER_SELECT: &str = "SELECT c.id, c.name, c.phone, c.email, c.address, c.notes, c.credit_limit, c.balance,
         c.loyalty_points, c.active, c.created_at,
-        (SELECT COALESCE(SUM(total), 0) FROM sales s WHERE s.customer_id = c.id AND s.status = 'completed'),
+        (SELECT COALESCE(SUM(total), 0) FROM sales s WHERE s.customer_id = c.id AND s.status = 'completed')
+            - (SELECT COALESCE(SUM(total), 0) FROM returns r WHERE r.customer_id = c.id),
         (SELECT MAX(created_at) FROM sales s WHERE s.customer_id = c.id AND s.status = 'completed'),
         c.wholesale, c.loyalty_bonus, c.card_code,
         (SELECT COUNT(*) FROM sales s WHERE s.customer_id = c.id AND s.status = 'completed'

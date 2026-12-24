@@ -400,10 +400,10 @@ pub(crate) fn run(conn: &Connection, tool: &str, a: &Value) -> Result<Value, Str
         "get_sales_summary" => {
             let (from, to) = period(a, today)?;
             let r = val(reports::sales_report(conn, &from, &to))?;
-            let amounts = ["revenue", "margin", "discount_total", "credit_total", "cancelled_total", "customer_payments_total", "purchases_total"];
+            let amounts = ["revenue", "gross_sales", "returns_total", "margin", "discount_total", "credit_total", "cancelled_total", "customer_payments_total", "purchases_total"];
             let mut o = pick(
                 &r,
-                &["from", "to", "revenue", "sales_count", "margin", "discount_total", "credit_total", "cancelled_count",
+                &["from", "to", "revenue", "gross_sales", "returns_total", "returns_count", "sales_count", "margin", "discount_total", "credit_total", "cancelled_count",
                   "cancelled_total", "customer_payments_total", "purchases_total"],
                 &amounts,
                 &m,
@@ -412,7 +412,7 @@ pub(crate) fn run(conn: &Connection, tool: &str, a: &Value) -> Result<Value, Str
             if from != to {
                 o["by_day"] = pick_all(&r["by_day"], &["date", "revenue", "count"], &["revenue"], &m, 62);
             }
-            o["notes"] = json!("credit_total : part vendue à crédit ; customer_payments_total : dettes payées par les clients ; purchases_total : achats aux fournisseurs.");
+            o["notes"] = json!("revenue : ventes moins retours (gross_sales - returns_total) ; margin et by_day tiennent compte des retours ; credit_total : part vendue à crédit ; customer_payments_total : dettes payées par les clients ; purchases_total : achats aux fournisseurs.");
             o
         }
         "get_top_products" => {

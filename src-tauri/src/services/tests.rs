@@ -1752,6 +1752,105 @@ fn returns_credit_notes_and_z_reports() {
     assert!(conn.execute("DELETE FROM z_reports", []).is_err());
 }
 
+/// 0.46 : les retours sont déduits partout où l'on compte des ventes, le jour où l'article est rendu.
+#[test]
+fn returns_are_deducted_from_reports_and_dashboard() {
+    let (mut conn, admin) = setup();
+    let awa = cashier(&conn, &admin);
+    let id = users::create(&conn, &admin, users::UserInput {
+        username: Some("caisse2".into()), full_name: "Binta Test".into(), role: "cashier".into(), active: Some(true), pin: Some("7391".into()), internet_access: None,
+    }).unwrap();
+    let binta = SessionUser { id, username: "caisse2".into(), full_name: "Binta Test".into(), role: "cashier".into(), has_pin: true, lang: None };
+    let riz = product(&mut conn, &admin, "Riz 5kg", 3000, 3500, 10.0);
+    let huile = product(&mut conn, &admin, "Huile 1L", 900, 1200, 5.0);
+    let client = customer(&conn, &admin, "Moussa", false);
+    let s1 = cash::open(&conn, &awa, 0).unwrap().id;
+    let s2 = cash::open(&conn, &binta, 10_000).unwrap().id;
+    let sale = sales::create_sale(&mut conn, &awa, sale_input(vec![(riz, 2.0), (huile, 2.0)], "cash", 9400, Some(client.id))).unwrap();
+    let item = |name: &str| sale.items.iter().find(|i| i.product_name.starts_with(name)).unwrap().id;
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let before = reports::sales_report(&conn, &today, &today).unwrap();
+    assert_eq!((before.gross_sales, before.revenue, before.margin, before.returns_count), (9400, 9400, 1600, 0));
+
+    // Binta rend à sa caisse des articles vendus par Awa : 1 riz remis en rayon, 1 huile abîmée.
+    let ret = returns::create_return(&mut conn, &binta, &admin, returns::ReturnInput {
+        sale_id: sale.id,
+        items: vec![
+            returns::ReturnItemInput { sale_item_id: item("Riz"), quantity: 1.0, restock: true },
+            returns::ReturnItemInput { sale_item_id: item("Huile"), quantity: 1.0, restock: false },
+        ],
+        refund_method: "cash".into(),
+        refund_reference: None,
+        reason: "Client mécontent".into(),
+    }).unwrap();
+    assert_eq!(ret.total, 4700);
+
+    let r = reports::sales_report(&conn, &today, &today).unwrap();
+    assert_eq!((r.gross_sales, r.returns_count, r.returns_total, r.revenue, r.sales_count), (9400, 1, 4700, 4700, 1));
+    // Riz : marge de 500 retirée ; huile abîmée : tout le prix rendu est perdu.
+    assert_eq!((r.margin, r.cost_total, r.damaged_cost), (1600 - 500 - 1200, 7800 - 3000, 900));
+    assert_eq!(r.tax_total, sale.tax_total - ret.tax_total);
+    // Encaissements bruts, argent rendu à côté.
+    assert_eq!(r.by_payment.iter().map(|b| (b.label.as_str(), b.amount)).collect::<Vec<_>>(), vec![("cash", 9400)]);
+    assert_eq!(r.refunds.iter().map(|b| (b.label.as_str(), b.count, b.amount)).collect::<Vec<_>>(), vec![("cash", 1, 4700)]);
+    // Le retour est retiré à celle qui avait vendu ; chaque tableau retombe sur le total net.
+    assert_eq!(r.by_user.iter().map(|b| (b.label.as_str(), b.count, b.amount, b.margin)).collect::<Vec<_>>(), vec![("Caissière Test", 1, 4700, -100)]);
+    assert_eq!((r.by_category.iter().map(|b| b.amount).sum::<i64>(), r.by_category.iter().map(|b| b.margin).sum::<i64>()), (4700, -100));
+    assert_eq!((r.by_day[0].revenue, r.by_day[0].margin, r.by_day[0].count), (4700, -100, 1));
+    let top = |id: i64| r.top_products.iter().find(|p| p.product_id == id).map(|p| (p.quantity, p.revenue, p.margin));
+    assert_eq!((top(riz), top(huile)), (Some((1.0, 3500, 500)), Some((1.0, 1200, -600))));
+
+    let d = reports::dashboard(&conn).unwrap();
+    assert_eq!((d.today_revenue, d.today_margin, d.today_count, d.today_returns), (4700, -100, 1, 4700));
+    assert_eq!((d.month_revenue, d.month_returns, d.daily[13].revenue), (4700, 4700, 4700));
+    assert_eq!((d.today_payments[0].amount, d.today_refunds[0].amount), (9400, 4700));
+    let map = plan::sales_map(&conn, &today, &today).unwrap();
+    assert_eq!((map.total, map.unplaced), (4700, 4700));
+    assert_eq!(partners::get_customer(&conn, client.id).unwrap().purchases_total, 4700);
+    let ia = crate::assistant::run(&conn, "get_sales_summary", &serde_json::json!({})).unwrap();
+    assert_eq!((&ia["revenue"], &ia["gross_sales"], &ia["returns_total"]), (&4700.into(), &9400.into(), &4700.into()));
+    // Tableau de bord d'un caissier : comme son rapport Z, la caisse qui a rendu l'argent.
+    let st = cash::cashier_stats(&conn, &binta).unwrap();
+    assert_eq!((st.today_total, st.today_returns), (-4700, 4700));
+    assert_eq!(cash::cashier_stats(&conn, &awa).unwrap().today_total, 9400);
+    // La somme des rapports Z de la journée est le chiffre d'affaires net.
+    let net = |id: i64| zreport::build(&conn, id).unwrap()["net_total"].as_i64().unwrap();
+    assert_eq!(net(s1) + net(s2), r.revenue);
+
+    // Vente d'hier rendue aujourd'hui : hier ne change pas, le retour compte aujourd'hui.
+    conn.execute("UPDATE sales SET created_at = datetime(created_at, '-1 day') WHERE id = ?1", [sale.id]).unwrap();
+    let yesterday = (chrono::Local::now().date_naive() - chrono::Duration::days(1)).to_string();
+    let y = reports::sales_report(&conn, &yesterday, &yesterday).unwrap();
+    assert_eq!((y.revenue, y.margin, y.returns_total), (9400, 1600, 0));
+    let t = reports::sales_report(&conn, &today, &today).unwrap();
+    assert_eq!((t.gross_sales, t.revenue, t.margin, t.sales_count), (0, -4700, -1700, 0));
+    assert!(t.top_products.is_empty());
+    assert_eq!(t.by_user.iter().map(|b| (b.count, b.amount)).collect::<Vec<_>>(), vec![(0, -4700)]);
+    let both = reports::sales_report(&conn, &yesterday, &today).unwrap();
+    assert_eq!((both.revenue, both.margin), (4700, -100));
+}
+
+/// Article libre rendu : son montant quitte les ventes, sans toucher la marge (jamais comptée).
+#[test]
+fn returned_free_item_leaves_the_report() {
+    let (mut conn, admin) = setup();
+    let caisse = cashier(&conn, &admin);
+    cash::open(&conn, &caisse, 0).unwrap();
+    let mut input = sale_input(vec![], "cash", 1000, None);
+    input.items.push(sales::SaleItemInput { quantity: 1.0, free_price: Some(1000), free_name: Some("Bassine".into()), ..Default::default() });
+    let sale = sales::create_sale(&mut conn, &caisse, input).unwrap();
+    returns::create_return(&mut conn, &caisse, &admin, returns::ReturnInput {
+        sale_id: sale.id,
+        items: vec![returns::ReturnItemInput { sale_item_id: sale.items[0].id, quantity: 1.0, restock: true }],
+        refund_method: "cash".into(),
+        refund_reference: None,
+        reason: "Erreur".into(),
+    }).unwrap();
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let r = reports::sales_report(&conn, &today, &today).unwrap();
+    assert_eq!((r.gross_sales, r.revenue, r.margin, r.free_total, r.free_lines), (1000, 0, 0, 0, 1));
+}
+
 #[test]
 fn discounts_need_validation_and_sales_are_not_duplicated() {
     let (mut conn, admin) = setup();

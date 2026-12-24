@@ -60,7 +60,7 @@ export default function CashierDashboardPage() {
       ) : (
         <>
           <div className="stats">
-            <StatCard label={tl("Ventes de la session")} value={money(s.sales_total)} hint={tl("{0} ticket(s)", [s.sales_count])} icon={<ShoppingBag size={20} />} tone="accent" />
+            <StatCard label={tl("Ventes de la session")} value={money(s.sales_total - (s.returns_total ?? 0))} hint={s.returns_total ? tl("{0} ticket(s) · retours déduits : {1}", [s.sales_count, money(s.returns_total)]) : tl("{0} ticket(s)", [s.sales_count])} icon={<ShoppingBag size={20} />} tone="accent" />
             <StatCard label={tl("Panier moyen")} value={money(data.average_basket)} hint={tl("Plus gros ticket : {0}", [money(data.biggest_sale)])} icon={<Receipt size={20} />} />
             <StatCard label={tl("Articles vendus")} value={qty(data.items_sold)} hint={tl("{0} client(s) identifié(s)", [data.customers_count])} icon={<Trophy size={20} />} />
             <StatCard

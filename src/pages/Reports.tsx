@@ -3,7 +3,7 @@ import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer,
 import { Download, Printer } from "lucide-react";
 import { api } from "../api";
 import { useApp } from "../context/AppContext";
-import { Empty, Loading, PageHeader, StatCard } from "../components/ui";
+import { Empty, Loading, PageHeader, RefundLines, StatCard } from "../components/ui";
 import { exportCsv } from "../lib/files";
 import { printHtml } from "../lib/receipt";
 import { addDays, csvMoney, dateOnly, fromMinor, isoDate, money, paymentLabel, percent, qty, toCsv } from "../lib/format";
@@ -50,14 +50,22 @@ export default function ReportsPage() {
   }, [from, to, toast]);
   useEffect(load, [load]);
 
+  // Ventes avant retours, montant rendu ; panier moyen : sur les tickets, sans les retours.
+  const returned = r?.returns_total ?? 0;
+  const gross = r ? r.gross_sales ?? r.revenue : 0;
+  const basket = r?.sales_count ? Math.round(gross / r.sales_count) : 0;
+
   const doExport = async () => {
     if (!r) return;
     const rows: (string | number)[][] = [
       ["Synthèse", "", "", ""],
-      [tl("Chiffre d'affaires TTC"), csvMoney(r.revenue), "", ""],
+      [tl("Ventes (avant retours)"), csvMoney(gross), "", ""],
+      [tl("Retours d'articles"), csvMoney(-returned), r.returns_count ?? 0, ""],
+      [tl("Chiffre d'affaires net TTC"), csvMoney(r.revenue), "", ""],
       [tl("Nombre de ventes"), r.sales_count, "", ""],
       [tl("Coût des marchandises vendues"), csvMoney(r.cost_total), "", ""],
       [tl("Marge brute"), csvMoney(r.margin), "", ""],
+      [tl("Articles rendus abîmés (coût perdu)"), csvMoney(r.damaged_cost ?? 0), "", ""],
       [tl("TVA collectée"), csvMoney(r.tax_total), "", ""],
       [tl("Remises accordées"), csvMoney(r.discount_total), "", ""],
       [tl("Articles non enregistrés (articles libres, marge non comptée)"), csvMoney(r.free_total), r.free_lines, ""],
@@ -75,6 +83,7 @@ export default function ReportsPage() {
       [],
       ["Mode de paiement", "Ventes", "Montant", ""],
       ...r.by_payment.map((c) => [paymentLabel(c.label), c.count, csvMoney(c.amount), ""]),
+      ...(r.refunds ?? []).map((c) => [tl("Rendu : {0}", [paymentLabel(c.label)]), c.count, csvMoney(-c.amount), ""]),
       [],
       ["Caissier", "Ventes", "CA", "Marge"],
       ...r.by_user.map((c) => [c.label, c.count, csvMoney(c.amount), csvMoney(c.margin)]),
@@ -98,10 +107,12 @@ export default function ReportsPage() {
         <h1>${settings.shop_name} — ${tl("Rapport d'activité")}</h1>
         <p>${tl("Période du {0} au {1} · édité le {2}", [dateOnly(from), dateOnly(to), new Date().toLocaleString(locale())])}</p>
         ${table(tl("Synthèse"), [tl("Indicateur"), tl("Valeur")], [
-          [tl("Chiffre d'affaires TTC"), money(r.revenue)],
+          ...(returned ? [[tl("Ventes (avant retours)"), money(gross)], [tl("Retours d'articles"), `${money(-returned)} · ${tl("{0} retour(s)", [r.returns_count ?? 0])}`]] : []),
+          [tl("Chiffre d'affaires net TTC"), money(r.revenue)],
           [tl("Nombre de ventes"), String(r.sales_count)],
-          [tl("Panier moyen"), money(r.sales_count ? Math.round(r.revenue / r.sales_count) : 0)],
+          [tl("Panier moyen"), money(basket)],
           [tl("Marge brute"), `${money(r.margin)} (${percent(r.revenue ? (r.margin / r.revenue) * 100 : 0)})`],
+          ...(r.damaged_cost ? [[tl("Articles rendus abîmés (coût perdu)"), money(r.damaged_cost)]] : []),
           [tl("TVA collectée"), money(r.tax_total)],
           [tl("Remises"), money(r.discount_total)],
           ...(r.free_total ? [[tl("Articles non enregistrés (marge non comptée)"), `${money(r.free_total)} · ${tl("{0} ligne(s)", [r.free_lines])}`]] : []),
@@ -111,6 +122,7 @@ export default function ReportsPage() {
           [tl("Ventes annulées"), `${r.cancelled_count} (${money(r.cancelled_total)})`],
         ])}
         ${table(tl("Par mode de paiement"), [tl("Mode"), tl("Ventes"), tl("Montant")], r.by_payment.map((b) => [paymentLabel(b.label), String(b.count), money(b.amount)]))}
+        ${r.refunds?.length ? table(tl("Argent rendu"), [tl("Mode"), tl("Retours"), tl("Montant")], r.refunds.map((b) => [paymentLabel(b.label), String(b.count), money(b.amount)])) : ""}
         ${table(tl("Par catégorie"), [tl("Catégorie"), tl("CA"), tl("Marge")], r.by_category.map((b) => [b.label, money(b.amount), money(b.margin)]))}
         ${table(tl("Par caissier"), [tl("Caissier"), tl("Ventes"), tl("CA")], r.by_user.map((b) => [b.label, String(b.count), money(b.amount)]))}
         ${table(tl("Remises par caissier"), [tl("Caissier"), tl("Ventes avec remise"), tl("Total des remises"), tl("Validées par un responsable")], (r.discounts_by_user ?? []).map((d) => [d.label, String(d.count), money(d.amount), String(d.approved)]))}
@@ -155,9 +167,22 @@ export default function ReportsPage() {
       </div>
 
       <div className="stats">
-        <StatCard label={tl("Chiffre d'affaires TTC")} value={money(r.revenue)} tone="accent" hint={`${r.sales_count} ventes`} />
-        <StatCard label={tl("Panier moyen")} value={money(r.sales_count ? Math.round(r.revenue / r.sales_count) : 0)} />
+        <StatCard
+          label={tl("Chiffre d'affaires net TTC")}
+          value={money(r.revenue)}
+          tone="accent"
+          hint={returned ? tl("Ventes {0} − retours {1}", [money(gross), money(returned)]) : tl("{0} vente(s)", [r.sales_count])}
+        />
+        <StatCard label={tl("Panier moyen")} value={money(basket)} hint={tl("{0} vente(s)", [r.sales_count])} />
         <StatCard label={tl("Marge brute")} value={money(r.margin)} tone="success" hint={tl("Taux de marge : {0}", [percent(marginRate)])} />
+        {returned > 0 && (
+          <StatCard
+            label={tl("Retours d'articles")}
+            value={money(returned)}
+            tone="warning"
+            hint={r.damaged_cost ? tl("{0} retour(s) · {1} d'articles abîmés", [r.returns_count ?? 0, money(r.damaged_cost)]) : tl("{0} retour(s)", [r.returns_count ?? 0])}
+          />
+        )}
         <StatCard label={tl("TVA collectée")} value={money(r.tax_total)} />
         <StatCard label={tl("Remises accordées")} value={money(r.discount_total)} />
         {r.free_total > 0 && (
@@ -190,7 +215,7 @@ export default function ReportsPage() {
       </div>
 
       <div className="grid-2">
-        <BreakdownCard title={tl("Par mode de paiement")} data={r.by_payment} labelFn={paymentLabel} pie />
+        <BreakdownCard title={tl("Par mode de paiement")} data={r.by_payment} labelFn={paymentLabel} pie refunds={r.refunds} />
         <BreakdownCard title={tl("Par catégorie")} data={r.by_category} />
       </div>
       <div className="grid-2">
@@ -247,8 +272,10 @@ function DiscountCard({ data }: { data: DiscountRow[] }) {
   );
 }
 
-function BreakdownCard({ title, data, labelFn = (s) => s, pie }: { title: string; data: Breakdown[]; labelFn?: (s: string) => string; pie?: boolean }) {
-  const total = data.reduce((s, d) => s + d.amount, 0);
+function BreakdownCard({ title, data, labelFn = (s) => s, pie, refunds }: { title: string; data: Breakdown[]; labelFn?: (s: string) => string; pie?: boolean; refunds?: Breakdown[] }) {
+  // Une catégorie (ou un caissier) qui n'a que des retours sur la période est négative : pas de barre.
+  const total = data.reduce((s, d) => s + Math.max(0, d.amount), 0);
+  const share = (amount: number) => (total ? (Math.max(0, amount) / total) * 100 : 0);
   return (
     <div className="card">
       <div className="card-header"><h3>{title}</h3></div>
@@ -273,11 +300,12 @@ function BreakdownCard({ title, data, labelFn = (s) => s, pie }: { title: string
               <div key={d.label} className="hbar">
                 <div className="hbar-top">
                   <span>{pie && <span className="dot" style={{ background: PALETTE[i % PALETTE.length] }} />}{labelFn(d.label)}</span>
-                  <span><strong>{money(d.amount)}</strong> <span className="muted small">({percent(total ? (d.amount / total) * 100 : 0, 0)})</span></span>
+                  <span><strong>{money(d.amount)}</strong> <span className="muted small">({percent(share(d.amount), 0)})</span></span>
                 </div>
-                <div className="hbar-track"><div className="hbar-fill" style={{ width: `${total ? (d.amount / total) * 100 : 0}%`, background: PALETTE[i % PALETTE.length] }} /></div>
+                <div className="hbar-track"><div className="hbar-fill" style={{ width: `${share(d.amount)}%`, background: PALETTE[i % PALETTE.length] }} /></div>
               </div>
             ))}
+            <RefundLines refunds={refunds} />
           </div>
         </div>
       )}

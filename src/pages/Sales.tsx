@@ -29,14 +29,16 @@ export default function SalesPage() {
   }, [load]);
 
   const completed = list.filter((s) => s.status === "completed");
-  const total = completed.reduce((s, x) => s + x.total, 0);
+  const gross = completed.reduce((s, x) => s + x.total, 0);
+  // Retours faits sur les ventes de la liste, quel que soit le jour du retour.
+  const returned = completed.reduce((s, x) => s + (x.returned_total ?? 0), 0);
 
   const open = (s: Sale) => api.getSale(s.id).then(setViewing).catch(toast.error);
 
   const doExport = async () => {
     const csv = toCsv(
-      [tl("N°"), tl("Date"), tl("Client"), tl("Caissier"), tl("Paiement"), tl("Sous-total"), tl("Remise"), tl("Total"), "TVA", tl("À crédit"), tl("Statut")],
-      list.map((s) => [s.number, s.created_at, s.customer_name, s.user_name, paymentLabel(s.payment_method), csvMoney(s.subtotal), csvMoney(s.discount), csvMoney(s.total), csvMoney(s.tax_total), csvMoney(s.credit_amount), s.status === "completed" ? tl("Validée") : tl("Annulée")]),
+      [tl("N°"), tl("Date"), tl("Client"), tl("Caissier"), tl("Paiement"), tl("Sous-total"), tl("Remise"), tl("Total"), "TVA", tl("À crédit"), tl("Rendu au client"), tl("Statut")],
+      list.map((s) => [s.number, s.created_at, s.customer_name, s.user_name, paymentLabel(s.payment_method), csvMoney(s.subtotal), csvMoney(s.discount), csvMoney(s.total), csvMoney(s.tax_total), csvMoney(s.credit_amount), csvMoney(s.returned_total ?? 0), s.status === "completed" ? tl("Validée") : tl("Annulée")]),
     );
     try {
       if (await exportCsv(`ventes-${from}-au-${to}.csv`, csv)) toast.success(tl("Export terminé."));
@@ -69,8 +71,9 @@ export default function SalesPage() {
       </div>
       <div className="summary-bar">
         <span><strong>{completed.length}</strong>  {tl("vente(s) validée(s)")}</span>
-        <span>{tl("Total :")} <strong>{money(total)}</strong></span>
-        {completed.length > 0 && <span>{tl("Panier moyen :")} <strong>{money(Math.round(total / completed.length))}</strong></span>}
+        <span>{tl("Total :")} <strong>{money(gross - returned)}</strong></span>
+        {returned > 0 && <span className="text-danger">{tl("dont {0} rendus sur ces ventes", [money(-returned)])}</span>}
+        {completed.length > 0 && <span>{tl("Panier moyen :")} <strong>{money(Math.round(gross / completed.length))}</strong></span>}
         {list.length !== completed.length && <span className="text-danger">{list.length - completed.length}  {tl("annulée(s)")}</span>}
       </div>
       <div className="card no-pad">
@@ -82,7 +85,7 @@ export default function SalesPage() {
             <tbody>
               {shown.visible.map((s) => (
                 <tr key={s.id} className={s.status === "cancelled" ? "row-cancelled" : ""} onDoubleClick={() => open(s)}>
-                  <td><strong>{s.number}</strong> {s.status === "cancelled" && <Badge tone="danger">{tl("Annulée")}</Badge>}</td>
+                  <td><strong>{s.number}</strong> {s.status === "cancelled" && <Badge tone="danger">{tl("Annulée")}</Badge>}{s.returned_total > 0 && <Badge tone="warning">{tl("Retour {0}", [money(-s.returned_total)])}</Badge>}</td>
                   <td className="nowrap">{dateTime(s.created_at)}</td>
                   <td>{s.customer_name ?? <span className="muted">—</span>}</td>
                   <td>{s.user_name}</td>
