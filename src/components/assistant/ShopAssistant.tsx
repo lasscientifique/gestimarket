@@ -3,7 +3,7 @@ import { useLocation } from "react-router-dom";
 import { MessageCircleQuestion } from "lucide-react";
 import { api } from "../../api";
 import { useApp } from "../../context/AppContext";
-import { assistantHidden, buttonPlace, openSlot, saveButtonPlace, type AiStatus } from "../../lib/assistant";
+import { assistantHidden, buttonPlace, openSlot, saveButtonPlace, type AiMode, type AiStatus } from "../../lib/assistant";
 import { tl } from "../../lib/i18n";
 import { Barrier } from "./Barrier";
 
@@ -36,7 +36,7 @@ export function ShopAssistant() {
   const [open, setOpen] = useState(false);
   // La carte reste en mémoire une fois ouverte : la conversation continue d'un écran à l'autre.
   const [mounted, setMounted] = useState(false);
-  const [prefill, setPrefill] = useState("");
+  const [prefill, setPrefill] = useState<{ text?: string; mode?: AiMode }>({});
   const [place, setPlace] = useState(buttonPlace);
   const [limit, setLimit] = useState({ right: 0, bottom: 0 });
   const drag = useRef<{ x: number; y: number; right: number; bottom: number; moved: boolean } | null>(null);
@@ -56,8 +56,8 @@ export function ShopAssistant() {
   }, [load]);
   useEffect(
     () =>
-      openSlot.listen((text) => {
-        setPrefill(text);
+      openSlot.listen((wanted) => {
+        setPrefill(wanted);
         setMounted(true);
         setOpen(true);
       }),

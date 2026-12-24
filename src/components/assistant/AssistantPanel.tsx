@@ -5,7 +5,7 @@ import { api } from "../../api";
 import { errorMessage, useApp } from "../../context/AppContext";
 import { MiniText } from "./MiniText";
 import { ProposalCard } from "./Proposals";
-import { fitPhotos, photoForAi, SAVED_EVENT, type AiAnswer, type AiKind, type AiPhoto, type AiStatus, type GuideSection } from "../../lib/assistant";
+import { fitPhotos, kindOf, photoForAi, SAVED_EVENT, type AiAnswer, type AiMode, type AiPhoto, type AiStatus, type GuideSection } from "../../lib/assistant";
 import { pickImageFile } from "../../lib/media";
 import { getLang, tl, tm } from "../../lib/i18n";
 
@@ -20,14 +20,16 @@ const PAGES: Record<string, string> = {
 };
 
 /** Ce que montrent les photos jointes (le prix en dépend). */
-const PHOTO_KINDS: { key: AiKind; label: string }[] = [
+const PHOTO_KINDS: { key: AiMode; label: string }[] = [
   { key: "photo", label: tl("Des produits") },
+  { key: "shelf", label: tl("Une étagère, un rayon") },
   { key: "invoice", label: tl("Une facture") },
   { key: "plan", label: tl("Un plan, un croquis") },
 ];
-const MODE_LABELS: Record<AiKind, string> = {
+const MODE_LABELS: Record<AiMode, string> = {
   question: tl("Question"),
   photo: tl("Reconnaître des produits en photo"),
+  shelf: tl("Créer une étagère d'après une photo"),
   invoice: tl("Lire une facture"),
   plan: tl("Dessiner le plan"),
 };
@@ -69,7 +71,8 @@ export function AssistantPanel({ open, right, status, prefill, onStatus, onClose
   /** Largeur du ticket de la caisse, à laisser libre. */
   right: number;
   status: AiStatus;
-  prefill: string;
+  /** Demande venue d'un écran : texte déjà écrit, mode déjà choisi. */
+  prefill: { text?: string; mode?: AiMode };
   onStatus: (s: AiStatus) => void;
   onClose: () => void;
 }) {
@@ -78,7 +81,7 @@ export function AssistantPanel({ open, right, status, prefill, onStatus, onClose
   const [items, setItems] = useState<Item[]>([]);
   const [text, setText] = useState("");
   const [photos, setPhotos] = useState<AiPhoto[]>([]);
-  const [photoKind, setPhotoKind] = useState<AiKind | null>(null);
+  const [photoKind, setPhotoKind] = useState<AiMode | null>(null);
   const [step, setStep] = useState<string | null>(null);
   const [help, setHelp] = useState<GuideSection[]>([]);
   const [section, setSection] = useState<GuideSection | null>(null);
@@ -95,8 +98,9 @@ export function AssistantPanel({ open, right, status, prefill, onStatus, onClose
   const remote = status.remote;
   const left = remote?.left ?? null;
   const ready = status.enabled && status.linked && !!remote?.open && !!remote.active;
-  const kind: AiKind = photos.length ? (photoKind ?? "photo") : "question";
-  const cost = remote?.costs[kind] ?? 1;
+  const kind: AiMode = photos.length ? (photoKind ?? "photo") : "question";
+  const price = (m: AiMode) => remote?.costs[kindOf(m)];
+  const cost = price(kind) ?? 1;
 
   useEffect(() => {
     alive.current = true;
@@ -111,7 +115,8 @@ export function AssistantPanel({ open, right, status, prefill, onStatus, onClose
     input.current?.focus();
   }, [open, onStatus]);
   useEffect(() => {
-    if (prefill) setText(prefill);
+    if (prefill.text) setText(prefill.text);
+    if (prefill.mode) setPhotoKind(prefill.mode);
   }, [prefill]);
   useEffect(() => {
     body.current?.scrollTo(0, body.current.scrollHeight);
@@ -147,10 +152,10 @@ export function AssistantPanel({ open, right, status, prefill, onStatus, onClose
   }, [status, onStatus]);
 
   /** Rend `kept` : la demande fait partie de la conversation (et ses photos gardent leur numéro) ; `failed` : à reposer. */
-  const run = async (ask: { kind: AiKind; text: string; images: AiPhoto[]; accept?: boolean }): Promise<"kept" | "dropped" | "failed"> => {
+  const run = async (ask: { kind: AiMode; text: string; images: AiPhoto[]; accept?: boolean }): Promise<"kept" | "dropped" | "failed"> => {
     setStep("thinking");
     try {
-      const r = await api.aiAsk({ ...ask, conversation: conversation.current, page: PAGES[pathname] ?? "" });
+      const r = await api.aiAsk({ ...ask, kind: kindOf(ask.kind), subject: ask.kind === "shelf" ? "shelf" : "", conversation: conversation.current, page: PAGES[pathname] ?? "" });
       // Conversation oubliée par l'appareil serveur : il en a ouvert une autre, où seules ces photos-ci sont connues.
       if (conversation.current && r.conversation !== conversation.current) sent.current = ask.images;
       conversation.current = r.conversation;
@@ -199,6 +204,7 @@ export function AssistantPanel({ open, right, status, prefill, onStatus, onClose
     sent.current = [...sent.current, ...photos];
     setText("");
     setPhotos([]);
+    setPhotoKind(null);
     setHelp([]);
     const end = await run({ kind, text: t, images: photos });
     if (end !== "kept") sent.current = sent.current.slice(0, sent.current.length - photos.length);
@@ -206,11 +212,12 @@ export function AssistantPanel({ open, right, status, prefill, onStatus, onClose
       // Rien n'a été compté : le texte et les photos reviennent dans la case, prêts à être renvoyés.
       setText((now) => now || t);
       setPhotos((now) => (now.length ? now : photos));
+      if (photos.length) setPhotoKind(kind);
     }
   };
 
-  const accept = async (item: Extract<Item, { who: "ai" }>, mode: AiKind) => {
-    // Produits et facture se lisent sur une photo : on la demande avant de compter des crédits.
+  const accept = async (item: Extract<Item, { who: "ai" }>, mode: AiMode) => {
+    // Produits, étagère et facture se lisent sur une photo : on la demande avant de compter des crédits.
     if (mode !== "plan" && !item.photos.length) {
       setPhotoKind(mode);
       return addPhoto();
@@ -247,6 +254,11 @@ export function AssistantPanel({ open, right, status, prefill, onStatus, onClose
     const name = item.answer.proposal?.name;
     if (name === "propose_products" || name === "propose_purchase") window.dispatchEvent(new Event(SAVED_EVENT));
     if (item.answer.proposal) api.aiDecision(conversation.current, item.answer.proposal.name, count, true).catch(() => undefined);
+  };
+
+  /** Sur téléphone, la carte prend presque tout l'écran : elle se ferme pour laisser voir le plan. */
+  const onPlan = () => {
+    if (window.matchMedia("(max-width: 900px)").matches) onClose();
   };
 
   /** Pourquoi l'IA ne répond pas ; l'aide gratuite marche toujours. */
@@ -289,6 +301,9 @@ export function AssistantPanel({ open, right, status, prefill, onStatus, onClose
               <div className="ai-start">
                 <p>{ready ? tl("Dites ce que vous voulez faire : l'assistant prépare, vous validez.") : tl("Tapez votre question : l'aide gratuite cherche dans le mode d'emploi, même sans Internet.")}</p>
                 {ready && examples(role).map((e) => <button key={e.label} className="chip" onClick={() => { setText(e.text); input.current?.focus(); }}>{e.label}</button>)}
+                {ready && role !== "cashier" && (
+                  <button className="chip" onClick={() => { setPhotoKind("shelf"); void addPhoto(); }}>{MODE_LABELS.shelf}</button>
+                )}
                 {why && <p className="small muted">{why}{" "}{!status.enabled && admin && <Link to="/settings?tab=assistant" onClick={onClose}>{tl("Ouvrir les réglages")}</Link>}</p>}
               </div>
             )}
@@ -306,10 +321,10 @@ export function AssistantPanel({ open, right, status, prefill, onStatus, onClose
               ) : (
                 <div key={i.id} className="ai-answer">
                   {i.answer.text && <MiniText text={i.answer.text} />}
-                  {i.answer.proposal && <ProposalCard proposal={i.answer.proposal} photos={i.photos} done={i.done} onDone={(n) => onDone(i, n)} />}
+                  {i.answer.proposal && <ProposalCard proposal={i.answer.proposal} photos={i.photos} done={i.done} onDone={(n) => onDone(i, n)} onPlan={onPlan} />}
                   {i.answer.mode && role !== "cashier" && !i.closed && (
                     <div className="ai-proposal">
-                      <button className="btn btn-primary" disabled={!!step} onClick={() => accept(i, i.answer.mode!)}>{MODE_LABELS[i.answer.mode]} · {tl("{0} crédit(s)", [remote?.costs[i.answer.mode] ?? 0])}</button>
+                      <button className="btn btn-primary" disabled={!!step} onClick={() => accept(i, i.answer.mode!)}>{MODE_LABELS[i.answer.mode]} · {tl("{0} crédit(s)", [price(i.answer.mode) ?? 0])}</button>
                     </div>
                   )}
                   <span className="ai-cost">{i.answer.charged ? tl("{0} crédit(s) utilisé(s)", [i.answer.charged]) : tl("Aucun crédit utilisé")}</span>
@@ -341,13 +356,19 @@ export function AssistantPanel({ open, right, status, prefill, onStatus, onClose
         {photos.length > 0 && (
           <div className="chips" role="radiogroup" aria-label={tl("Que montre la photo ?")}>
             {PHOTO_KINDS.map((k) => (
-              <button key={k.key} role="radio" aria-checked={kind === k.key} className={`chip${kind === k.key ? " active" : ""}`} onClick={() => setPhotoKind(k.key)}>{k.label} · {remote?.costs[k.key] ?? ""}</button>
+              <button key={k.key} role="radio" aria-checked={kind === k.key} className={`chip${kind === k.key ? " active" : ""}`} onClick={() => setPhotoKind(k.key)}>{k.label} · {price(k.key) ?? ""}</button>
             ))}
+          </div>
+        )}
+        {ready && role !== "cashier" && photoKind === "shelf" && (
+          <div className="ai-shelf-hint">
+            <span>{tl("Prenez l'étagère entière, bien en face, avec ses deux bords. L'assistant dessine un meuble qui lui ressemble ; vous tapez sa largeur.")}</span>
+            {!photos.length && <button className="btn btn-primary" disabled={!!step} onClick={addPhoto}><ImagePlus size={16} /> {tl("Photo de l'étagère")}</button>}
           </div>
         )}
         <div className="ai-input">
           {ready && role !== "cashier" && (
-            <button className="icon-btn" disabled={!!step || photos.length >= MAX_PHOTOS} title={tl("Joindre une photo : produits, facture ou croquis")} aria-label={tl("Joindre une photo")} onClick={addPhoto}><ImagePlus size={20} /></button>
+            <button className="icon-btn" disabled={!!step || photos.length >= MAX_PHOTOS} title={tl("Joindre une photo : produits, étagère, facture ou croquis")} aria-label={tl("Joindre une photo")} onClick={addPhoto}><ImagePlus size={20} /></button>
           )}
           <textarea
             ref={input}

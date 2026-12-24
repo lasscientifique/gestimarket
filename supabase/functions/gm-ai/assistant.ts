@@ -8,6 +8,8 @@
 export type Kind = "question" | "photo" | "invoice" | "plan";
 export type Role = "cashier" | "manager" | "admin";
 export const KINDS: Kind[] = ["question", "photo", "invoice", "plan"];
+/** Mode proposé à la personne : « shelf » (une étagère en photo) se paie comme « photo ». */
+export type Mode = Kind | "shelf";
 
 type Schema = { type: string; description?: string; enum?: string[]; properties?: Record<string, Schema>; required?: string[]; items?: Schema; additionalProperties?: false };
 type ObjectSchema = Schema & { type: "object" };
@@ -167,13 +169,70 @@ const proposeShapes = tool(
   },
 );
 
+/** Meubles de base où l'on range des produits (codes de la palette, migrations 006 et 018). */
+export const SHELVES: Record<string, string> = {
+  gondole: "rayon double face au milieu d'une allée",
+  tete_gondole: "petit rayon au bout d'une gondole",
+  etagere_murale: "étagère contre un mur, en métal ou en bois",
+  refrigerateur: "réfrigérateur à porte vitrée",
+  congelateur_armoire: "congélateur debout à porte vitrée",
+  congelateur_coffre: "congélateur coffre, ouvert par le dessus",
+  vitrine_refrigeree: "vitrine froide de service (viande, fromage)",
+  vitrine_gateaux: "vitrine froide à gâteaux",
+  presentoir: "présentoir, petit stand de quelques étages",
+  bac_vrac: "bac de fruits, légumes ou vrac",
+  palette: "palette ou tas posé au sol",
+  portant: "portant à vêtements",
+  rack: "grand rack de réserve",
+  armoire: "armoire ou placard fermé",
+  armoire_tiroirs: "meuble à tiroirs",
+  vitrine_fermee: "vitrine fermée en verre (téléphones, bijoux)",
+  comptoir: "comptoir avec rangement",
+  echelle_patissiere: "échelle à plaques de pâtisserie",
+  plan_travail: "plan de travail en inox",
+};
+// Jamais strict : avec les autres propositions, Haiku refuserait toute la demande (voir toolsFor).
+const proposeShelf: Tool = {
+  ...tool(
+    "propose_shelf",
+    "Prépare un meuble du plan d'après sa photo : étagère, rayon, frigo, vitrine. La personne tape la vraie largeur, corrige, puis le pose sur le plan. Un seul meuble par demande.",
+    {
+      message: MESSAGE,
+      photo: int("Numéro de la photo qui montre le mieux le meuble de face."),
+      model: one(Object.keys(SHELVES), `Meuble le plus ressemblant : ${Object.entries(SHELVES).map(([k, v]) => `${k} (${v})`).join(" ; ")}.`),
+      name: str("Nom court d'après ce qu'il contient : « Étagère à boissons »."),
+      levels: int("Étages où l'on pose des produits, plateau du bas compris, de 1 à 12."),
+      sections: int("Cases côte à côte sur un étage : une par partie entre deux montants, sinon une par groupe de produits, de 1 à 12."),
+      color: str("Couleur principale du meuble (pas des produits), en #rrggbb."),
+      width: num("Largeur estimée en mètres."),
+      height: num("Hauteur estimée en mètres."),
+      depth: num("Profondeur estimée en mètres."),
+      products: list(
+        obj({
+          product_id: int("Numéro rendu par search_products, 0 si l'article n'est pas dans la boutique."),
+          name: str("Nom du produit de la boutique, sinon ce qui est lu sur l'emballage."),
+          level: int("Étage, 1 en bas."),
+          section: int("Case, 1 à gauche vue de face."),
+          doubt: str("Pourquoi vérifier cette ligne, sinon vide."),
+        }),
+        "Produits dont le nom se lit sur la photo, 30 au plus. Liste vide si rien n'est lisible.",
+      ),
+      doubts: list({ type: "string" }, "Champs du meuble dont tu n'es pas sûr (levels, sections, depth…), montrés en orange."),
+    },
+  ),
+  strict: undefined,
+};
+
 // ───────────── Fins sans crédit ─────────────
 
-const otherMode = tool(
-  "other_mode",
-  "Demande traitée dans un autre mode, dont le prix en crédits est différent : photo (reconnaître des produits en photo), invoice (facture ou bon de livraison en photo), plan (dessiner la boutique). La personne accepte ou non.",
-  { mode: one(["photo", "invoice", "plan"], "Mode à utiliser."), message: str("Une phrase : ce que ce mode va faire.") },
-);
+const otherModeOf = (shelf: boolean) =>
+  tool(
+    "other_mode",
+    `Demande traitée dans un autre mode, dont le prix en crédits est différent : photo (reconnaître des produits en photo), ${shelf ? "shelf (créer une étagère ou un meuble d'après sa photo), " : ""}invoice (facture ou bon de livraison en photo), plan (dessiner la boutique). La personne accepte ou non.`,
+    { mode: one(["photo", ...(shelf ? ["shelf"] : []), "invoice", "plan"], "Mode à utiliser."), message: str("Une phrase : ce que ce mode va faire.") },
+  );
+const otherMode = otherModeOf(false);
+const otherModeShelf = otherModeOf(true);
 const cannotHelp = tool(
   "cannot_help",
   "Termine sans réponse quand tu ne sais pas, quand la photo est illisible, quand la demande n'a pas de rapport avec la boutique, ou quand elle demande une chose interdite. Aucun crédit n'est compté.",
@@ -181,7 +240,7 @@ const cannotHelp = tool(
 );
 
 export const READ_TOOLS = ["search_products", "read_guide", "list_categories", "stock_alerts", "sales_report"];
-export const PROPOSALS = ["propose_cart", "propose_products", "propose_purchase", "propose_plan", "propose_shapes"];
+export const PROPOSALS = ["propose_cart", "propose_products", "propose_purchase", "propose_plan", "propose_shapes", "propose_shelf"];
 const FREE_ENDS = ["other_mode", "cannot_help"];
 
 /**
@@ -189,11 +248,13 @@ const FREE_ENDS = ["other_mode", "cannot_help"];
  *
  * Haiku 5.5 et les modèles de secours refusent toute la demande (« compiled grammar is too large ») quand les quatre grandes
  * propositions sont strictes ensemble : seules celles du mode choisi le sont. Les autres passent par check(), comme toutes.
+ *
+ * `shelf` : la boutique sait montrer une étagère proposée (GestiMarket 0.45 et plus).
  */
-export function toolsFor(role: Role, kind: Kind = "question"): Tool[] {
+export function toolsFor(role: Role, kind: Kind = "question", shelf = false): Tool[] {
   if (role === "cashier") return [searchProducts, readGuide, proposeCart, cannotHelp];
   const loose = kind === "plan" ? [proposeProducts, proposePurchase] : [proposePlan, proposeShapes];
-  const manager = [searchProducts, readGuide, listCategories, stockAlerts, proposeCart, proposeProducts, proposePurchase, proposePlan, proposeShapes, otherMode, cannotHelp];
+  const manager = [searchProducts, readGuide, listCategories, stockAlerts, proposeCart, proposeProducts, proposePurchase, proposePlan, proposeShapes, ...(shelf ? [proposeShelf, otherModeShelf] : [otherMode]), cannotHelp];
   return (role === "admin" ? [...manager, salesReport] : manager).map((t) => (loose.includes(t) ? { ...t, strict: undefined } : t));
 }
 
@@ -222,6 +283,17 @@ Prudence
 - Si tu ne sais pas, dis-le avec cannot_help plutôt que de deviner.
 
 Écris dans la langue de la personne (français par défaut), en vouvoyant, sans mise en forme compliquée : pas de tableau ni de titre, des listes courtes si elles aident. Dis « l'appareil serveur » pour l'appareil qui garde les données de la boutique : c'est un PC, une tablette ou un téléphone.`;
+
+/** Consignes de plus pour une boutique qui sait montrer une étagère proposée (0.45). */
+export const SHELF = `
+
+Étagère en photo
+- « Créer mon étagère », « ajoute ce rayon au plan d'après la photo » : en mode photo ou photo-shelf, appelle propose_shelf. Sans photo, ou en mode question, appelle other_mode avec « shelf ». Le mode photo-shelf veut dire que la photo montre un meuble à créer, pas des fiches de produits.
+- Un seul meuble par demande : plusieurs photos montrent le même meuble sous plusieurs angles. S'il y en a plusieurs sur la photo, prends celui du milieu et dis-le dans message.
+- Compte les étages de bas en haut, plateau du bas compris, et les cases de gauche à droite. Recompte une fois avant de répondre.
+- Une photo ne donne pas les mètres : estime d'après des objets connus (une bouteille de 1,5 L fait 32 cm, une porte de frigo 60 cm de large). La personne tapera la vraie largeur.
+- Produits : lis les emballages, puis cherche-les tous dans un seul appel à search_products, 15 recherches au plus. Ne devine pas un nom illisible.
+- Meuble coupé, flou ou absent : cannot_help, et demande une photo de face où l'on voit ses deux bords, le haut et le bas.`;
 
 /** Réponse maximale (réflexion comprise) par type de demande. */
 export const MAX_TOKENS: Record<Kind, number> = { question: 6000, photo: 8000, invoice: 12000, plan: 6000 };
@@ -267,12 +339,12 @@ export type Block = { type: string; id?: string; name?: string; input?: unknown;
 export type Outcome =
   | { state: "tools"; calls: { id: string; name: string; input: unknown }[] }
   | { state: "done"; text: string; proposal: { id: string; name: string; input: unknown } | null }
-  | { state: "free"; mode: Kind | null; text: string }
+  | { state: "free"; mode: Mode | null; text: string }
   | { state: "retry"; reason: string }
   | { state: "failed"; reason: string };
 
 /** Lit une réponse complète de l'IA : consulter la boutique, terminer, rendre les crédits ou recommencer. */
-export function read(content: Block[], stop: string | null, role: Role, kind: Kind): Outcome {
+export function read(content: Block[], stop: string | null, role: Role, kind: Kind, shelf = false): Outcome {
   if (stop === "refusal") return { state: "free", mode: null, text: "Je ne peux pas aider pour cette demande." };
   if (stop === "schema_enforcement_failed") return { state: "retry", reason: stop };
   if (stop === "max_tokens" || stop === "model_context_window_exceeded") return { state: "failed", reason: stop };
@@ -280,7 +352,7 @@ export function read(content: Block[], stop: string | null, role: Role, kind: Ki
   const calls = content.filter((b) => b.type === "tool_use").map((b) => ({ id: String(b.id), name: String(b.name), input: b.input }));
   if (stop !== "tool_use" || calls.length === 0) return text ? { state: "done", text, proposal: null } : { state: "retry", reason: "réponse vide" };
 
-  const tools = toolsFor(role, kind);
+  const tools = toolsFor(role, kind, shelf);
   for (const c of calls) {
     const t = tools.find((x) => x.name === c.name);
     if (!t) return { state: "retry", reason: `outil ${c.name} non permis` };
@@ -289,7 +361,7 @@ export function read(content: Block[], stop: string | null, role: Role, kind: Ki
   }
   const end = calls.find((c) => FREE_ENDS.includes(c.name));
   if (end) {
-    const input = end.input as { message: string; mode?: Kind };
+    const input = end.input as { message: string; mode?: Mode };
     return { state: "free", mode: end.name === "other_mode" && input.mode !== kind ? (input.mode ?? null) : null, text: input.message };
   }
   const proposal = calls.find((c) => PROPOSALS.includes(c.name));
@@ -298,6 +370,7 @@ export function read(content: Block[], stop: string | null, role: Role, kind: Ki
     // Mode moins cher que la demande : la personne choisit avant de payer le prix de l'autre mode.
     if (proposal.name === "propose_plan" && kind !== "plan") return { state: "free", mode: "plan", text: message };
     if (proposal.name === "propose_purchase" && kind === "photo") return { state: "free", mode: "invoice", text: message };
+    if (proposal.name === "propose_shelf" && kind === "question") return { state: "free", mode: "shelf", text: message };
     return { state: "done", text: message || text, proposal };
   }
   return { state: "tools", calls };
@@ -321,7 +394,7 @@ export function costMicro(model: string, u: Usage): number {
 }
 
 /** Paramètres de l'appel, communs à la fonction et à l'essai. */
-export function request(model: string, effort: string, role: Role, kind: Kind) {
+export function request(model: string, effort: string, role: Role, kind: Kind, shelf = false) {
   // Le repli automatique en cas de refus n'existe pas pour Haiku.
   const fallback = model !== "claude-haiku-5-5";
   return {
@@ -332,8 +405,8 @@ export function request(model: string, effort: string, role: Role, kind: Kind) {
     // Consignes changées par Eden Dev pendant une conversation : la réflexion passée est oubliée, sans erreur.
     thinking: { type: "adaptive" as const, block_binding: { prefix_mismatch_behavior: "drop_block" as const } },
     output_config: { effort: effort as "low" | "medium" | "high" },
-    tools: toolsFor(role, kind),
-    system: [{ type: "text" as const, text: SYSTEM, cache_control: { type: "ephemeral" as const } }],
+    tools: toolsFor(role, kind, shelf),
+    system: [{ type: "text" as const, text: shelf && role !== "cashier" ? SYSTEM + SHELF : SYSTEM, cache_control: { type: "ephemeral" as const } }],
     cache_control: { type: "ephemeral" as const },
   };
 }

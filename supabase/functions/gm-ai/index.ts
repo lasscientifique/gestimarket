@@ -5,6 +5,7 @@
 //   - "status" : état, solde, tarif, recharges et moyens de paiement.
 //   - "ask"    : { kind, role, conversation, images, request?, messages: [{ role, raw }] } — un appel à l'IA. « raw » est
 //                le contenu du message en JSON, renvoyé tel que reçu (l'historique ne doit jamais changer).
+//                « can » : ce que la boutique sait montrer en plus (["shelf"] : étagère en photo, 0.45).
 //                Sans « request » : nouvelle demande, débitée avant l'appel et rendue si elle rate.
 //                Réponse : state "tools" (la boutique exécute calls et rappelle avec request), "done" (réponse et
 //                proposition), "free" (sans crédit ; mode : autre mode à proposer) ou "refused" (code, message).
@@ -94,6 +95,7 @@ async function ask(pc: string, token: string, b: Record<string, unknown>): Promi
   const stop = AbortSignal.timeout(MAX_CALL_MS);
   const role = (["cashier", "manager", "admin"].includes(String(b.role)) ? b.role : "cashier") as Role;
   const messages = messagesOf(b.messages);
+  const shelf = Array.isArray(b.can) && b.can.includes("shelf");
   if (!KEY) return json({ status: "ok", state: "refused", code: "off", message: "L'assistant n'est pas encore ouvert. L'aide gratuite reste disponible." });
 
   let id = typeof b.request === "string" ? b.request : "";
@@ -118,7 +120,7 @@ async function ask(pc: string, token: string, b: Record<string, unknown>): Promi
     }
     let res: Anthropic.Beta.BetaMessage;
     try {
-      res = await claude.beta.messages.stream({ ...request(turn.model, turn.effort, role, turn.kind), messages }, { signal: stop }).finalMessage();
+      res = await claude.beta.messages.stream({ ...request(turn.model, turn.effort, role, turn.kind, shelf), messages }, { signal: stop }).finalMessage();
     } catch (e) {
       // Panne ou clé refusée : crédits rendus. Seul le code d'erreur est écrit, jamais la demande.
       const status = e instanceof Anthropic.APIError ? e.status : undefined;
@@ -141,7 +143,7 @@ async function ask(pc: string, token: string, b: Record<string, unknown>): Promi
       model: res.model, in: u.input_tokens, out: u.output_tokens, cache_read: u.cache_read_input_tokens ?? 0,
       cache_write: u.cache_creation_input_tokens ?? 0, cost_micro: costMicro(res.model, u),
     };
-    const o = read(res.content as unknown as Block[], res.stop_reason, role, turn.kind);
+    const o = read(res.content as unknown as Block[], res.stop_reason, role, turn.kind, shelf);
     if (o.state === "retry" && attempt === 0) {
       console.error("reponse", o.reason.slice(0, 80), turn.model);
       await db("gm_ai_end", { p_request: id, p_status: null, p_usage: usage });

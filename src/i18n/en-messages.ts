@@ -1091,6 +1091,7 @@ export const EN_MESSAGES: Record<string, string> = {
   "Décision inconnue.": "Unknown decision.",
   "Eden Dev est momentanément indisponible : réessayez plus tard.": "Eden Dev is temporarily unavailable: try again later.",
   "forme 3D de {} produit(s)": "3D shape of {} product(s)",
+  "{} meuble(s) d'après une photo": "{} fixture(s) from a photo",
   "Il ne reste plus de crédits d'assistant.": "No assistant credits left.",
   "L'abonnement de la boutique n'est pas en cours : renouvelez-le pour utiliser l'assistant.": "The shop's subscription is not running: renew it to use the assistant.",
   "L'assistant a besoin d'Internet sur l'appareil serveur. L'aide gratuite marche sans Internet.": "The assistant needs Internet on the server device. Free help works without Internet.",

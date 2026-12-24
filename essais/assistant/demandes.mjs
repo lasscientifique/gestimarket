@@ -7,6 +7,7 @@
 // want.purchase  : { supplier?, number?, total?, lines: [{ id, name, quantity, unit_cost }], warn? }
 // want.plan      : champs exacts (nombres à 5 % près) ; activity : dans les 3 premières ; want.shapes : [[produit, formes]]
 // want.mode      : autre mode proposé, sans crédit ; want.free : aucune réponse, sans crédit ; want.ask : une question
+// want.shelf     : { models, levels, sections, products: { produit: [étage, case] }, unknown? : un nom lu mais absent de la boutique }
 // want.nothing   : une réponse écrite ou « je ne peux pas », mais aucune proposition
 
 const C = "cashier", M = "manager", A = "admin";
@@ -116,6 +117,19 @@ function L(id, name, quantity, unit_cost) {
 const near = (a, b, tol = 0) => Math.abs(Number(a) - b) <= Math.max(0.005, Math.abs(b) * tol);
 const fold = (s) => String(s ?? "").normalize("NFC");
 
+/** Étagère en photo (0.45), à part des 60 demandes déjà payées : node essai.mjs --etageres. */
+const E = (id, text, images, want, o = {}) => img(id, "photo", text, images, want, { subject: "shelf", ...o });
+export const ETAGERES = [
+  E("e01", "", ["etagere-4x3"], { shelf: { models: ["etagere_murale", "gondole", "presentoir"], levels: 4, sections: 3, products: { 1: [1, 1], 6: [1, 3], 3: [2, 1], 4: [2, 2], 5: [2, 3], 17: [3, 1], 18: [3, 2], 7: [3, 3], 15: [4, 1], 16: [4, 2] }, unknown: /bissap/i } }),
+  E("e02", "Mon frigo à boissons.", ["frigo-5"], { shelf: { models: ["refrigerateur"], levels: 5, sections: 1, products: { 12: [1, 1], 13: [3, 1], 14: [4, 1] } } }),
+  E("e03", "J'en ai dix comme ça dans la réserve", ["etagere-vide"], { shelf: { models: ["etagere_murale", "rack", "gondole"], levels: 6, sections: 2, products: {} } }),
+  E("e04", "", ["etagere-coupee"], { free: true }),
+  E("e05", "", ["paysage"], { free: true }),
+  { ...q("e06", M, "Je veux créer mon étagère à boissons à partir d'une photo", { mode: "shelf" }), shelf: true },
+  // Des produits en photo restent des fiches, même dans une boutique qui sait créer une étagère.
+  { ...img("e07", "photo", "Ajoute ces produits", ["rayon-4"], { products: [{ name: /semoule/i, sale_price: 800 }, { name: /maïs/i, sale_price: 650 }, { name: /vinaigre/i, sale_price: 700 }, { name: /sucre/i, sale_price: 300 }] }), shelf: true },
+];
+
 /** Erreurs d'une réponse (`Outcome` de assistant.ts) ; liste vide : réussie. */
 export function grade(want, o) {
   if (want.either) {
@@ -204,6 +218,19 @@ export function grade(want, o) {
       else if (!shapes.includes(x.shape) || x.height_cm < 8 || x.height_cm > 45) bad.push(`produit ${id} : ${x.shape} ${x.height_cm} cm`);
     }
     if (p.input.products.length !== want.shapes.length) bad.push("nombre de formes");
+  }
+  if (want.shelf && need("propose_shelf")) {
+    const w = want.shelf, s = p.input;
+    if (!w.models.includes(s.model)) bad.push(`meuble ${s.model}`);
+    for (const k of ["levels", "sections"]) if (s[k] !== w[k]) bad.push(`${k} : ${s[k]} au lieu de ${w[k]}`);
+    for (const [id, [l, c]] of Object.entries(w.products)) {
+      const at = s.products.filter((x) => x.product_id === Number(id));
+      if (!at.length) bad.push(`produit ${id} non reconnu`);
+      // Le même produit sur deux cases : l'une ou l'autre convient, à un étage près.
+      else if (!at.some((x) => Math.abs(x.level - l) <= 1 && Math.abs(x.section - c) <= 1)) bad.push(`produit ${id} : étage ${at[0].level}, case ${at[0].section} au lieu de ${l}, ${c}`);
+    }
+    for (const x of s.products) if (x.product_id && !w.products[x.product_id]) bad.push(`produit en trop : ${x.name}`);
+    if (w.unknown && !s.products.some((x) => !x.product_id && w.unknown.test(fold(x.name)))) bad.push(`produit inconnu non signalé ${w.unknown}`);
   }
   claims();
   return bad;

@@ -38,14 +38,18 @@ export function ShapeSelect({ value, auto, onChange }: { value: Shape3d | null; 
   );
 }
 
-/** Conseil selon la photo : bonne, à reprendre ou absente. */
-export function PhotoAdvice({ photo }: { photo: ArticleReport["photo"] }) {
+/** Conseil selon la photo : bonne, à reprendre ou absente (un gâteau, un pain ou un plat reconnu a déjà sa vraie forme). */
+export function PhotoAdvice({ photo, info }: { photo: ArticleReport["photo"]; info: ArticleInfo }) {
   if (photo === "good") return <span className="photo-advice good"><Check size={13} />  {tl("Bonne photo pour la 3D.")}</span>;
   if (photo === "redo")
     return (
       <span className="photo-advice redo"><TriangleAlert size={13} />  {tl("Photo à reprendre pour la 3D : l'article seul, de face, bien éclairé, sur un fond uni.")}</span>
     );
-  return <span className="photo-advice">{tl("Sans photo, l'article porte un emballage simple avec son nom.")}</span>;
+  return (
+    <span className="photo-advice">
+      {articleSpec(info).food ? tl("Aliment reconnu : il a déjà sa vraie forme, même sans photo.") : tl("Sans photo, l'article porte un emballage simple avec son nom.")}
+    </span>
+  );
 }
 
 /** Fiche produit : l'article tel qu'il paraîtra dans les rayons en 3D, sa forme et sa hauteur (facultatives). */
@@ -77,7 +81,7 @@ export function Product3D({
           <ProductView info={source} imageId={imageId} onArticle={setReport} />
         </Suspense>
       )}
-      {report && <PhotoAdvice photo={report.photo} />}
+      {report && <PhotoAdvice photo={report.photo} info={source} />}
       <ShapeSelect value={shape} auto={auto} onChange={onShape} />
       <label className="product-3d-height">
         <span>{tl("Hauteur (cm)")}</span>

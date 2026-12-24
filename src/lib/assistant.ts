@@ -1,11 +1,18 @@
 import type { AccountOptions, Packaging, Product, Variant } from "../types";
 import type { ProposalValue } from "../components/plan/PlanProposal";
 import { compressImage } from "./media";
+import { getLang } from "./i18n";
 
 // Assistant boutique (0.44) : types échangés avec l'appareil serveur (voir src-tauri/src/shop_ai.rs) et passages de
 // la carte flottante vers les écrans (panier de la caisse, plan proposé).
 
 export type AiKind = "question" | "photo" | "invoice" | "plan";
+/** Ce que la personne choisit : « shelf » (une étagère en photo, 0.45) se paie et part comme « photo ». */
+export type AiMode = AiKind | "shelf";
+export const kindOf = (m: AiMode): AiKind => (m === "shelf" ? "photo" : m);
+
+/** Nombre venu de l'IA, écrit comme dans un champ de saisie (vide : inconnu). */
+export const num = (n: number) => (n ? String(n).replace(".", getLang() === "fr" ? "," : ".") : "");
 
 export interface AiPack {
   price: number;
@@ -92,12 +99,30 @@ export interface ShapesInput {
   products: { product_id: number; name: string; shape: string; height_cm: number }[];
 }
 
+/** Meuble du plan décrit d'après sa photo (0.45). */
+export interface ShelfInput {
+  message: string;
+  photo: number;
+  /** Code du meuble de base le plus ressemblant. */
+  model: string;
+  name: string;
+  levels: number;
+  sections: number;
+  color: string;
+  width: number;
+  height: number;
+  depth: number;
+  products: { product_id: number; name: string; level: number; section: number; doubt: string }[];
+  doubts: string[];
+}
+
 export type AiProposal =
   | { id: string; name: "propose_cart"; input: CartInput }
   | { id: string; name: "propose_products"; input: ProductsInput }
   | { id: string; name: "propose_purchase"; input: PurchaseInput }
   | { id: string; name: "propose_plan"; input: PlanInput }
-  | { id: string; name: "propose_shapes"; input: ShapesInput };
+  | { id: string; name: "propose_shapes"; input: ShapesInput }
+  | { id: string; name: "propose_shelf"; input: ShelfInput };
 
 export interface AiAnswer {
   state: "done" | "free" | "refused";
@@ -106,7 +131,7 @@ export interface AiAnswer {
   text: string;
   proposal: AiProposal | null;
   /** Autre mode proposé (prix différent) : la personne accepte ou non. */
-  mode?: AiKind | null;
+  mode?: AiMode | null;
   charged: number;
   /** Fait partie de la conversation : sinon, l'appareil serveur a retiré la demande et ses photos. */
   kept?: boolean;
@@ -159,8 +184,10 @@ export interface CartAddition {
 export const saleSlot = slot<CartAddition[]>();
 /** Plan proposé, à ouvrir dans « Créer ma boutique ». */
 export const planSlot = slot<{ value: ProposalValue; kept: () => void }>();
-/** Ouvre la carte (Paramètres, écrans d'aide), avec un texte déjà écrit. */
-export const openSlot = slot<string>();
+/** Meubles posés d'après une photo, à montrer sur le plan. */
+export const placedSlot = slot<{ floor_id: number; ids: number[] }>();
+/** Ouvre la carte (Paramètres, plan), avec un texte déjà écrit ou un mode déjà choisi. */
+export const openSlot = slot<{ text?: string; mode?: AiMode }>();
 
 /** Des fiches ou du stock viennent d'être enregistrés : la liste affichée se relit (voir Layout). */
 export const SAVED_EVENT = "gm-assistant-saved";

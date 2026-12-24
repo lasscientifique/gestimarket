@@ -10,9 +10,10 @@ import type { ProposalValue } from "../plan/PlanProposal";
 import { currencySymbol, isoDate, minorToInput, money, parseNumber, qty, toMinor, UNITS } from "../../lib/format";
 import { variantLabel } from "../../lib/variants";
 import {
-  photoForProduct, planSlot, saleSlot,
+  num, photoForProduct, planSlot, saleSlot,
   type AiPhoto, type AiProposal, type CartInput, type PlanInput, type ProductsInput, type PurchaseInput, type ShapesInput,
 } from "../../lib/assistant";
+import { ShelfCard } from "./Shelf";
 import type { Category, Product, Shape3d, Supplier } from "../../types";
 import { getLang, tl } from "../../lib/i18n";
 
@@ -25,13 +26,11 @@ interface Props<T> {
   onDone: (count: number) => void;
 }
 
-/** Nombre venu de l'IA, écrit comme dans un champ de saisie (vide : inconnu). */
-const num = (n: number) => (n ? String(n).replace(".", getLang() === "fr" ? "," : ".") : "");
 /** Montant venu de l'IA (dans la monnaie de la boutique), écrit comme dans un champ de prix. */
 const amount = (n: number) => (n > 0 ? minorToInput(toMinor(String(n))) : "");
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-export function ProposalCard({ proposal, photos, done, onDone }: { proposal: AiProposal; photos: AiPhoto[]; done: boolean; onDone: (count: number) => void }) {
+export function ProposalCard({ proposal, photos, done, onDone, onPlan }: { proposal: AiProposal; photos: AiPhoto[]; done: boolean; onDone: (count: number) => void; /** Le plan de la boutique s'ouvre. */ onPlan: () => void }) {
   if (done) return <div className="ai-done"><Check size={16} /> {tl("Validé par vous.")}</div>;
   switch (proposal.name) {
     case "propose_cart":
@@ -41,9 +40,11 @@ export function ProposalCard({ proposal, photos, done, onDone }: { proposal: AiP
     case "propose_purchase":
       return <PurchaseCard input={proposal.input} photos={photos} onDone={onDone} />;
     case "propose_plan":
-      return <PlanCard input={proposal.input} photos={photos} onDone={onDone} />;
+      return <PlanCard input={proposal.input} photos={photos} onDone={onDone} onPlan={onPlan} />;
     case "propose_shapes":
       return <ShapesCard input={proposal.input} photos={photos} onDone={onDone} />;
+    case "propose_shelf":
+      return <ShelfCard input={proposal.input} photos={photos} onDone={onDone} onPlan={onPlan} />;
   }
 }
 
@@ -465,7 +466,7 @@ function PurchaseModal({ input, onClose, onDone }: Props<PurchaseInput> & { onCl
 
 // ───────────── Plan de la boutique ─────────────
 
-function PlanCard({ input, onDone }: Props<PlanInput>) {
+function PlanCard({ input, onDone, onPlan }: Props<PlanInput> & { onPlan: () => void }) {
   const { settings } = useApp();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -477,6 +478,7 @@ function PlanCard({ input, onDone }: Props<PlanInput>) {
     };
     planSlot.send({ value, kept: () => onDone(1) });
     if (pathname !== "/locations") navigate("/locations");
+    onPlan();
   };
   return (
     <div className="ai-proposal">

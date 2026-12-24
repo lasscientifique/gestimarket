@@ -190,4 +190,43 @@ save(land, "paysage")
 
 sketch("croquis-6x9", 6, 9, "bottom", ("6 m", "9 m"), "reserve")
 sketch("croquis-10x7", 10, 7, "right", ("10 m", "7 m"))
+
+
+def unit(name, levels, sections, color, goods, size=(1300, 1250), door=False, blur=0.8, crop=None):
+    """Meuble photographié de face : `goods` = {(étage, case): (forme, couleur, nom)}, étage 1 en bas, case 1 à gauche."""
+    w, h = size
+    im = Image.new("RGB", (w, h), (222, 216, 206))
+    d = ImageDraw.Draw(im)
+    d.rectangle([0, h - 90, w, h], fill=(176, 160, 140))
+    x0, y0, x1, y1 = 130, 80, w - 130, h - 70
+    dark = tuple(int(c * 0.7) for c in color)
+    d.rectangle([x0, y0, x1, y1], fill=color, outline=dark, width=5)
+    d.rectangle([x0 + 26, y0 + 60, x1 - 26, y1 - 30], fill=tuple(int(c * 0.35 + 150) for c in color))
+    top, step, wide = y0 + 60, (y1 - 30 - y0 - 60) / levels, (x1 - x0 - 52) / sections
+    for l in range(1, levels + 1):
+        base = y1 - 30 - (l - 1) * step
+        for s in range(1, sections + 1):
+            kind, c, label = goods.get((l, s), ("box", (150 + 17 * s % 60, 150, 140 + 23 * l % 70), ""))
+            for i in range(2):
+                item(d, int(x0 + 26 + (s - 1) * wide + wide * (0.1 + 0.44 * i)), int(base - 14), kind, int(wide * 0.36), int(step * 0.72), c, label)
+        d.rectangle([x0 + 20, base - 14, x1 - 20, base], fill=dark)
+    for s in range(1, sections):
+        d.rectangle([x0 + 26 + s * wide - 8, top, x0 + 26 + s * wide + 8, y1 - 30], fill=dark)
+    if door:
+        d.rectangle([x0 + 14, y0 + 48, x1 - 14, y1 - 16], outline=(60, 64, 70), width=12)
+        d.rectangle([x1 - 62, y0 + 420, x1 - 40, y0 + 640], fill=(60, 64, 70))
+    im = im.filter(ImageFilter.GaussianBlur(blur))
+    save(im.crop(crop) if crop else im, name)
+
+
+SHELF = {
+    (1, 1): ("bag", (240, 235, 215), "Riz parfumé 5 kg"), (1, 2): ("bag", (240, 235, 215), "Riz parfumé 5 kg"), (1, 3): ("can", (200, 160, 60), "Huile végétale 5 L"),
+    (2, 1): ("bag", (246, 246, 250), "Sucre en poudre 1 kg"), (2, 2): ("box", (210, 120, 90), "Sucre en morceaux 1 kg"), (2, 3): ("bottle", (240, 200, 80), "Huile végétale 1 L"),
+    (3, 1): ("can", (200, 60, 50), "Tomate concentrée 400 g"), (3, 2): ("box", (230, 190, 90), "Spaghetti 500 g"), (3, 3): ("can", (90, 130, 190), "Lait en poudre 400 g"),
+    (4, 1): ("bag", (110, 80, 60), "Café moulu 250 g"), (4, 2): ("box", (90, 160, 90), "Thé vert 25 sachets"), (4, 3): ("bottle", (170, 40, 90), "Sirop de bissap 70 cl"),
+}
+unit("etagere-4x3", 4, 3, (150, 105, 60), SHELF)
+unit("frigo-5", 5, 1, (190, 40, 40), {(1, 1): ("bottle", (170, 205, 230), "Eau minérale 1,5 L"), (2, 1): ("bottle", (170, 205, 230), "Eau minérale 1,5 L"), (3, 1): ("bottle", (240, 160, 60), "Jus d'orange 1 L"), (4, 1): ("can", (120, 60, 40), "Soda cola 33 cl"), (5, 1): ("can", (120, 60, 40), "Soda cola 33 cl")}, size=(820, 1500), door=True)
+unit("etagere-vide", 6, 2, (120, 126, 134), {(l, s): ("box", (205, 180, 140), "") for l in range(1, 7) for s in (1, 2)}, size=(1100, 1400))
+unit("etagere-coupee", 5, 4, (60, 110, 170), {}, crop=(560, 420, 860, 760), blur=3)
 print(len(os.listdir(D)), "images")

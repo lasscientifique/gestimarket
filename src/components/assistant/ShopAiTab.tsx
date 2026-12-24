@@ -66,7 +66,7 @@ export function ShopAiTab() {
         <div className="row-end" style={{ justifyContent: "flex-start", margin: "10px 0 14px" }}>
           {st.enabled ? (
             <>
-              <button className="btn btn-primary" onClick={() => { hideAssistant(false); setHidden(false); openSlot.send(""); }}>{tl("Ouvrir l'assistant")}</button>
+              <button className="btn btn-primary" onClick={() => { hideAssistant(false); setHidden(false); openSlot.send({}); }}>{tl("Ouvrir l'assistant")}</button>
               <button className="btn" disabled={busy} onClick={() => configure({ enabled: false }, tl("Assistant boutique coupé."))}>{tl("Couper l'assistant")}</button>
             </>
           ) : (

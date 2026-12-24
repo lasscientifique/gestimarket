@@ -145,6 +145,14 @@ Beaucoup de produits à la fois ? Utilisez **Importer** (fichier Excel enregistr
 3. Les meubles sont placés tout seuls. Déplacez-les ensuite avec le doigt ou la souris.
 4. Rangez les produits dans chaque meuble pour les retrouver.
 
+## Créer une étagère, un rayon ou un frigo d'après une photo
+
+1. Ouvrez **Plan de la boutique**, touchez **Modifier le plan**, puis **D'après une photo** (il faut Internet et 4 crédits).
+2. Photographiez l'étagère entière, bien en face, avec ses deux bords.
+3. Tapez sa largeur en mètres, puis vérifiez les étages, les cases et la couleur.
+4. Vous en avez plusieurs pareilles ? Tapez leur nombre : une seule photo suffit.
+5. Touchez **Poser sur le plan**, puis glissez le meuble à sa vraie place. Il reste dans **Mes meubles** pour la prochaine fois.
+
 ## Imprimer des étiquettes de prix
 
 1. Dans **Produits**, cochez les produits.

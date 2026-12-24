@@ -373,7 +373,7 @@ export const api = {
   // Assistant boutique (0.44) : carte flottante ; l'appareil serveur parle à l'IA chez Eden Dev.
   aiStatus: (refresh = false) => call<AiStatus>("ai_status", { refresh }),
   aiGuide: (query: string, lang: string) => call<GuideSection[]>("ai_guide", { query, lang }),
-  aiAsk: (input: { conversation: string; kind: AiKind; text: string; images: AiPhoto[]; page: string; accept?: boolean }) =>
+  aiAsk: (input: { conversation: string; kind: AiKind; subject?: string; text: string; images: AiPhoto[]; page: string; accept?: boolean }) =>
     call<{ task: number; conversation: string }>("ai_ask", { input }),
   aiPoll: (task: number) => call<AiPoll>("ai_poll", { task }),
   aiReset: (conversation: string) => call<void>("ai_reset", { conversation }),

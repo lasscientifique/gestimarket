@@ -47,6 +47,7 @@ Le bouton rond en bas à droite ouvre l'**Assistant boutique**. Dites ce que vou
 | « Où se trouve le riz ? », « Le client veut rendre un article » | une réponse courte | 1 |
 | « Ajoute : savon 300 g à 500 F, 40 en stock » | les fiches des nouveaux produits | 1 |
 | Une photo de produits | les fiches, avec la photo | 4 |
+| La photo d'une étagère, d'un rayon, d'un frigo | le même meuble pour votre plan, avec les produits reconnus | 4 |
 | La photo d'une facture de fournisseur | la réception : quantités, prix d'achat, nouveaux produits | 8 |
 | « Ma boutique fait 6 m sur 9 m… » ou un croquis | le plan, à garder ou non dans « Créer ma boutique » | 8 |
 

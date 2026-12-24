@@ -228,6 +228,9 @@ pub struct AskInput {
     pub kind: String,
     #[serde(default)]
     pub text: String,
+    /// Ce que montre la photo : « shelf » pour un meuble à créer (0.45), vide sinon.
+    #[serde(default)]
+    pub subject: String,
     #[serde(default)]
     pub images: Vec<ImageInput>,
     /// Écran ouvert (« Produits »).
@@ -360,6 +363,7 @@ fn context_line(conn: &Connection, user: &SessionUser, input: &AskInput) -> AppR
         _ => "caissière",
     };
     let mode = match input.kind.as_str() {
+        "photo" if input.subject == "shelf" => "photo-shelf",
         "photo" => "photo",
         "invoice" => "invoice",
         "plan" => "plan",
@@ -425,6 +429,7 @@ fn describe(tool: &str, n: i64) -> String {
         "propose_purchase" => format!("réception de {n} ligne(s)"),
         "propose_plan" => "plan de la boutique".into(),
         "propose_shapes" => format!("forme 3D de {n} produit(s)"),
+        "propose_shelf" => format!("{n} meuble(s) d'après une photo"),
         _ => "réponse".into(),
     }
 }
@@ -521,6 +526,7 @@ fn process(state: &AppState, job: &Job, send: &dyn Fn(&Value) -> Result<Value, S
         let token = device_token(&state.conn());
         let messages = store(|s| s.conversations.get(&job.conversation).map(|c| c.messages.clone())).unwrap_or_default();
         let mut body = base(&token, "ask");
+        body["can"] = json!(["shelf"]);
         body["role"] = json!(user.role);
         body["conversation"] = json!(job.conversation);
         body["messages"] = Value::Array(messages);
@@ -572,7 +578,8 @@ fn process(state: &AppState, job: &Job, send: &dyn Fn(&Value) -> Result<Value, S
                 let keep = push_answer(job, raw);
                 let p = &v["proposal"];
                 if let Some(name) = p["name"].as_str() {
-                    let items = ["lines", "products"].iter().find_map(|k| p["input"][*k].as_array().map(|a| a.len())).unwrap_or(0);
+                    let count = |k: &str| p["input"][k].as_array().map(|a| a.len());
+                    let items = if name == "propose_shelf" { 1 } else { count("lines").or_else(|| count("products")).unwrap_or(0) };
                     let what = describe(name, items as i64);
                     audit::log(&state.conn(), &user, "Assistant boutique", "assistant", None, format!("Assistant ({}) : {what} proposé", user.full_name))
                         .map_err(|e| e.to_string())?;

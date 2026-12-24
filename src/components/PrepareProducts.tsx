@@ -234,7 +234,7 @@ function Row({
           <Suspense fallback={<div className="product-view" style={{ height: 220 }} />}>
             <ProductView info={{ ...info, height_cm: Number.isNaN(cm) ? null : cm }} imageId={p.image_id} height={220} />
           </Suspense>
-          {state !== "wait" && <PhotoAdvice photo={state} />}
+          {state !== "wait" && <PhotoAdvice photo={state} info={info} />}
         </div>
       )}
     </div>

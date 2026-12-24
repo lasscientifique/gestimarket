@@ -3,6 +3,7 @@ import {
   Armchair,
   Box,
   Boxes,
+  Camera,
   Copy,
   CopyPlus,
   Download,
@@ -61,7 +62,7 @@ import { saveView, savedView, webglAvailable, type PlanView } from "../component
 import { tl, tm } from "../lib/i18n";
 import { useFloorFill } from "../lib/useFloorFill";
 import { useFullScreen } from "../lib/useFullScreen";
-import { planSlot } from "../lib/assistant";
+import { openSlot, placedSlot, planSlot } from "../lib/assistant";
 
 const GROUPS: { key: FixtureCategory; label: string }[] = [
   { key: "rayon", label: tl("Rayons") },
@@ -187,6 +188,29 @@ export default function LocationsPage() {
       }),
     [],
   );
+
+  // Meubles posés d'après une photo : le plan se relit et les montre, prêts à être glissés à leur vraie place.
+  useEffect(
+    () =>
+      placedSlot.listen(async ({ floor_id, ids }) => {
+        await load();
+        if (floor_id) setFloorId(floor_id);
+        setEditState(true);
+        setDisplay("plan");
+        // Vu de dessus, les nouveaux meubles se voient et se glissent tout de suite ; la vue préférée ne change pas.
+        setViewState("plan");
+        setSelectedId(ids.length === 1 ? ids[0] : null);
+        setMulti(ids.length > 1 ? ids : []);
+        // Sur téléphone, le plan est plus bas dans la page.
+        setTimeout(() => document.querySelector(".plan-canvas-card")?.scrollIntoView({ block: "center" }), 200);
+      }),
+    [load],
+  );
+  // « D'après une photo » : seulement si l'assistant est ouvert à cette personne (un vieil appareil serveur ne le connaît pas).
+  const [photoShelf, setPhotoShelf] = useState(false);
+  useEffect(() => {
+    api.aiStatus(false).then((s) => setPhotoShelf(s.allowed && (s.enabled || isAdmin))).catch(() => undefined);
+  }, [isAdmin]);
 
   const floor = plan?.floors.find((f) => f.id === floorId) ?? null;
   // Contenu des cases (produits dessinés dans les meubles en 3D).
@@ -651,6 +675,7 @@ export default function LocationsPage() {
             onEditType={(t) => setModal(t)}
             onGenerate={() => setModal("generate")}
             onWizard={() => setModal("wizard")}
+            onPhoto={photoShelf ? () => { setPaletteOpen(false); openSlot.send({ mode: "shelf" }); } : undefined}
           />
         )}
         <div className="card plan-canvas-card">
@@ -911,6 +936,7 @@ function Palette({
   onEditType,
   onGenerate,
   onWizard,
+  onPhoto,
 }: {
   types: FixtureType[];
   suggested: FixtureType[];
@@ -925,6 +951,8 @@ function Palette({
   onEditType: (t: FixtureType) => void;
   onGenerate: () => void;
   onWizard: () => void;
+  /** Meuble créé par l'assistant d'après sa photo (absent : assistant fermé). */
+  onPhoto?: () => void;
 }) {
   const custom = types.filter((t) => !t.builtin);
   const thumbs = useThumbnails(types);
@@ -990,6 +1018,7 @@ function Palette({
       <div className="palette-actions">
         <button className="btn btn-sm btn-primary" onClick={onWizard}><WandSparkles size={14} />  {tl("Créer ma boutique")}</button>
         <button className="btn btn-sm" onClick={onNewType}><Plus size={14} />  {tl("Meuble personnalisé")}</button>
+        {onPhoto && <button className="btn btn-sm" onClick={onPhoto} title={tl("Photographiez une étagère : l'assistant prépare le même meuble")}><Camera size={14} />  {tl("D'après une photo")}</button>}
         <button className="btn btn-sm" onClick={onGenerate} title={tl("Plusieurs gondoles d'un coup (rayons A à F…)")}><LayoutGrid size={14} />  {tl("Série de rayons")}</button>
       </div>
       {!found && suggested.length > 0 && (

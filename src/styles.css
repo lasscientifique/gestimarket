@@ -1232,6 +1232,7 @@ a.auth-hero-foot:hover { opacity: 1; text-decoration: underline; }
   .method-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .modal-footer { flex-wrap: wrap; }
   .modal-footer .btn { flex: 1 1 auto; justify-content: center; }
+  .modal-footer > .small.spacer { flex: 1 0 100%; }
   .modal { width: 100% !important; max-width: 100% !important; max-height: 94dvh; border-radius: 18px 18px 0 0 !important; padding-bottom: env(safe-area-inset-bottom); }
   .modal-body { padding: 14px !important; }
   .numpad-key { min-height: 56px; }
@@ -1834,12 +1835,25 @@ a.auth-hero-foot:hover { opacity: 1; text-decoration: underline; }
 .ai-fields label.wide { grid-column: span 2; }
 .ai-fields input { width: 100%; min-width: 0; }
 .ai-fields input.ai-orange { border-color: var(--warning); background: var(--warning-soft); color: var(--warning-text); }
+.ai-shelf-views { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px; }
+.ai-shelf-views figure { margin: 0; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.ai-shelf-views img { width: 100%; height: 300px; object-fit: contain; border-radius: 12px; background: var(--surface-2); }
+.ai-shelf-views figcaption { font-size: 12px; color: var(--muted); text-align: center; }
+.ai-shelf-form { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.ai-shelf-form .form-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.ai-shelf-form input[type="color"] { height: 38px; padding: 4px; }
+.ai-shelf-form h4 { margin: 8px 0 0; }
+.ai-shelf-form .ai-orange { border-color: var(--warning); background: var(--warning-soft); color: var(--warning-text); }
+.ai-shelf-form label.ai-line-main { display: flex; align-items: flex-start; font-weight: inherit; }
+.ai-shelf-hint { display: flex; flex-direction: column; gap: 8px; padding: 9px 12px; border-radius: 10px; background: var(--accent-soft); font-size: 12.5px; line-height: 1.4; }
 .ai-balance { display: flex; align-items: baseline; gap: 10px; margin: 4px 0 12px; }
 .ai-balance strong { font-size: 34px; line-height: 1; }
 .ai-costs { max-width: 520px; margin: 14px 0 10px; }
 .ai-terms { margin: 0 0 14px; padding-left: 20px; line-height: 1.5; }
 .ai-terms li { margin-bottom: 8px; }
 @media (max-width: 900px) {
+  .ai-shelf-views { gap: 8px; margin-bottom: 10px; }
+  .ai-shelf-views img { height: 190px; }
   .ai-panel { left: 0; right: 0 !important; bottom: 0; width: 100%; max-width: none; height: 88vh; max-height: 88vh; border-radius: 16px 16px 0 0; }
 }
 @media print {

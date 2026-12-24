@@ -2930,7 +2930,32 @@ fn assistant_boutique_propose_sans_rien_enregistrer() {
     assert!(shop_ai::prepare(&state, &caisse, plan).is_err());
     assert!(shop_ai::configure(&state, &caisse, Some(true), true, None).is_err());
 
-    // 4. Activation : par le propriétaire, conditions acceptées ; le propriétaire choisit les rôles.
+    // 4. Étagère en photo (0.45) : payée comme une photo, son sujet est écrit par le logiciel ; une caissière n'y a pas droit.
+    let shelf = || AskInput {
+        kind: "photo".into(),
+        subject: "shelf".into(),
+        images: vec![shop_ai::ImageInput { mime: "image/jpeg".into(), data: "AAAA".into() }],
+        ..Default::default()
+    };
+    assert!(shop_ai::prepare(&state, &caisse, shelf()).is_err());
+    let job = shop_ai::prepare(&state, &boss, shelf()).unwrap();
+    shop_ai::work(&state, &job, &|b: &Value| {
+        *last.borrow_mut() = b.clone();
+        let input = json!({ "message": "Voici.", "model": "etagere_murale", "levels": 5, "sections": 3, "products": [{}, {}] });
+        Ok(json!({ "status": "ok", "state": "done", "text": "Voici.", "charged": 4, "raw": raw(json!([{ "type": "tool_use", "id": "t5", "name": "propose_shelf", "input": input }])),
+                   "proposal": { "id": "t5", "name": "propose_shelf", "input": input } }))
+    });
+    assert_eq!((last.borrow()["kind"].as_str(), &last.borrow()["can"]), (Some("photo"), &json!(["shelf"])));
+    let blocks: Value = serde_json::from_str(last.borrow()["messages"][0]["raw"].as_str().unwrap()).unwrap();
+    assert!(blocks[2]["text"].as_str().unwrap().starts_with("[mode photo-shelf · rôle propriétaire"), "{blocks}");
+    assert_eq!(shop_ai::poll(&state, &boss, job.task()).unwrap()["result"]["proposal"]["input"]["levels"], 5);
+    let noted: i64 = state
+        .conn()
+        .query_row("SELECT COUNT(*) FROM audit_log WHERE entity = 'assistant' AND details LIKE '%1 meuble(s) d''après une photo proposé'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(noted, 1);
+
+    // 5. Activation : par le propriétaire, conditions acceptées ; le propriétaire choisit les rôles.
     assert!(shop_ai::configure(&state, &boss, Some(true), false, None).is_err());
     shop_ai::configure(&state, &boss, Some(true), true, Some(vec!["manager".into()])).unwrap();
     let s = shop_ai::status(&state, &boss, false).unwrap();
@@ -2938,7 +2963,7 @@ fn assistant_boutique_propose_sans_rien_enregistrer() {
     assert_eq!(shop_ai::status(&state, &caisse, false).unwrap()["allowed"], false);
     assert!(ask(&caisse, "x", "").is_err());
     let journal: i64 = state.conn().query_row("SELECT COUNT(*) FROM audit_log WHERE entity = 'assistant'", [], |r| r.get(0)).unwrap();
-    assert_eq!(journal, 2, "proposé puis validé");
+    assert_eq!(journal, 3, "panier proposé puis validé, étagère proposée");
 }
 
 /// Aide gratuite : la bonne fiche arrive en premier, en français et en anglais, sans Internet.

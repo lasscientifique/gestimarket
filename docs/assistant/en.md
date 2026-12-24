@@ -145,6 +145,14 @@ Many products at once? Use **Import** (an Excel file saved as CSV).
 3. The furniture is placed automatically. Then move it with your finger or the mouse.
 4. Put the products in each unit so you can find them.
 
+## Create a shelf unit, a rack or a fridge from a photo
+
+1. Open **Shop plan**, tap **Edit the plan**, then **From a photo** (needs Internet and 4 credits).
+2. Photograph the whole unit, straight on, with both of its sides.
+3. Type its width in metres, then check the levels, the slots and the colour.
+4. Do you have several identical ones? Type how many: one photo is enough.
+5. Tap **Place on the plan**, then drag the fixture to its real position. It stays in **My fixtures** for next time.
+
 ## Print price labels
 
 1. In **Products**, tick the products.

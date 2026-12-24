@@ -47,6 +47,7 @@ The round button at the bottom right opens the **Shop assistant**. Say what you 
 | “Where is the rice?”, “The customer wants to return an item” | a short answer | 1 |
 | “Add: soap 300 g at 500 F, 40 in stock” | the sheets of the new products | 1 |
 | A photo of products | the sheets, with the photo | 4 |
+| The photo of a shelf unit, a rack or a fridge | the same fixture for your plan, with the recognised products | 4 |
 | The photo of a supplier's invoice | the goods receipt: quantities, cost prices, new products | 8 |
 | “My shop is 6 m by 9 m…” or a sketch | the plan, to keep or not in “Create my shop” | 8 |
 

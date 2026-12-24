@@ -5,6 +5,7 @@
 //   node essai.mjs                 l'essai : 60 demandes, du modèle le moins cher au plus cher ; s'arrête à --max-usd (4 par défaut)
 //   options : --modeles opus,haiku  --demandes q01,i03  --max-usd 3  --nom essai1 (reprend où il s'était arrêté)
 //             --nouvelles           les demandes jamais utilisées pour régler les consignes, au lieu des 60
+//             --etageres            les demandes d'étagère en photo (0.45), au lieu des 60
 //             --complet             joue les 3 modèles partout (environ deux fois plus cher)
 //
 // Sans --complet, un modèle plus cher ne joue que les types de demandes où aucun moins cher ne réussit 95 % : au-dessus,
@@ -15,14 +16,16 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { check, costMicro, read, request, toolsFor } from "../../supabase/functions/gm-ai/assistant.ts";
 import { PRODUCTS, run, search } from "./boutique.mjs";
-import { DEMANDES as SOIXANTE, NOUVELLES, grade } from "./demandes.mjs";
+import { DEMANDES as SOIXANTE, ETAGERES, NOUVELLES, grade } from "./demandes.mjs";
 
 const arg = (n) => {
   const i = process.argv.indexOf("--" + n);
   return i < 0 ? undefined : process.argv[i + 1];
 };
 const has = (n) => process.argv.includes("--" + n);
-const DEMANDES = has("nouvelles") ? NOUVELLES : SOIXANTE;
+const DEMANDES = has("etageres") ? ETAGERES : has("nouvelles") ? NOUVELLES : SOIXANTE;
+/** La boutique sait montrer une étagère proposée (GestiMarket 0.45), comme `can` dans la fonction. */
+const shelf = (d) => !!d.shelf || d.subject === "shelf";
 // Du moins cher au plus cher : l'ordre de l'essai.
 const MODELS = {
   haiku: { id: "claude-haiku-5-5", effort: { question: "medium", photo: "medium", invoice: "high", plan: "medium" } },
@@ -37,8 +40,8 @@ const here = (f) => fileURLToPath(new URL(f, import.meta.url));
 /** Premier message d'une demande, écrit comme par l'appareil serveur. */
 function first(d) {
   const role = { admin: "propriétaire", manager: "gestionnaire", cashier: "caissière" }[d.role];
-  const page = d.role === "cashier" ? "Caisse" : { invoice: "Achats", plan: "Plan de la boutique" }[d.kind] ?? "Produits";
-  const context = `[mode ${d.kind} · rôle ${role} · écran ${page} · 2026-12-23 10:15 · boutique supermarket · monnaie F · langue ${d.lang ?? "fr"}]`;
+  const page = d.role === "cashier" ? "Caisse" : { invoice: "Achats", plan: "Plan de la boutique", shelf: "Plan de la boutique" }[d.subject ?? d.kind] ?? "Produits";
+  const context = `[mode ${d.subject === "shelf" ? "photo-shelf" : d.kind} · rôle ${role} · écran ${page} · 2026-12-23 10:15 · boutique supermarket · monnaie F · langue ${d.lang ?? "fr"}]`;
   const photos = (d.images ?? []).flatMap((name, i) => [
     { type: "text", text: `Photo ${i + 1} :` },
     { type: "image", source: { type: "base64", media_type: "image/jpeg", data: readFileSync(here(`images/${name}.jpg`)).toString("base64") } },
@@ -58,7 +61,7 @@ async function play(ask, model, d) {
     const res = await ask(model, d, messages);
     r.cost += costMicro(res.model, res.usage);
     if (res.model !== MODELS[model].id) r.fallback = res.model;
-    o = read(res.content, res.stop_reason, d.role, d.kind);
+    o = read(res.content, res.stop_reason, d.role, d.kind, shelf(d));
     if (o.state === "retry") {
       if (retried) break;
       retried = r.retried = o.reason;
@@ -117,6 +120,11 @@ function ideal(d) {
     const { activity, ...f } = w.plan;
     return use("propose_plan", { message, name: "Rez-de-chaussée", width: 5, depth: 5, height: 3, entry: "bottom", storage_room: false, upstairs: false, format: "", covers: 0, terrace: 0, kitchen: true, bar: false, seat: "", assumptions: [], ...f, activities: activity ? [activity] : [] });
   }
+  if (w.shelf)
+    return use("propose_shelf", {
+      message, photo: 1, model: w.shelf.models[0], name: "Étagère", levels: w.shelf.levels, sections: w.shelf.sections, color: "#96693c", width: 1.2, height: 2, depth: 0.4, doubts: [],
+      products: [...Object.entries(w.shelf.products).map(([id, [level, section]]) => ({ product_id: Number(id), name: name(Number(id)), level, section, doubt: "" })), ...(w.shelf.unknown ? [{ product_id: 0, name: word(w.shelf.unknown), level: 4, section: 3, doubt: "" }] : [])],
+    });
   return use("propose_shapes", { message, products: w.shapes.map(([id, s]) => ({ product_id: id, name: name(id), shape: s[0], height_cm: 25 })) });
 }
 
@@ -129,11 +137,11 @@ function verify() {
     const a = ideal(d);
     const call = a.content[0];
     if (call.type === "tool_use") {
-      const t = toolsFor(d.role, d.kind).find((x) => x.name === call.name);
+      const t = toolsFor(d.role, d.kind, shelf(d)).find((x) => x.name === call.name);
       const e = t ? check(call.input, t.input_schema) : `${call.name} non permis`;
       if (e) bad.push(`${d.id} : ${e}`);
     }
-    const good = grade(d.want, read(a.content, a.stop, d.role, d.kind));
+    const good = grade(d.want, read(a.content, a.stop, d.role, d.kind, shelf(d)));
     if (good.length) bad.push(`${d.id} : la réponse parfaite échoue (${good.join(" ; ")})`);
     if (!grade(d.want, { state: "failed", text: "" }).length) bad.push(`${d.id} : une panne passe`);
     if (!grade(d.want, { state: "done", text: "D'accord.", proposal: { name: "propose_cart", input: { lines: [], missing: [] } } }).length) bad.push(`${d.id} : un panier vide passe`);
@@ -146,6 +154,13 @@ function verify() {
       line.sale_price = (line.sale_price ?? 0) + 7;
       line.unit_cost = (line.unit_cost ?? 0) + 70;
       if (!grade(d.want, { state: "done", text: "", proposal: { name: call.name, input: wrong } }).length) bad.push(`${d.id} : une ligne fausse passe`);
+    }
+    if (wrong.levels) {
+      wrong.levels += 1;
+      if (!grade(d.want, { state: "done", text: "", proposal: { name: call.name, input: wrong } }).length) bad.push(`${d.id} : un étage de trop passe`);
+      // Une boutique en 0.44 n'a pas cet outil : jamais de proposition qu'elle ne saurait pas montrer.
+      if (read(a.content, a.stop, d.role, d.kind).state !== "retry") bad.push(`${d.id} : étagère permise à une ancienne boutique`);
+      if (read(a.content, a.stop, "cashier", d.kind, true).state !== "retry") bad.push(`${d.id} : étagère permise à une caissière`);
     }
   }
   for (const [text, id] of [["sucre poudre", 3], ["savon marseille", 9], ["riz 5 kg", 1], ["huile 1 L", 5], ["lait poudre", 7], ["eau", 12]]) if (!search(text).some((p) => p.id === id)) bad.push(`recherche « ${text} »`);
@@ -204,7 +219,7 @@ if (fake) {
 } else {
   const { default: Anthropic } = await import("@anthropic-ai/sdk");
   const client = new Anthropic({ maxRetries: 4 });
-  ask = (model, d, messages) => client.beta.messages.stream({ ...request(MODELS[model].id, MODELS[model].effort[d.kind], d.role, d.kind), messages }).finalMessage();
+  ask = (model, d, messages) => client.beta.messages.stream({ ...request(MODELS[model].id, MODELS[model].effort[d.kind], d.role, d.kind, shelf(d)), messages }).finalMessage();
 }
 
 mkdirSync(here("resultats"), { recursive: true });
