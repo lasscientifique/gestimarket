@@ -13,7 +13,7 @@ import { exportCsv } from "../lib/files";
 import { getLang, tl, tm } from "../lib/i18n";
 import { printHtml } from "../lib/receipt";
 import { variantLabel } from "../lib/variants";
-import { every } from "../lib/visibility";
+import { every, isPhoneLike } from "../lib/visibility";
 import type { Category, Inventory, InventoryOverview, InventoryReview, InventoryRow, InventorySheet, Packaging, ReviewLine, StorePlanData } from "../types";
 
 type Item = { name: string; color: string | null; size: string | null };
@@ -327,13 +327,13 @@ function CountView({ id, place: where, go }: { id: number; place: string | null;
       <div className="toolbar inv-bar">
         <div className="search-box">
           <Search size={16} />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submitSearch()} placeholder={tl("Scanner ou chercher un article…")} autoFocus />
+          <input value={search} onChange={(e) => setSearch(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submitSearch()} placeholder={tl("Scanner ou chercher un article…")} autoFocus={!isPhoneLike()} />
         </div>
         <button className="btn btn-primary" onClick={() => setCamera(true)}><Camera size={16} />  {tl("Scanner")}</button>
         {where && !text && (
           <label className="check"><input type="checkbox" checked={todo} onChange={(e) => setTodo(e.target.checked)} />  {tl("Reste à compter")}</label>
         )}
-        <HelpTip k="inventory_count" side="left" />
+        {where && <HelpTip k="inventory_count" side="left" />}
       </div>
 
       {!where && !text ? (
@@ -464,7 +464,7 @@ function CountModal({ inventory, row, packaging, elsewhere, canNext, onClose, on
         </>
       }
     >
-      <form onSubmit={(e) => { e.preventDefault(); if (ok && !busy) save(canNext); }}>
+      <form className="inv-form" onSubmit={(e) => { e.preventDefault(); if (ok && !busy) save(canNext); }}>
         <p className="muted small inv-where">{place(row)}</p>
         {elsewhere && <div className="alert alert-info">{tl("D'après le plan, cet article est rangé ici : {0}.", [place(row)])}</div>}
         {!row.fixture_id && <p className="muted small">{tl("Article sans emplacement : comptez tout ce qu'il y a dans la boutique et la réserve.")}</p>}
@@ -484,7 +484,7 @@ function CountModal({ inventory, row, packaging, elsewhere, canNext, onClose, on
             <input className="input-lg" inputMode="decimal" placeholder="0" value={packs[i] ?? ""} onChange={(e) => setPacks((l) => l.map((v, k) => (k === i ? e.target.value : v)))} />
           </Field>
         ))}
-        <Field label={row.packagings.length ? tl("À l'unité ({0})", [row.unit]) : tl("Quantité ({0})", [row.unit])}>
+        <Field label={row.packagings.length ? tl("Au détail ({0})", [row.unit]) : tl("Quantité ({0})", [row.unit])}>
           <input className="input-lg" inputMode="decimal" placeholder="0" value={units} onChange={(e) => setUnits(e.target.value)} autoFocus />
         </Field>
         <div className="kv kv-strong"><span>{tl("Total")}</span><span>{ok ? `${qty(total + (counted && add ? row.quantity! : 0))} ${row.unit}` : "—"}</span></div>
@@ -625,7 +625,7 @@ function Review({ id, onBack }: { id: number; onBack: (open: boolean) => void })
           </>
         }
       />
-      <div className="stats">
+      <div className="stats inv-stats">
         <StatCard label={tl("Articles comptés")} value={r.counted} hint={tl("dont {0} sans écart", [r.exact])} icon={<ClipboardCheck size={18} />} />
         <StatCard label={tl("Manquants")} value={money(-r.missing_value)} icon={<TrendingDown size={18} />} tone={r.missing_value ? "danger" : "default"} hint={tl("au prix d'achat")} />
         <StatCard label={tl("Surplus")} value={money(r.surplus_value)} icon={<TrendingUp size={18} />} hint={tl("au prix d'achat")} />

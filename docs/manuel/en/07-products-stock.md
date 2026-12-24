@@ -40,7 +40,7 @@ With the **PRO** and **BUSINESS** plans, the shop shows the products it chooses 
 
 Count the shop without closing it: **Stock & inventory → Guided stocktake**. Start with a single fixture, a few minutes are enough.
 
-1. A manager or the administrator taps **New stocktake** and chooses **a fixture**, **a level**, **a category** or **the whole shop**. While a stocktake is open, the **Stocktake in progress** menu appears for all the staff.
+1. A manager or the administrator taps **New stocktake** and chooses **a fixture**, **a level**, **a category** or **the whole shop**. While a stocktake is open, the **Stocktake** menu appears for all the staff.
 2. Everyone taps **Count** on their phone, tablet or a workstation, chooses a fixture, then **scans** or taps each item and types the quantity found. Cartons and units are typed together (2 cartons + 5); colours and sizes are counted one by one. **Next** moves on to the following item.
 3. The fixture shows its progress (12 of 18). You can stop and resume later, or count with several people at the same time.
 4. A manager opens **Differences and approval**: missing and surplus items, with their value at purchase price. They recount doubtful lines, then **Approve** with their PIN. The stock is corrected at once and the stocktake can no longer be changed.

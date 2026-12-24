@@ -3485,7 +3485,6 @@ export const EN: Record<string, string> = {
   "Inventaire": "Stocktake",
   "Inventaire {0}": "Stocktake {0}",
   "Inventaire abandonné.": "Stocktake abandoned.",
-  "Inventaire en cours": "Stocktake in progress",
   "Inventaire guidé": "Guided stocktake",
   "Inventaire validé : le stock est corrigé.": "Stocktake approved: the stock is corrected.",
   "Inventaires": "Stocktakes",
@@ -3583,4 +3582,5 @@ export const EN: Record<string, string> = {
   "Par caissier, un retour est déduit chez la personne qui avait fait la vente. Un article rendu abîmé est une perte : son coût reste compté.": "By cashier, a return is deducted from the person who made the sale. An item returned damaged is a loss: its cost stays counted.",
   "Scannez l'article (douchette ou caméra) ou tapez son nom. Un article scanné ailleurs qu'à sa place s'ouvre quand même, avec l'endroit prévu par le plan. « Ajouter » additionne à ce qui est déjà compté, « Recompter » le remplace.": "Scan the item (scanner or camera) or type its name. An item scanned away from its place still opens, with the place given by the plan. “Add” adds to what is already counted, “Recount” replaces it.",
   "GestiMarket écrit le message et ouvre WhatsApp ; c'est vous qui appuyez sur Envoyer. Le message part du WhatsApp de cet appareil, sans frais de GestiMarket.": "GestiMarket writes the message and opens WhatsApp; you are the one who presses Send. The message goes from this device's WhatsApp, with no charge from GestiMarket.",
+  "Au détail ({0})": "Loose ({0})",
 };

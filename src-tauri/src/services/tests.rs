@@ -584,7 +584,7 @@ fn migration_from_version_1_keeps_existing_data() {
     .unwrap();
     db::migrate_for_test(&conn).unwrap();
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-    assert_eq!(count("PRAGMA user_version"), 21);
+    assert_eq!(count("PRAGMA user_version"), 22);
     assert_eq!(count("SELECT COUNT(*) FROM sales"), 3);
     assert_eq!(count("SELECT COUNT(*) FROM sale_items"), 2, "pas de suppression en cascade");
     assert_eq!(count("SELECT COUNT(*) FROM sale_payments"), 2);
@@ -1158,7 +1158,7 @@ fn migration_6_turns_blocs_into_plan_fixtures() {
     .unwrap();
     db::migrate_for_test(&conn).unwrap();
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-    assert_eq!(count("PRAGMA user_version"), 21);
+    assert_eq!(count("PRAGMA user_version"), 22);
     assert_eq!(count("SELECT COUNT(*) FROM pragma_foreign_key_check"), 0);
     assert_eq!(count("SELECT COUNT(*) FROM fixtures"), 2);
     // Bloc A : 2 étages × 2 cases (la case manquante de l'étage 2 est créée).
@@ -1491,7 +1491,7 @@ fn migration_to_pin_only_staff() {
     .unwrap();
     db::migrate_for_test(&conn).unwrap();
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-    assert_eq!(count("PRAGMA user_version"), 21);
+    assert_eq!(count("PRAGMA user_version"), 22);
     // Plus de mot de passe, sauf pour l'administrateur qui n'a pas encore de PIN.
     assert_eq!(count("SELECT COUNT(*) FROM users WHERE password_hash <> ''"), 1);
     assert_eq!(count("SELECT internet_access FROM users WHERE id = 1"), 1);
@@ -1819,7 +1819,7 @@ fn returns_are_deducted_from_reports_and_dashboard() {
 
     // Bilan du soir : mêmes chiffres, écarts des caisses clôturées, ruptures du moment.
     product(&mut conn, &admin, "Farine 1 kg", 400, 500, 0.0);
-    cash::close(&mut conn, &binta, cash::CloseInput { counted_amount: 5000, note: None }).unwrap();
+    cash::close(&conn, &binta, cash::CloseInput { counted_amount: 5000, note: None }).unwrap();
     let b = reports::day_summary(&conn, &today).unwrap();
     assert_eq!((b.gross_sales, b.returns_total, b.revenue, b.margin, b.sales_count, b.returns_count), (9400, 4700, 4700, -100, 1, 1));
     assert_eq!((b.closed_sessions, b.cash_difference, b.open_sessions), (1, -300, 1));
