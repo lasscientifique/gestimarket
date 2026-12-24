@@ -19,12 +19,12 @@ insert into public.gm_config (key, value) values
   ('ai_included', '{"starter":0,"pro":100,"business":400,"trial":20}'),
   -- Recharges : prix en FCFA et crédits.
   ('ai_packs', '[{"price":1000,"credits":40},{"price":2500,"credits":110},{"price":5000,"credits":240}]'),
-  -- Modèle et effort par type de demande (à fixer après l'essai comparé).
-  ('ai_models', '{"question":{"model":"claude-opus-5-6","effort":"low"},"photo":{"model":"claude-opus-5-6","effort":"low"},"invoice":{"model":"claude-opus-5-6","effort":"medium"},"plan":{"model":"claude-opus-5-6","effort":"medium"}}'),
+  -- Modèle et effort par type de demande : choisis par l'essai comparé du 24/12/2026 (essais/assistant).
+  ('ai_models', '{"question":{"model":"claude-haiku-5-5","effort":"medium"},"photo":{"model":"claude-haiku-5-5","effort":"medium"},"invoice":{"model":"claude-haiku-5-5","effort":"high"},"plan":{"model":"claude-haiku-5-5","effort":"medium"}}'),
   ('ai_store_hour', '60'),        -- demandes par boutique et par heure
   ('ai_store_day', '200'),        -- crédits par boutique et par jour
   ('ai_day_cap', '2000'),         -- crédits par jour, toutes les boutiques
-  ('ai_month_usd', '20')          -- dépense mensuelle chez Anthropic (dollars) : au-delà, l'assistant s'arrête
+  ('ai_month_usd', '5')           -- dépense mensuelle chez Anthropic (dollars) : au-delà, l'assistant s'arrête
 on conflict (key) do nothing;
 
 -- ───────────────────────────── Tables (aucune politique : fonctions seulement) ─────────────────────────────
@@ -337,7 +337,7 @@ begin
   if (select coalesce(sum(price), 0) from public.gm_ai_requests where status in ('open', 'done') and created_at >= v_day) + v_price
      > public.gm_ai_conf('ai_day_cap', '2000')::int
      or (select coalesce(sum(cost_micro), 0) from public.gm_ai_requests where month = public.gm_ai_month())
-     >= public.gm_ai_conf('ai_month_usd', '20')::numeric * 1000000 then
+     >= public.gm_ai_conf('ai_month_usd', '5')::numeric * 1000000 then
     return jsonb_build_object('ok', false, 'code', 'cap', 'message', 'L''assistant est très demandé et fait une pause. L''aide gratuite reste disponible.');
   end if;
 
@@ -367,7 +367,7 @@ begin
 
   v_model := public.gm_ai_conf('ai_models', '{}')::jsonb -> p_kind;
   insert into public.gm_ai_requests (store_id, conversation, kind, price, month, from_month, from_lots, model)
-  values (v_store.id, v_conv, p_kind, v_price, public.gm_ai_month(), v_take, v_lots, coalesce(v_model ->> 'model', 'claude-opus-5-6'))
+  values (v_store.id, v_conv, p_kind, v_price, public.gm_ai_month(), v_take, v_lots, coalesce(v_model ->> 'model', 'claude-haiku-5-5'))
   returning * into v_req;
   return jsonb_build_object('ok', true, 'request', v_req.id, 'price', v_price, 'left', v_left - v_price,
                             'model', v_req.model, 'effort', coalesce(v_model ->> 'effort', 'medium'));

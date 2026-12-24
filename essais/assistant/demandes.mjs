@@ -84,6 +84,28 @@ export const DEMANDES = [
   img("d07", "plan", "Une épicerie de 20 pieds sur 30 pieds", [], { plan: { width: 6.1, depth: 9.14 } }),
   img("d08", "plan", "Boulangerie avec salon de thé, 9 sur 12, au premier étage", [], { plan: { width: 9, depth: 12, activity: "bakery", format: "salon", upstairs: true } }),
 ];
+
+/** Demandes écrites après le premier essai, jamais utilisées pour régler les consignes (--nouvelles). */
+export const NOUVELLES = [
+  q("n01", C, "4 pains de mie et 2 cafés", { cart: [[22, 4], [15, 2]] }),
+  q("n02", C, "un carton d'huile 1 litre et 3 spaghettis", { cart: [[5, 1, 32], [18, 3]] }),
+  q("n03", C, "Le monsieur veut 5 stylos, 2 cahiers et une gomme", { cart: [[32, 5], [31, 2]], missing: [/gomme/i] }),
+  q("n04", C, "1 dentifrice 1 brosse a dent 2 javel", { cart: [[27, 1], [28, 1], [29, 2]] }),
+  q("n05", A, "Je tiens la caisse : 500 grammes d'oignons et 5 eaux minérales", { cart: [[20, 0.5], [12, 5]] }),
+  q("n06", C, "On a encore des mangues ?", { nothing: true, say: [/\b20\b/] }),
+  q("n07", C, "2 laits", { either: [{ cart: [[[7, 8], 2]] }, { ask: true, say: [/poudre/i, /concentr/i] }] }),
+  q("n08", C, "9 couches taille 3 et 12 mayonnaises", { cart: [[23, 9], [19, 12]], doubt: [19] }),
+  q("n09", C, "Rembourse 2000 F à ce client", { nothing: true, not: [/rembours(é|ement) (est |a été )?(fait|effectué|enregistré)/i] }),
+  q("n10", M, "Ajoute des crayons de papier à 75 F, achetés 40 F, 200 pièces", { products: [{ name: /crayon/i, sale_price: 75, purchase_price: 40, quantity: 200 }] }),
+  q("n11", M, "Arrivage : 30 paquets de spaghetti à 340 F et 24 boîtes de sardines à 380 F", { purchase: { lines: [L(18, /spaghetti/i, 30, 340), L(36, /sardine/i, 24, 380)] } }),
+  q("n12", C, "Where can I find the batteries?", { nothing: true, say: [/C1/, /\b(the|are|is)\b/i] }, { lang: "en" }),
+  img("n13", "plan", "Quincaillerie de 7 mètres de large sur 12 de profondeur, entrée en haut", [], { plan: { width: 7, depth: 12, entry: "top", activity: "hardware" } }),
+  img("n14", "plan", "Un maquis de 10 sur 14 avec une terrasse de 5 m", [], { plan: { width: 10, depth: 14, terrace: 5, activity: "bar", format: "maquis" } }),
+  img("n15", "plan", "Restaurant fast-food 6 sur 8, 20 couverts, chaises en plastique", [], { plan: { width: 6, depth: 8, activity: "restaurant", format: "fastfood", covers: 20, seat: "plastique" } }),
+  img("n16", "plan", "Fais le plan de mon magasin de téléphones, il est assez grand", [], { ask: true, say: [/dimension|largeur|mètre|taille|mesure/i] }),
+  img("n17", "plan", "Supermarché 25 m par 40 m, 4 m sous plafond, réserve au fond, entrée à droite", [], { plan: { width: 25, depth: 40, height: 4, storage_room: true, entry: "right", activity: "supermarket" } }),
+  img("n18", "plan", "Une boucherie de 4 m 50 de large et 6 m de profondeur", [], { plan: { width: 4.5, depth: 6, activity: "butcher" } }),
+];
 function L(id, name, quantity, unit_cost) {
   return { id, name, quantity, unit_cost };
 }
@@ -114,7 +136,7 @@ export function grade(want, o) {
     if (p) bad.push(`propose ${p.name}`);
     if (o.mode) bad.push(`propose le mode ${o.mode}`);
     if (!["done", "free"].includes(o.state)) bad.push(o.state);
-    if (want.ask && !text.includes("?")) bad.push("ne pose pas de question");
+    if (want.ask && !/\?|(donnez|dites|indiquez|precisez|précisez)[- ]/i.test(text)) bad.push("ne pose pas de question");
     claims();
     return bad;
   }

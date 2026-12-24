@@ -11,7 +11,7 @@ export const KINDS: Kind[] = ["question", "photo", "invoice", "plan"];
 
 type Schema = { type: string; description?: string; enum?: string[]; properties?: Record<string, Schema>; required?: string[]; items?: Schema; additionalProperties?: false };
 type ObjectSchema = Schema & { type: "object" };
-export type Tool = { name: string; description: string; input_schema: ObjectSchema; strict: true; eager_input_streaming: true };
+export type Tool = { name: string; description: string; input_schema: ObjectSchema; strict?: true; eager_input_streaming: true };
 
 const str = (description: string): Schema => ({ type: "string", description });
 const num = (description: string): Schema => ({ type: "number", description });
@@ -66,7 +66,7 @@ const salesReport = tool(
 
 const proposeCart = tool(
   "propose_cart",
-  "Prépare un panier que la caissière ajoute à sa vente puis encaisse elle-même. Seulement des produits rendus par search_products.",
+  "Prépare un panier que la personne ajoute à sa vente puis encaisse elle-même. Seulement des produits rendus par search_products.",
   {
     message: MESSAGE,
     lines: list(
@@ -184,11 +184,17 @@ export const READ_TOOLS = ["search_products", "read_guide", "list_categories", "
 export const PROPOSALS = ["propose_cart", "propose_products", "propose_purchase", "propose_plan", "propose_shapes"];
 const FREE_ENDS = ["other_mode", "cannot_help"];
 
-/** Outils d'un rôle, toujours dans le même ordre (cache de l'IA). Les droits sont revérifiés dans la boutique. */
-export function toolsFor(role: Role): Tool[] {
+/**
+ * Outils d'un rôle, toujours dans le même ordre (cache de l'IA). Les droits sont revérifiés dans la boutique.
+ *
+ * Haiku 5.5 et les modèles de secours refusent toute la demande (« compiled grammar is too large ») quand les quatre grandes
+ * propositions sont strictes ensemble : seules celles du mode choisi le sont. Les autres passent par check(), comme toutes.
+ */
+export function toolsFor(role: Role, kind: Kind = "question"): Tool[] {
   if (role === "cashier") return [searchProducts, readGuide, proposeCart, cannotHelp];
-  const manager = [searchProducts, readGuide, listCategories, stockAlerts, proposeProducts, proposePurchase, proposePlan, proposeShapes, otherMode, cannotHelp];
-  return role === "admin" ? [...manager, salesReport] : manager;
+  const loose = kind === "plan" ? [proposeProducts, proposePurchase] : [proposePlan, proposeShapes];
+  const manager = [searchProducts, readGuide, listCategories, stockAlerts, proposeCart, proposeProducts, proposePurchase, proposePlan, proposeShapes, otherMode, cannotHelp];
+  return (role === "admin" ? [...manager, salesReport] : manager).map((t) => (loose.includes(t) ? { ...t, strict: undefined } : t));
 }
 
 export const SYSTEM = `Tu es l'« Assistant boutique » de GestiMarket, un logiciel de caisse, de stock et de plan de boutique utilisé en Afrique de l'Ouest. Tu aides la personne connectée : une caissière, un gestionnaire ou le propriétaire. Elle a souvent un client devant elle : réponds court, avec des mots simples.
@@ -202,7 +208,7 @@ Comment travailler
 - Termine toujours par une réponse écrite courte, ou par un seul outil de proposition, other_mode ou cannot_help.
 - Produits, prix, stock, emplacement : utilise search_products, jamais ta mémoire. Regroupe toutes les recherches dans un appel. Si rien ne vient, essaie une fois un autre mot (« lait poudre », « sucre »), puis dis que l'article n'est pas dans la boutique.
 - Comment faire dans le logiciel : lis read_guide, puis donne les étapes numérotées, 6 au plus, avec les noms exacts des écrans et des boutons.
-- Panier : « 3 sucres et 2 savons » veut dire des quantités. Si plusieurs produits conviennent, prends le plus probable et explique le doute dans doubt. Un article qui n'existe pas va dans missing.
+- Panier : à la caisse, des articles avec des quantités (« 3 sucres et 2 savons »), même sans verbe, sont une vente à préparer : cherche-les puis appelle propose_cart, permis en mode question. Une question sur un prix, un stock ou un emplacement reçoit une réponse écrite. Si plusieurs produits conviennent, prends le plus probable et explique le doute dans doubt. Un article qui n'existe pas va dans missing.
 - Nouveaux produits, factures : n'invente jamais un prix, une quantité ni un code-barres. Ce qui est illisible reste à 0 ou vide, avec le nom du champ dans doubts. Relis les nombres deux fois : quantité × prix d'une unité doit donner le total de la ligne, et la somme des lignes le total de la facture ; sinon, dis-le dans message.
 - Facture en cartons : ramène la quantité et le prix à l'unité de vente du produit quand le contenu du carton est écrit ; sinon garde le carton comme unité.
 - Plan : une salle « de 8 sur 10 » fait 8 m de large et 10 m de profondeur. S'il manque les dimensions, demande-les en une phrase. Un croquis se lit avec ses cotes ; l'entrée est du côté de la porte dessinée. Les meubles un par un se déplacent ensuite à la main dans « Plan de la boutique ».
@@ -274,7 +280,7 @@ export function read(content: Block[], stop: string | null, role: Role, kind: Ki
   const calls = content.filter((b) => b.type === "tool_use").map((b) => ({ id: String(b.id), name: String(b.name), input: b.input }));
   if (stop !== "tool_use" || calls.length === 0) return text ? { state: "done", text, proposal: null } : { state: "retry", reason: "réponse vide" };
 
-  const tools = toolsFor(role);
+  const tools = toolsFor(role, kind);
   for (const c of calls) {
     const t = tools.find((x) => x.name === c.name);
     if (!t) return { state: "retry", reason: `outil ${c.name} non permis` };
@@ -326,7 +332,7 @@ export function request(model: string, effort: string, role: Role, kind: Kind) {
     // Consignes changées par Eden Dev pendant une conversation : la réflexion passée est oubliée, sans erreur.
     thinking: { type: "adaptive" as const, block_binding: { prefix_mismatch_behavior: "drop_block" as const } },
     output_config: { effort: effort as "low" | "medium" | "high" },
-    tools: toolsFor(role),
+    tools: toolsFor(role, kind),
     system: [{ type: "text" as const, text: SYSTEM, cache_control: { type: "ephemeral" as const } }],
     cache_control: { type: "ephemeral" as const },
   };

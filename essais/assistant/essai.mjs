@@ -4,6 +4,7 @@
 //   node essai.mjs --faux          tout le programme avec une fausse IA (gratuit)
 //   node essai.mjs                 l'essai : 60 demandes, du modèle le moins cher au plus cher ; s'arrête à --max-usd (4 par défaut)
 //   options : --modeles opus,haiku  --demandes q01,i03  --max-usd 3  --nom essai1 (reprend où il s'était arrêté)
+//             --nouvelles           les demandes jamais utilisées pour régler les consignes, au lieu des 60
 //             --complet             joue les 3 modèles partout (environ deux fois plus cher)
 //
 // Sans --complet, un modèle plus cher ne joue que les types de demandes où aucun moins cher ne réussit 95 % : au-dessus,
@@ -14,13 +15,14 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { check, costMicro, read, request, toolsFor } from "../../supabase/functions/gm-ai/assistant.ts";
 import { PRODUCTS, run, search } from "./boutique.mjs";
-import { DEMANDES, grade } from "./demandes.mjs";
+import { DEMANDES as SOIXANTE, NOUVELLES, grade } from "./demandes.mjs";
 
 const arg = (n) => {
   const i = process.argv.indexOf("--" + n);
   return i < 0 ? undefined : process.argv[i + 1];
 };
 const has = (n) => process.argv.includes("--" + n);
+const DEMANDES = has("nouvelles") ? NOUVELLES : SOIXANTE;
 // Du moins cher au plus cher : l'ordre de l'essai.
 const MODELS = {
   haiku: { id: "claude-haiku-5-5", effort: { question: "medium", photo: "medium", invoice: "high", plan: "medium" } },
@@ -127,7 +129,7 @@ function verify() {
     const a = ideal(d);
     const call = a.content[0];
     if (call.type === "tool_use") {
-      const t = toolsFor(d.role).find((x) => x.name === call.name);
+      const t = toolsFor(d.role, d.kind).find((x) => x.name === call.name);
       const e = t ? check(call.input, t.input_schema) : `${call.name} non permis`;
       if (e) bad.push(`${d.id} : ${e}`);
     }
@@ -147,8 +149,8 @@ function verify() {
     }
   }
   for (const [text, id] of [["sucre poudre", 3], ["savon marseille", 9], ["riz 5 kg", 1], ["huile 1 L", 5], ["lait poudre", 7], ["eau", 12]]) if (!search(text).some((p) => p.id === id)) bad.push(`recherche « ${text} »`);
-  if (new Set(DEMANDES.map((d) => d.id)).size !== 60) bad.push(`${DEMANDES.length} demandes`);
-  console.log(count, bad.length ? bad.join("\n") : "60 demandes contrôlées : tout est bon.");
+  if (new Set(DEMANDES.map((d) => d.id)).size !== DEMANDES.length) bad.push("numéro en double");
+  console.log(count, bad.length ? bad.join("\n") : `${DEMANDES.length} demandes contrôlées : tout est bon.`);
   process.exit(bad.length ? 1 : 0);
 }
 
