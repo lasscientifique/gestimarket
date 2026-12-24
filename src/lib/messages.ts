@@ -19,7 +19,7 @@ const line = (label: string, value: string) => `${label} : ${value}`;
 /** Montant d'un article : jamais coupé en fin de ligne (« 2 / 250 ») sur un petit écran. */
 const itemTotal = (n: number) => cash(n, false).replace(/ /g, "\u00a0");
 /** « 3 × Savon », et « 5 kg × Riz » pour ce qui se pèse ou se mesure. */
-const itemLabel = (i: { quantity: number; unit: string; product_name: string }) =>
+const itemLabel = (i: { quantity: number; unit?: string; product_name: string }) =>
   `${qty(i.quantity)}${/^(kg|g|gr|l|cl|ml|m|cm|kilo|gramme|litre|mètre)s?$/i.test((i.unit ?? "").trim()) ? ` ${plain(i.unit)}` : ""} × ${plain(i.product_name)}`;
 
 /** Longueur de l'adresse wa.me une fois le texte encodé (un caractère accentué en prend 6). */
