@@ -157,14 +157,17 @@ const STATES: Record<string, { tone: "warning" | "success" | "danger"; label: st
 function Recharge({ status, packs, onChange }: { status: AiStatus; packs: AiPack[]; onChange: () => Promise<void> }) {
   const { toast, settings } = useApp();
   const pay = status.remote?.payment;
+  // Assistant en pause chez Eden Dev : on ne fait pas payer des crédits inutilisables. Une carte déjà achetée reste acceptée.
+  const selling = !!status.remote?.open;
   const methods = [
     { key: "carte", label: tl("Carte de recharge"), icon: <Ticket size={18} />, on: true },
-    { key: "orange_money", label: METHOD_LABELS.orange_money, icon: <Smartphone size={18} />, on: !!pay?.om_merchant_code?.trim() },
-    { key: "pispi", label: tl("PI-SPI (BCEAO)"), icon: <Landmark size={18} />, on: isPispiAlias(pay?.pispi_alias) },
-    { key: "wave", label: METHOD_LABELS.wave, icon: <Smartphone size={18} />, on: !!pay?.wave_merchant_number?.trim() },
-    { key: "moov_money", label: METHOD_LABELS.moov_money, icon: <Smartphone size={18} />, on: !!pay?.moov_merchant_number?.trim() },
+    { key: "orange_money", label: METHOD_LABELS.orange_money, icon: <Smartphone size={18} />, on: selling && !!pay?.om_merchant_code?.trim() },
+    { key: "pispi", label: tl("PI-SPI (BCEAO)"), icon: <Landmark size={18} />, on: selling && isPispiAlias(pay?.pispi_alias) },
+    { key: "wave", label: METHOD_LABELS.wave, icon: <Smartphone size={18} />, on: selling && !!pay?.wave_merchant_number?.trim() },
+    { key: "moov_money", label: METHOD_LABELS.moov_money, icon: <Smartphone size={18} />, on: selling && !!pay?.moov_merchant_number?.trim() },
   ].filter((m) => m.on);
-  const [method, setMethod] = useState("carte");
+  const [picked, setMethod] = useState("carte");
+  const method = methods.some((m) => m.key === picked) ? picked : "carte";
   const [pack, setPack] = useState(0);
   const [code, setCode] = useState("");
   const [phone, setPhone] = useState(settings.shop_phone ?? "");
@@ -223,6 +226,7 @@ function Recharge({ status, packs, onChange }: { status: AiStatus; packs: AiPack
           <button key={m.key} type="button" role="radio" aria-checked={method === m.key} className={`chip${method === m.key ? " active" : ""}`} onClick={() => { setMethod(m.key); setError(""); }}>{m.icon} &nbsp;{m.label}</button>
         ))}
       </div>
+      {!selling && <p className="muted small">{tl("Pendant la pause de l'assistant, seules les cartes déjà achetées sont acceptées. N'achetez pas de recharge maintenant.")}</p>}
       <form className="pay-step" onSubmit={submit}>
         {method === "carte" ? (
           <>

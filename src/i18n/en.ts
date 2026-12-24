@@ -3323,6 +3323,7 @@ export const EN: Record<string, string> = {
   "Joindre une photo : produits, facture ou croquis": "Attach a photo: products, invoice or sketch",
   "L'abonnement de la boutique n'est pas en cours : renouvelez-le pour utiliser l'assistant.": "The shop's subscription is not running: renew it to use the assistant.",
   "L'assistant est en pause chez Eden Dev. L'aide gratuite reste disponible.": "The assistant is paused at Eden Dev. Free help is still available.",
+  "Pendant la pause de l'assistant, seules les cartes déjà achetées sont acceptées. N'achetez pas de recharge maintenant.": "While the assistant is paused, only cards you already bought are accepted. Do not buy a top-up now.",
   "L'assistant est une intelligence artificielle (Claude, de la société américaine Anthropic). Elle peut se tromper : vérifiez chaque prix et chaque quantité avant de valider.": "The assistant is an artificial intelligence (Claude, from the American company Anthropic). It can make mistakes: check every price and quantity before confirming.",
   "L'assistant réfléchit…": "The assistant is thinking…",
   "Le client veut rendre un article. Que faire ?": "The customer wants to return an item. What should I do?",

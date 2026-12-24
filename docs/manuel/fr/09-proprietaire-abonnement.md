@@ -61,6 +61,8 @@ Les champs **en orange** sont ceux dont il n'est pas sûr : vérifiez-les. Une p
 1. Avec le compte administrateur : Paramètres → **Assistant boutique** → **Activer l'assistant**. Lisez et acceptez ses conditions. L'appareil serveur doit être relié au compte de la boutique et avoir Internet.
 2. Choisissez qui s'en sert : **gestionnaires**, **caissiers**. Une caissière ne voit jamais les prix d'achat ni les marges ; un gestionnaire ne voit pas les chiffres de vente.
 
+Le message « **L'assistant est en pause chez Eden Dev** » s'affiche ? L'aide gratuite marche, mais l'assistant ne répond pas encore : n'achetez pas de recharge avant sa réouverture.
+
 ### Crédits et recharges
 
 - Chaque demande réussie coûte des crédits ; le prix est affiché sur le bouton **Envoyer**, et confirmé avant une demande de 8 crédits ou plus. Une demande qui échoue, ou à laquelle l'assistant ne sait pas répondre, ne coûte rien.

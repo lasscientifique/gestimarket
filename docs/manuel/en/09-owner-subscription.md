@@ -61,6 +61,8 @@ Fields **in orange** are those it is not sure about: check them. A wrong proposa
 1. With the administrator account: Settings → **Shop assistant** → **Turn on the assistant**. Read and accept its terms. The server device must be linked to the shop account and be online.
 2. Choose who uses it: **managers**, **cashiers**. A cashier never sees cost prices or margins; a manager does not see sales figures.
 
+Do you see “**The assistant is paused at Eden Dev**”? Free help works, but the assistant does not answer yet: do not buy a top-up until it opens again.
+
 ### Credits and top-ups
 
 - Each successful request costs credits; the price is shown on the **Send** button, and confirmed before a request of 8 credits or more. A request that fails, or that the assistant cannot answer, costs nothing.
