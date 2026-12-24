@@ -7,7 +7,7 @@ import { dateOnly, dateTime, METHOD, money, PAY_STATUS } from "../lib/fmt";
 import { ActionModal, Badge, Empty, ErrorBox, Field, Modal, Spinner, Stat, Tabs, useLoad, useToast } from "../ui";
 
 /**
- * Assistant boutique (GestiMarket 0.44) : marche/arrêt, consommation et coût chez Anthropic, recharges à valider,
+ * Assistant boutique (GestiMarket 0.44) : marche/arrêt, boutiques pilotes ou toutes les boutiques, consommation et coût chez Anthropic, recharges à valider,
  * cartes de recharge, tarif, crédits inclus, modèles et plafonds. Aucune question ni réponse n'est visible ici :
  * la base n'en garde que le compte.
  */
@@ -30,9 +30,14 @@ type Topup = {
   id: string; created_at: string; price: number; credits: number; method: string; reference: string; payer_phone: string; status: string; note: string;
   store_id: string; store_code: string; store_name: string;
 };
+type Pilot = {
+  store_id: string; code: string; name: string; status: string; added_at: string; plan: string | null; trial: boolean; balance: number; requests: number;
+  last_request: string | null; version: string;
+};
 type Batch = { batch: string; created_at: string; price: number; credits: number; total: number; used: number; cancelled: number };
 type Data = {
   config: Record<string, string>;
+  pilots: Pilot[];
   month: { requests: number; free: number; failed: number; credits: number; credits_bought: number; cost_micro: number; stores: number };
   today: { credits: number; cost_micro: number };
   kinds: { kind: string; model: string; done: number; free: number; failed: number; credits: number; cost_micro: number }[];
@@ -85,6 +90,8 @@ function Use({ me, nav, data, busy, reload, onTopups }: { me: Me; nav: Nav; data
   const [power, setPower] = useState(false);
   const [gift, setGift] = useState<string | null>(null);
   const on = data.config.ai_enabled === "true";
+  const all = data.config.ai_scope === "all";
+  const pilots = data.pilots.length;
   const { month: m, today, sales } = data;
   const cap = Number(data.config.ai_month_usd ?? 0);
   const spent = m.cost_micro / 1e6;
@@ -92,11 +99,19 @@ function Use({ me, nav, data, busy, reload, onTopups }: { me: Me; nav: Nav; data
   const waiting = data.topups.filter((x) => x.status === "declared").length;
   return (
     <>
-      <div className={`alert ${on ? "alert-info" : "alert-warning"}`}>
+      <div className={`alert ${on && (all || pilots) ? "alert-info" : "alert-warning"}`}>
         <Power size={18} />
         <span>
-          <strong>{on ? "L'assistant est en marche." : "L'assistant est coupé."}</strong>{" "}
-          {on ? "Les boutiques qui l'ont activé peuvent poser leurs questions." : "Aucune demande ne part. Dans les boutiques, l'aide gratuite et la caisse continuent."}
+          <strong>
+            {!on ? "L'assistant est coupé." : all ? "L'assistant est ouvert à toutes les boutiques." : pilots ? `L'assistant est ouvert à ${pilots} boutique(s) pilote(s).` : "L'assistant est en marche, mais ouvert à personne."}
+          </strong>{" "}
+          {!on
+            ? "Aucune demande ne part. Dans les boutiques, l'aide gratuite et la caisse continuent."
+            : all
+              ? "Celles dont le propriétaire l'a activé peuvent poser leurs questions."
+              : pilots
+                ? "Pour les autres, il reste en pause."
+                : "Ajoutez une boutique pilote ci-dessous."}
         </span>
         {me.role === "direction" && (
           <button className={`btn btn-sm ${on ? "btn-danger-outline" : "btn-primary"}`} onClick={() => setPower(true)}>
@@ -114,6 +129,7 @@ function Use({ me, nav, data, busy, reload, onTopups }: { me: Me; nav: Nav; data
         <Stat label="Crédits utilisés ce mois" value={m.credits} hint={`dont ${m.credits_bought} achetés · aujourd'hui ${today.credits}`} />
         <Stat label="Recharges à valider" value={waiting} tone={waiting ? "danger" : "success"} onClick={onTopups} />
       </div>
+      <Pilots me={me} nav={nav} rows={data.pilots} on={on} all={all} reload={reload} />
       <section className="card">
         <h3 className="card-title">Coût par type de demande</h3>
         <p className="muted small">
@@ -209,7 +225,7 @@ function Use({ me, nav, data, busy, reload, onTopups }: { me: Me; nav: Nav; data
           intro={
             on
               ? "Plus aucune demande ne part, dans toutes les boutiques, tout de suite. Leurs crédits restent intacts."
-              : "Les boutiques qui activent l'assistant pourront s'en servir. Vérifiez d'abord les prix, les modèles et les plafonds (onglet Réglages), et la clé Anthropic dans les secrets de Supabase."
+              : `${all ? "Toutes les boutiques qui activent l'assistant pourront s'en servir." : pilots ? `Seulement ${pilots} boutique(s) pilote(s) pourront s'en servir, si leur propriétaire l'active.` : "Aucune boutique pilote n'est choisie : l'assistant ne sera ouvert à personne."} Vérifiez d'abord les prix, les modèles et les plafonds (onglet Réglages), et la clé Anthropic dans les secrets de Supabase.`
           }
           confirm={on ? "Couper" : "Mettre en marche"}
           danger={on}
@@ -239,6 +255,161 @@ function Use({ me, nav, data, busy, reload, onTopups }: { me: Me; nav: Nav; data
         />
       )}
     </>
+  );
+}
+
+// ───────────────────────────── Boutiques pilotes ─────────────────────────────
+
+/** L'assistant existe dans GestiMarket depuis la version 0.44. */
+const tooOld = (version: string) => {
+  const [major, minor] = version.split(".").map(Number);
+  return major === 0 && minor < 44;
+};
+
+function Pilots({ me, nav, rows, on, all, reload }: { me: Me; nav: Nav; rows: Pilot[]; on: boolean; all: boolean; reload: () => void }) {
+  const toast = useToast();
+  const [act, setAct] = useState<"add" | "scope" | Pilot | null>(null);
+  const isDir = me.role === "direction";
+  const close = () => setAct(null);
+  return (
+    <section className="card">
+      <div className="page-head">
+        <h3 className="card-title">
+          Boutiques pilotes <Badge tone={all ? "warning" : "info"}>{all ? "Ouvert à toutes" : "Réservé aux pilotes"}</Badge>
+        </h3>
+        {isDir && (
+          <div className="row">
+            <button className="btn btn-sm" onClick={() => setAct("scope")}>
+              {all ? "Réserver aux pilotes" : "Ouvrir à toutes"}
+            </button>
+            <button className="btn btn-sm btn-primary" onClick={() => setAct("add")}>
+              <Plus size={15} /> Ajouter une boutique
+            </button>
+          </div>
+        )}
+      </div>
+      <p className="muted small">
+        {all
+          ? "La liste ne sert plus : toutes les boutiques peuvent activer l'assistant. Elle est gardée pour le réserver de nouveau aux pilotes."
+          : "Seules ces boutiques peuvent se servir de l'assistant. Chez elles, le propriétaire doit encore l'activer : Paramètres → Assistant boutique."}
+      </p>
+      {!rows.length ? (
+        <Empty>Aucune boutique pilote.</Empty>
+      ) : (
+        <div className="table-scroll">
+          <table className="table compact">
+            <thead>
+              <tr>
+                <th>Boutique</th>
+                <th>Formule</th>
+                <th>GestiMarket</th>
+                <th>Demandes</th>
+                <th>Dernière demande</th>
+                <th>Crédits</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((p) => (
+                <tr key={p.store_id}>
+                  <td>
+                    <button className="link-btn" onClick={() => nav("stores", p.store_id)}>
+                      <Store size={13} /> {p.name} ({p.code})
+                    </button>{" "}
+                    {p.status !== "active" && <Badge tone="danger">Suspendue</Badge>}
+                  </td>
+                  <td>{p.plan ? `${p.plan.toUpperCase()}${p.trial ? " (essai)" : ""}` : <Badge tone="danger">Sans abonnement</Badge>}</td>
+                  <td>
+                    {p.version || "—"} {tooOld(p.version) && <Badge tone="warning">À mettre à jour</Badge>}
+                  </td>
+                  <td>{p.requests}</td>
+                  <td>{p.last_request ? dateTime(p.last_request) : "—"}</td>
+                  <td>{p.balance}</td>
+                  <td>
+                    {isDir && (
+                      <button className="link-btn" onClick={() => setAct(p)}>
+                        <X size={13} /> Retirer
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {act === "add" && <AddPilot known={rows.map((p) => p.store_id)} onClose={close} reload={reload} />}
+      {act === "scope" && (
+        <ActionModal
+          title={all ? "Réserver l'assistant aux boutiques pilotes" : "Ouvrir l'assistant à toutes les boutiques"}
+          intro={
+            all
+              ? `Il sera ouvert seulement aux ${rows.length} boutique(s) de la liste. Pour les autres, il se met en pause tout de suite ; leurs crédits restent intacts.`
+              : `Chaque propriétaire pourra activer l'assistant dans sa boutique${on ? ", dès maintenant" : ", quand vous le mettrez en marche"}. À faire quand l'essai des boutiques pilotes est bon.`
+          }
+          confirm={all ? "Réserver aux pilotes" : "Ouvrir à toutes"}
+          danger={!all}
+          onClose={close}
+          onSubmit={async (_v, reason) => {
+            await rpc("gm_console_ai_set", { p_key: "ai_scope", p_value: all ? "pilots" : "all", p_reason: reason });
+            toast.ok(all ? "Assistant réservé aux boutiques pilotes." : "Assistant ouvert à toutes les boutiques.");
+            reload();
+          }}
+        />
+      )}
+      {act && typeof act === "object" && (
+        <ActionModal
+          title={`Retirer ${act.name}`}
+          intro={all ? "L'assistant est ouvert à toutes les boutiques : celle-ci pourra encore s'en servir." : "L'assistant se met en pause dans cette boutique, tout de suite. Ses crédits restent intacts."}
+          confirm="Retirer"
+          danger
+          onClose={close}
+          onSubmit={async (_v, reason) => {
+            await rpc("gm_console_ai_pilot", { p_store_code: act.code, p_on: false, p_reason: reason });
+            toast.ok(`${act.name} retirée des boutiques pilotes.`);
+            reload();
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
+/** Choix de la boutique par son nom : les boutiques actives qui ne sont pas déjà dans la liste. */
+function AddPilot({ known, onClose, reload }: { known: string[]; onClose: () => void; reload: () => void }) {
+  const toast = useToast();
+  const { data, error, reload: again } = useLoad(
+    () => rpc<{ id: string; code: string; name: string; city: string; status: string; plan_label: string | null }[]>("gm_console_stores", { p_search: "", p_filter: "" }),
+    [],
+  );
+  if (!data)
+    return (
+      <Modal title="Ajouter une boutique pilote" onClose={onClose}>
+        {error ? <ErrorBox error={error} retry={again} /> : <Spinner />}
+      </Modal>
+    );
+  const stores = data.filter((s) => s.status === "active" && !known.includes(s.id)).sort((a, b) => a.name.localeCompare(b.name, "fr"));
+  return (
+    <ActionModal
+      title="Ajouter une boutique pilote"
+      intro="Prévenez d'abord le propriétaire. Il lui faut GestiMarket 0.44 ou plus récent, et il active l'assistant lui-même. La formule STARTER n'a pas de crédits inclus : offrez-lui-en."
+      fields={[
+        {
+          key: "code",
+          label: "Boutique *",
+          type: "select",
+          options: [["", "Choisissez…"], ...stores.map((s): [string, string] => [s.code, `${s.name} (${s.code}) · ${[s.city, s.plan_label ?? "sans abonnement"].filter(Boolean).join(" · ")}`])],
+        },
+      ]}
+      confirm="Ajouter"
+      onClose={onClose}
+      onSubmit={async (v, reason) => {
+        if (!v.code) throw new Error("Choisissez une boutique.");
+        const r = await rpc<{ store: string }>("gm_console_ai_pilot", { p_store_code: v.code, p_on: true, p_reason: reason });
+        toast.ok(`${r.store} ajoutée aux boutiques pilotes.`);
+        reload();
+      }}
+    />
   );
 }
 

@@ -9,7 +9,7 @@
 --   - Eden Dev garde le nombre de crédits, le type de demande et le coût. Jamais les questions, photos ou réponses.
 --   - Tout est réglable dans la Console sans nouvelle version : tarif, crédits inclus, recharges, modèles, plafonds.
 --   - Coupé au départ (ai_enabled = false).
--- Fichier rejouable.
+-- Fichier rejouable ; rejouer ensuite gestimarket_assistant_pilotes.sql, qui remplace quatre de ses fonctions.
 
 insert into public.gm_config (key, value) values
   ('ai_enabled', 'false'),
