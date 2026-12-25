@@ -192,6 +192,8 @@ pub struct StockSummary {
     pub value_sale: i64,
     pub low_stock_count: i64,
     pub out_of_stock_count: i64,
+    /// Marge si tout le stock est vendu, hors TVA.
+    pub margin: i64,
 }
 
 pub fn summary(conn: &Connection) -> AppResult<StockSummary> {
@@ -200,7 +202,9 @@ pub fn summary(conn: &Connection) -> AppResult<StockSummary> {
                 COALESCE(CAST(ROUND(SUM(CASE WHEN track_stock = 1 AND stock > 0 THEN stock * purchase_price ELSE 0 END)) AS INTEGER), 0),
                 COALESCE(CAST(ROUND(SUM(CASE WHEN track_stock = 1 AND stock > 0 THEN stock * sale_price ELSE 0 END)) AS INTEGER), 0),
                 COALESCE(SUM(CASE WHEN track_stock = 1 AND stock > 0 AND stock <= min_stock THEN 1 ELSE 0 END), 0),
-                COALESCE(SUM(CASE WHEN track_stock = 1 AND stock <= 0 THEN 1 ELSE 0 END), 0)
+                COALESCE(SUM(CASE WHEN track_stock = 1 AND stock <= 0 THEN 1 ELSE 0 END), 0),
+                COALESCE(CAST(ROUND(SUM(CASE WHEN track_stock = 1 AND stock > 0
+                    THEN stock * (sale_price * 100.0 / (100.0 + tax_rate) - purchase_price) ELSE 0 END)) AS INTEGER), 0)
          FROM products WHERE active = 1 AND is_system = 0",
         [],
         |r| {
@@ -210,6 +214,7 @@ pub fn summary(conn: &Connection) -> AppResult<StockSummary> {
                 value_sale: r.get(2)?,
                 low_stock_count: r.get(3)?,
                 out_of_stock_count: r.get(4)?,
+                margin: r.get(5)?,
             })
         },
     )?)

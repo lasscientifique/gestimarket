@@ -285,8 +285,10 @@ export default function ProductsPage() {
             </thead>
             <tbody>
               {shown.visible.map((p) => {
-                const margin = p.sale_price - p.purchase_price;
-                const rate = p.sale_price > 0 ? (margin / p.sale_price) * 100 : 0;
+                // Marge hors TVA : la taxe payée par le client revient à l'État.
+                const net = p.sale_price / (1 + (p.tax_rate || 0) / 100);
+                const margin = net - p.purchase_price;
+                const rate = net > 0 ? (margin / net) * 100 : 0;
                 const days = p.expiry_date ? daysUntil(p.expiry_date) : null;
                 return (
                   <tr key={p.id} className={`${!p.active ? "row-cancelled" : ""} ${selected.has(p.id) ? "row-selected" : ""}`} onDoubleClick={() => setModal(p)}>
@@ -540,7 +542,9 @@ function ProductForm({
     if (enterHt && ht) setPriceHt(ht, parseNumber(value) || 0);
   };
   const rates = taxRates(settings.tax_rates);
-  const marginRate = price > 0 ? ((price - cost) / price) * 100 : 0;
+  // Marge hors TVA : la taxe payée par le client revient à l'État.
+  const priceNet = Math.round(price / (1 + rateNum / 100));
+  const marginRate = priceNet > 0 ? ((priceNet - cost) / priceNet) * 100 : 0;
   const unitKnown = UNIT_GROUPS.some((g) => g.units.includes(f.unit));
 
   const submit = async () => {
@@ -725,15 +729,15 @@ function ProductForm({
               {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </Field>
-          <Field label={tl("Prix d'achat ({0})", [currencySymbol()])}>
+          <Field label={tl("Prix d'achat ({0})", [currencySymbol()])} hint={rateNum > 0 ? tl("Hors TVA si vous la récupérez, sinon le prix payé.") : undefined}>
             <input inputMode="decimal" value={f.purchase_price} onChange={(e) => set("purchase_price", e.target.value)} />
           </Field>
           {enterHt ? (
-            <Field label={tl("Prix de vente HT ({0}) *", [currencySymbol()])} hint={price > 0 ? tl("TTC : {0} · marge : {1} ({2})", [money(price), money(price - cost), percent(marginRate)]) : undefined}>
+            <Field label={tl("Prix de vente HT ({0}) *", [currencySymbol()])} hint={price > 0 ? tl("TTC : {0} · marge : {1} ({2})", [money(price), money(priceNet - cost), percent(marginRate)]) : undefined}>
               <input inputMode="decimal" value={ht} onChange={(e) => setPriceHt(e.target.value)} />
             </Field>
           ) : (
-            <Field label={tl("Prix de vente TTC ({0}) *", [currencySymbol()])} hint={price > 0 ? tl("Marge : {0} ({1})", [money(price - cost), percent(marginRate)]) : undefined}>
+            <Field label={tl("Prix de vente TTC ({0}) *", [currencySymbol()])} hint={price > 0 ? (rateNum > 0 ? tl("Marge hors TVA : {0} ({1})", [money(priceNet - cost), percent(marginRate)]) : tl("Marge : {0} ({1})", [money(priceNet - cost), percent(marginRate)])) : undefined}>
               <input inputMode="decimal" value={f.sale_price} onChange={(e) => set("sale_price", e.target.value)} />
             </Field>
           )}

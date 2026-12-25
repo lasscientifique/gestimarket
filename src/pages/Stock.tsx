@@ -67,7 +67,7 @@ export default function StockPage() {
         <div className="stats">
           <StatCard label={tl("Produits actifs")} value={summary.product_count} icon={<Boxes size={18} />} />
           <StatCard label={tl("Valeur au prix d'achat")} value={money(summary.value_cost)} icon={<Coins size={18} />} tone="accent" />
-          <StatCard label={tl("Valeur au prix de vente")} value={money(summary.value_sale)} icon={<Coins size={18} />} hint={tl("Marge potentielle : {0}", [money(summary.value_sale - summary.value_cost)])} />
+          <StatCard label={tl("Valeur au prix de vente")} value={money(summary.value_sale)} icon={<Coins size={18} />} hint={tl("Marge potentielle : {0}", [money(summary.margin ?? summary.value_sale - summary.value_cost)])} />
           <StatCard label={tl("Sous le seuil")} value={summary.low_stock_count} icon={<AlertTriangle size={18} />} tone={summary.low_stock_count ? "warning" : "default"} />
           <StatCard label={tl("En rupture")} value={summary.out_of_stock_count} icon={<PackageX size={18} />} tone={summary.out_of_stock_count ? "danger" : "default"} />
         </div>

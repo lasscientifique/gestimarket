@@ -649,6 +649,8 @@ export interface StockSummary {
   product_count: number;
   value_cost: number;
   value_sale: number;
+  /** Marge si tout le stock est vendu, hors TVA (absente avant la 0.47). */
+  margin?: number;
   low_stock_count: number;
   out_of_stock_count: number;
 }
@@ -665,6 +667,10 @@ export interface Supplier {
   created_at: string;
   product_count: number;
   purchases_total: number;
+  /** Ce que la boutique lui doit, avance déjà payée, prochaine date prévue (absents avant la 0.47). */
+  owed?: number;
+  advance?: number;
+  next_due?: string | null;
 }
 
 export interface Customer {
@@ -846,6 +852,8 @@ export interface ZData {
   cash: {
     opening: number; sales: number; customer_payments: number; cash_in: number; cash_out: number; refunds: number;
     expected: number; counted: number | null; difference: number | null;
+    /** Usage des sorties (absent des rapports d'avant la 0.47). */
+    cash_out_detail?: { purpose: CashPurpose | null; amount: number }[];
   };
 }
 
@@ -973,6 +981,8 @@ export interface PurchaseItem {
   total: number;
   expiry_date: string | null;
   variant_id: number | null;
+  /** Déjà rendu au fournisseur. */
+  returned_quantity?: number;
 }
 
 export interface Purchase {
@@ -986,6 +996,13 @@ export interface Purchase {
   created_at: string;
   items_count: number;
   items: PurchaseItem[];
+  invoice_number?: string | null;
+  due_on?: string | null;
+  /** Faux : réception considérée comme payée (avant la 0.47, ou sans fournisseur). */
+  on_account?: boolean;
+  returned_total?: number;
+  /** Reste à payer au fournisseur. */
+  left?: number;
 }
 
 export interface CashSession {
@@ -1033,6 +1050,194 @@ export interface CashMovement {
   reason: string;
   user_name: string | null;
   created_at: string;
+  purpose?: CashPurpose | null;
+}
+
+// ───────────── L'argent de la boutique (0.47) ─────────────
+
+/** À quoi sert une sortie d'espèces ; seule une dépense diminue le bénéfice. */
+export type CashPurpose = "expense" | "supplier" | "bank" | "owner";
+/** Avec quel argent c'est payé. */
+export type MoneySource = "till" | "safe" | "mobile_money" | "bank";
+
+export interface CashMovementInput {
+  kind: "in" | "out";
+  amount: number;
+  reason: string;
+  purpose?: CashPurpose;
+  type_id?: number;
+  months?: number;
+  supplier_id?: number;
+}
+
+export interface ExpenseType {
+  id: number;
+  /** Type proposé par GestiMarket : son nom est traduit tant qu'il n'a pas été changé. */
+  code: string | null;
+  name: string;
+  private: boolean;
+  in_profit: boolean;
+  active: boolean;
+}
+
+export interface CashOutOptions {
+  types: ExpenseType[];
+  suppliers: { id: number; name: string }[];
+}
+
+export interface Expense {
+  id: number;
+  number: string;
+  type_id: number;
+  type_code: string | null;
+  type_name: string;
+  private: boolean;
+  in_profit: boolean;
+  amount: number;
+  spent_on: string;
+  /** « AAAA-MM » : premier mois où elle compte, et nombre de mois. */
+  first_month: string;
+  months: number;
+  source: MoneySource;
+  note: string | null;
+  has_photo: boolean;
+  user_name: string;
+  created_at: string;
+  cancelled_at: string | null;
+  cancelled_by_name: string | null;
+  cancel_reason: string | null;
+  can_cancel: boolean;
+  /** Part comptée dans le mois affiché. */
+  counted: number;
+}
+
+export interface ExpenseInput {
+  type_id: number;
+  amount: number;
+  spent_on: string;
+  first_month: string | null;
+  months: number;
+  source: MoneySource;
+  note: string | null;
+  photo: { mime: string; data: string } | null;
+  model_id: number | null;
+  remind: boolean;
+}
+
+export interface ExpenseTypeTotal {
+  type_id: number;
+  code: string | null;
+  name: string;
+  private: boolean;
+  in_profit: boolean;
+  amount: number;
+}
+
+/** Dépense habituelle pas encore enregistrée pour ce mois. */
+export interface ExpenseReminder {
+  model_id: number;
+  month: string;
+  type_id: number;
+  type_code: string | null;
+  type_name: string;
+  label: string | null;
+  amount: number;
+  months: number;
+  source: MoneySource;
+}
+
+export interface ExpenseMonth {
+  month: string;
+  items: Expense[];
+  paid_total: number;
+  counted_total: number;
+  by_type: ExpenseTypeTotal[];
+  reminders: ExpenseReminder[];
+  private_hidden: boolean;
+}
+
+export interface UnclassifiedOut {
+  id: number;
+  amount: number;
+  reason: string;
+  user_name: string | null;
+  created_at: string;
+}
+
+/** Ligne du compte d'un fournisseur. */
+export interface SupplierEntry {
+  kind: "opening" | "purchase" | "payment" | "return" | "refund";
+  id: number;
+  number: string;
+  date: string;
+  amount: number;
+  source: MoneySource | null;
+  note: string | null;
+  due_on: string | null;
+  user_name: string;
+  cancelled_at: string | null;
+  cancel_reason: string | null;
+  can_cancel: boolean;
+  left: number;
+  /** Ce que la boutique doit après cette ligne (négatif : avance). */
+  balance: number;
+}
+
+export interface SupplierStatement {
+  supplier_id: number;
+  supplier_name: string;
+  owed: number;
+  advance: number;
+  has_opening: boolean;
+  entries: SupplierEntry[];
+}
+
+export interface SuppliersDue {
+  owed: number;
+  advance: number;
+  late_count: number;
+  late_total: number;
+  soon_count: number;
+  soon_total: number;
+  items: { supplier_id: number; supplier_name: string; purchase_id: number | null; number: string | null; due_on: string; left: number; late: boolean }[];
+}
+
+/** Chiffres d'une période, du chiffre d'affaires au bénéfice net. */
+export interface ProfitFigures {
+  revenue: number;
+  tax_total: number;
+  cost_total: number;
+  gross_margin: number;
+  losses: number;
+  /** Négatif : manquants. */
+  inventory: number;
+  cash_difference: number;
+  loyalty_used: number;
+  expenses_total: number;
+  net: number;
+}
+
+export interface ProfitReport extends ProfitFigures {
+  period: string;
+  from: string;
+  to: string;
+  damaged_cost: number;
+  expenses: ExpenseTypeTotal[];
+  outside: ExpenseTypeTotal[];
+  months: (ProfitFigures & { month: string })[];
+  finished: boolean;
+  missing: ExpenseReminder[];
+  unclassified_count: number;
+  unclassified_total: number;
+  no_cost: { product_id: number; name: string; revenue: number }[];
+  no_cost_count: number;
+  no_cost_total: number;
+  free_total: number;
+  customers_debt: number;
+  customers_funds: number;
+  suppliers_owed: number;
+  suppliers_advance: number;
+  stock_value: number;
 }
 
 export interface DayPoint {
@@ -1074,6 +1279,9 @@ export interface Dashboard {
   /** Argent rendu aujourd'hui, par moyen (les encaissements restent bruts). */
   today_refunds?: Breakdown[];
   recent_sales: Sale[];
+  /** Absents d'un serveur avant la 0.47. */
+  suppliers_due?: SuppliersDue;
+  expense_reminders?: ExpenseReminder[];
 }
 
 export interface Breakdown {
@@ -1102,6 +1310,8 @@ export interface Inventory {
   counted: number;
   missing_value: number | null;
   surplus_value: number | null;
+  /** Faux : inventaire de départ, ses écarts ne comptent pas dans le bénéfice (absent avant la 0.47). */
+  in_profit?: boolean;
 }
 
 export interface InventoryOverview {
@@ -1192,6 +1402,10 @@ export interface DaySummary {
   open_sessions: number;
   out_of_stock_count: number;
   out_of_stock: string[];
+  /** Dépenses payées ce jour et dettes fournisseurs (absents avant la 0.47). */
+  expenses_count?: number;
+  expenses_total?: number;
+  suppliers_due?: SuppliersDue;
 }
 
 export interface SalesReport {

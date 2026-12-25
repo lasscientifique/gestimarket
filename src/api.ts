@@ -17,6 +17,18 @@ import type {
   BusinessProfile,
   CardStart,
   CashMovement,
+  CashMovementInput,
+  CashOutOptions,
+  CashPurpose,
+  Expense,
+  ExpenseInput,
+  ExpenseMonth,
+  ExpenseType,
+  MoneySource,
+  ProfitReport,
+  SuppliersDue,
+  SupplierStatement,
+  UnclassifiedOut,
   CashSession,
   CashierStats,
   CatalogueSummary,
@@ -284,6 +296,13 @@ export const api = {
   saveSupplier: (id: number | null, input: Partial<Supplier> & { name: string }) =>
     call<number>("save_supplier", { id, input }),
   archiveSupplier: (id: number, pin: string) => call<void>("archive_supplier", { id, pin }),
+  supplierStatement: (id: number) => call<SupplierStatement>("supplier_statement", { id }),
+  suppliersDue: () => call<SuppliersDue>("suppliers_due"),
+  addSupplierEntry: (
+    input: { supplier_id: number; kind: "payment" | "opening" | "refund"; amount: number; source: MoneySource | null; due_on: string | null; note: string | null },
+    pin: string,
+  ) => call<SupplierStatement>("add_supplier_entry", { input, pin }),
+  cancelSupplierEntry: (id: number, reason: string, pin: string) => call<SupplierStatement>("cancel_supplier_entry", { id, reason, pin }),
 
   // Clients
   listCustomers: (filter: { search?: string; with_debt?: boolean; with_funds?: boolean } = {}) =>
@@ -355,7 +374,13 @@ export const api = {
     note: string | null;
     update_costs: boolean;
     new_sale_prices: [number, number][];
+    /** Ce qui est payé à la réception (hors du tiroir-caisse). */
+    payment?: { amount: number; source: MoneySource | null } | null;
+    invoice_number?: string | null;
+    due_on?: string | null;
   }) => call<Purchase>("create_purchase", { input }),
+  returnPurchase: (input: { purchase_id: number; items: { purchase_item_id: number; quantity: number }[]; reason: string }, pin: string) =>
+    call<Purchase>("return_purchase", { input, pin }),
   listPurchases: (filter: { from?: string; to?: string; supplier_id?: number } = {}) =>
     call<Purchase[]>("list_purchases", { filter }),
   getPurchase: (id: number) => call<Purchase>("get_purchase", { id }),
@@ -363,7 +388,8 @@ export const api = {
   // Caisse
   currentCashSession: () => call<CashSession | null>("current_cash_session"),
   openCashSession: (amount: number) => call<CashSession>("open_cash_session", { amount }),
-  addCashMovement: (input: { kind: "in" | "out"; amount: number; reason: string }, pin: string) =>
+  cashOutOptions: () => call<CashOutOptions>("cash_out_options"),
+  addCashMovement: (input: CashMovementInput, pin: string) =>
     call<CashSession>("add_cash_movement", { input, pin }),
   listCashMovements: (id: number) => call<CashMovement[]>("list_cash_movements", { id }),
   forceCloseCashSession: (id: number, input: { counted_amount: number; note: string | null }, pin: string) =>
@@ -420,6 +446,23 @@ export const api = {
   listCashSessions: (filter: { from?: string; to?: string; limit?: number } = {}) =>
     call<CashSession[]>("list_cash_sessions", { filter }),
 
+  // Dépenses et bénéfice (0.47)
+  listExpenseTypes: (all = false) => call<ExpenseType[]>("list_expense_types", { all }),
+  saveExpenseType: (id: number | null, input: { name: string; private: boolean; active: boolean }) => call<number>("save_expense_type", { id, input }),
+  expensesMonth: (month: string) => call<ExpenseMonth>("expenses_month", { month }),
+  createExpense: (input: ExpenseInput) => call<Expense>("create_expense", { input }),
+  updateExpense: (id: number, input: { type_id: number; first_month: string | null; months: number; note: string | null }) =>
+    call<Expense>("update_expense", { id, input }),
+  cancelExpense: (id: number, reason: string, pin: string) => call<Expense>("cancel_expense", { id, reason, pin }),
+  /** Reçu en photo (« data:image/… »), lu avec les droits de la dépense. */
+  expensePhoto: (id: number) => call<string | null>("expense_photo", { id }),
+  stopExpenseReminder: (id: number) => call<void>("stop_expense_reminder", { id }),
+  listUnclassifiedOuts: (from: string, to: string) => call<UnclassifiedOut[]>("list_unclassified_outs", { from, to }),
+  classifyCashOut: (input: { movement_id: number; purpose: CashPurpose; type_id: number | null; months: number | null }) =>
+    call<void>("classify_cash_out", { input }),
+  /** Bénéfice d'un mois (« 2026-12 ») ou d'une année (« 2026 »). */
+  profitReport: (period: string) => call<ProfitReport>("profit_report", { period }),
+
   // Rapports & système
   dashboard: () => call<Dashboard>("dashboard"),
   // ───── Inventaire guidé ─────
@@ -433,7 +476,9 @@ export const api = {
     call<InventorySheet>("inventory_uncount", { input }),
   inventoryReview: (id: number) => call<InventoryReview>("inventory_review", { id }),
   inventoryZero: (id: number, items: { product_id: number; variant_id: number | null }[]) => call<InventoryReview>("inventory_zero", { id, items }),
-  inventoryApply: (id: number, pin: string) => call<InventoryReview>("inventory_apply", { id, pin }),
+  /** `starting` : inventaire de départ, ses écarts ne comptent pas dans le bénéfice. */
+  inventoryApply: (id: number, pin: string, starting = false) => call<InventoryReview>("inventory_apply", { id, pin, starting }),
+  inventorySetInProfit: (id: number, in_profit: boolean) => call<InventoryReview>("inventory_set_in_profit", { id, in_profit }),
   inventoryCancel: (id: number) => call<void>("inventory_cancel", { id }),
 
   daySummary: (date: string) => call<DaySummary>("day_summary", { date }),
