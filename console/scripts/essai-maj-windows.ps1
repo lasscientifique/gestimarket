@@ -82,11 +82,15 @@ if ($Sonde) { [Occupation]::Lire($Sonde) | Set-Content -Path $Vers -Encoding utf
 if ($env:GITHUB_ACTIONS -ne "true") { throw "Cet essai installe vraiment la console : il ne tourne que dans l'intégration continue." }
 
 $nsi = Resolve-Path "src-tauri/target/release/nsis/x64/installer.nsi"
-$neuf = (Get-FileHash (Resolve-Path "src-tauri/target/release/console-eden-dev.exe")).Hash
+# Pas d'empreinte : Tauri écrit « NSS » (type d'installateur) dans le programme emballé, puis remet l'original.
+$version = (Get-Content "src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json).version
+$taille = (Get-Item "src-tauri/target/release/console-eden-dev.exe").Length
 $setup = (Get-ChildItem "src-tauri/target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1).FullName
 $makensis = "$env:LOCALAPPDATA\tauri\NSIS\makensis.exe"
 $dossier = "$env:LOCALAPPDATA\Console Eden Dev"
 $exe = "$dossier\console-eden-dev.exe"
+$echecs = 0
+$bilan = @()
 $travail = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\essai-maj"
 
 # « Ancienne version » : petite fenêtre, différente de la console compilée.
@@ -114,7 +118,7 @@ function Remettre {
   # Le programme arrêté juste avant peut tenir le fichier encore un instant.
   for ($i = 0; ; $i++) { try { Copy-Item $ancienne $exe -Force; return } catch { if ($i -ge 20) { throw }; Start-Sleep -Milliseconds 500 } }
 }
-function Installee { (Get-FileHash $exe).Hash -eq $neuf }
+function Installee { $f = Get-Item $exe; $f.Length -eq $taille -and $f.VersionInfo.FileVersion -eq $version }
 
 # Joue l'antivirus : une tâche SYSTEM lit le fichier pendant ce temps.
 function Occuper([int]$secondes) {
@@ -130,11 +134,10 @@ function Occuper([int]$secondes) {
   Remove-Item $reponse -ErrorAction SilentlyContinue
   [void][SansDroits]::Lancer("pwsh.exe -NoProfile -File `"$PSCommandPath`" -Sonde `"$exe`" -Vers `"$reponse`"")
   [void][SansDroits]::Attendre(30000)
-  Write-Host "  Windows répond : $(Get-Content $reponse -ErrorAction SilentlyContinue)"
+  $script:bilan += "  pendant la lecture, Windows répond : $(Get-Content $reponse -ErrorAction SilentlyContinue)"
 }
 function Liberer { Stop-ScheduledTask essai-antivirus -ErrorAction SilentlyContinue; Unregister-ScheduledTask essai-antivirus -Confirm:$false -ErrorAction SilentlyContinue }
 
-$echecs = 0
 function Essai([string]$nom, [string]$installateur, [string]$options, [int]$delai, [scriptblock]$attendu) {
   $montre = [Diagnostics.Stopwatch]::StartNew()
   $id = [SansDroits]::Lancer("`"$installateur`" $options")
@@ -143,8 +146,9 @@ function Essai([string]$nom, [string]$installateur, [string]$options, [int]$dela
   if ($null -eq $code) { taskkill.exe /PID $id /T /F | Out-Null; Start-Sleep 1 }
   $installee = Installee
   $detail = "code $(if ($null -eq $code) { 'aucun (arrêté)' } else { $code }), $s s, nouvelle version $(if ($installee) { 'installée' } else { 'non installée' })"
-  if (& $attendu $code $s $installee) { Write-Host "OK     $nom : $detail" }
-  else { $script:echecs++; Write-Host "::error title=Mise à jour Windows::$nom : $detail" }
+  $bon = & $attendu $code $s $installee
+  if (-not $bon) { $script:echecs++ }
+  $script:bilan += "$(if ($bon) { 'OK' } else { 'ÉCHEC' }) $nom : $detail"
 }
 
 try {
@@ -170,5 +174,7 @@ try {
   Essai "ancienne console encore ouverte : fermée puis remplacée" $setup "/P /UPDATE" 60 { param($code, $s, $ok) $code -eq 0 -and $ok -and -not (Get-Process -Id $ouverte -ErrorAction SilentlyContinue) }
 } finally { Liberer }
 
+# Le détail va dans l'annotation : elle se lit sans compte GitHub, le journal non.
+$bilan | Write-Host
+Write-Host "::$(if ($echecs) { 'error' } else { 'notice' }) title=Mise à jour Windows ($(5 - $echecs) essais réussis sur 5)::$($bilan -join '%0A')"
 if ($echecs) { exit 1 }
-Write-Host "::notice title=Mise à jour Windows::l'installateur attend la fin de l'antivirus (5 essais réussis)."
