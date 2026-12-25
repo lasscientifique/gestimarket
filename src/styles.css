@@ -1927,6 +1927,7 @@ div.ai-parts { margin-top: 12px; }
 .type-new { padding-top: 12px; border-top: 1px solid var(--border); }
 .classify-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 11px 0; border-top: 1px solid var(--border); }
 .classify-choice { display: flex; align-items: center; gap: 8px; }
+.classify-choice select { min-width: 210px; }
 .type-share { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
 .toolbar > .segmented { margin-bottom: 0; }
 td .link-btn { text-align: left; }

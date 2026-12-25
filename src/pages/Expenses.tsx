@@ -337,7 +337,7 @@ function ClassifyModal({ outs, types, onClose }: { outs: UnclassifiedOut[]; type
   const [done, setDone] = useState<number[]>([]);
   const left = outs.filter((o) => !done.includes(o.id));
   return (
-    <Modal title={tl("Sorties de caisse à classer")} onClose={onClose} width={680} footer={<button className="btn btn-primary" onClick={onClose}>{tl("Terminé")}</button>}>
+    <Modal title={tl("Sorties de caisse à classer")} onClose={onClose} width={820} footer={<button className="btn btn-primary" onClick={onClose}>{tl("Terminé")}</button>}>
       <p className="muted small">{tl("Seules les dépenses diminuent le bénéfice. Un paiement de fournisseur classé ici ne change pas ce que vous lui devez.")}</p>
       {left.length === 0 ? <Empty title={tl("Tout est classé")} /> : left.map((o) => <ClassifyRow key={o.id} out={o} types={types} onDone={() => setDone((d) => [...d, o.id])} />)}
     </Modal>
