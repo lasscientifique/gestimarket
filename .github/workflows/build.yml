@@ -146,6 +146,12 @@ jobs:
           fi
           ls -l src-tauri/target/debug/bundle/nsis src-tauri/target/debug/bundle/msi
           echo "::notice title=Installateurs Windows::$(ls src-tauri/target/debug/bundle/nsis/*.exe src-tauri/target/debug/bundle/msi/*.msi | xargs -n1 basename | tr '\n' ' ')"
+      # Un antivirus lit encore GestiMarket quand l'installateur veut le remplacer (src-tauri/nsis/attente.nsh).
+      - name: Essai de la mise à jour (antivirus, GestiMarket encore ouvert)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        shell: pwsh
+        timeout-minutes: 12
+        run: ./scripts/essai-maj-windows.ps1
 
   # Test d'interface : GestiMarket en mode serveur sous Xvfb, piloté par Playwright
   # (PC et tablette sur le réseau local, téléphone 390 px par un faux tunnel Cloudflare).
