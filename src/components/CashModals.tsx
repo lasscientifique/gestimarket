@@ -114,8 +114,8 @@ export function CashMovementModal({ onClose, onDone }: { onClose: () => void; on
       }
     >
       <div className="segmented">
-        <button className={kind === "out" ? "active" : ""} onClick={() => setKind("out")}>{tl("Sortie (dépense, versement…)")}</button>
-        <button className={kind === "in" ? "active" : ""} onClick={() => setKind("in")}>{tl("Entrée (appoint de monnaie…)")}</button>
+        <button className={kind === "out" ? "active" : ""} onClick={() => setKind("out")}>{tl("Sortie")}</button>
+        <button className={kind === "in" ? "active" : ""} onClick={() => setKind("in")}>{tl("Entrée")}</button>
       </div>
       <div className="form-grid one" style={{ marginTop: 14 }}>
         <Field label={tl("Montant ({0})", [currencySymbol()])}>

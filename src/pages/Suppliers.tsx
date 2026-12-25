@@ -48,11 +48,15 @@ export default function SuppliersPage() {
           <Empty title={tl("Aucun fournisseur")} />
         ) : (
           <table className="table">
-            <thead><tr><th>{tl("Fournisseur")}</th><th>{tl("Contact")}</th><th>{tl("Coordonnées")}</th><th className="num">{tl("Produits")}</th><th className="num">{tl("Total des achats")}</th><th className="num">{tl("Vous lui devez")}</th><th></th></tr></thead>
+            <thead><tr><th>{tl("Fournisseur")}</th><th className="num">{tl("Vous lui devez")}</th><th>{tl("Contact")}</th><th>{tl("Coordonnées")}</th><th className="num">{tl("Produits")}</th><th className="num">{tl("Total des achats")}</th><th></th></tr></thead>
             <tbody>
               {list.map((s) => (
                 <tr key={s.id} onDoubleClick={() => setSheet(s)}>
                   <td><button className="link-btn" onClick={() => setSheet(s)}>{s.name}</button>{s.address && <div className="muted small">{s.address}</div>}</td>
+                  <td className="num">
+                    {s.owed ? <Badge tone={s.next_due && s.next_due < isoDate() ? "danger" : "warning"}>{money(s.owed)}</Badge> : s.advance ? <span className="muted">{tl("avance {0}", [money(s.advance)])}</span> : <span className="muted">—</span>}
+                    {!!s.owed && s.next_due && <div className="muted small">{tl("avant le {0}", [dateOnly(s.next_due)])}</div>}
+                  </td>
                   <td>{s.contact ?? <span className="muted">—</span>}</td>
                   <td className="small">
                     {s.phone && <div><Phone size={12} /> {s.phone}</div>}
@@ -60,10 +64,6 @@ export default function SuppliersPage() {
                   </td>
                   <td className="num">{s.product_count}</td>
                   <td className="num">{money(s.purchases_total)}</td>
-                  <td className="num">
-                    {s.owed ? <Badge tone={s.next_due && s.next_due < isoDate() ? "danger" : "warning"}>{money(s.owed)}</Badge> : s.advance ? <span className="muted">{tl("avance {0}", [money(s.advance)])}</span> : <span className="muted">—</span>}
-                    {!!s.owed && s.next_due && <div className="muted small">{tl("avant le {0}", [dateOnly(s.next_due)])}</div>}
-                  </td>
                   <td className="actions">
                     <button className="icon-btn" title={tl("Compte du fournisseur")} onClick={() => setSheet(s)}><HandCoins size={16} /></button>
                     <button className="icon-btn" title={tl("Modifier")} onClick={() => setEditing(s)}><Pencil size={16} /></button>

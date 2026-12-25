@@ -58,16 +58,16 @@ export default function PurchasesPage() {
           <Empty title={tl("Aucune réception sur la période")} />
         ) : (
           <table className="table">
-            <thead><tr><th>{tl("N°")}</th><th>{tl("Date")}</th><th>{tl("Fournisseur")}</th><th className="num">{tl("Lignes")}</th><th className="num">{tl("Montant")}</th><th className="num">{tl("Reste à payer")}</th><th>{tl("Saisi par")}</th><th></th></tr></thead>
+            <thead><tr><th>{tl("N°")}</th><th>{tl("Date")}</th><th>{tl("Fournisseur")}</th><th className="num">{tl("Montant")}</th><th className="num">{tl("Reste à payer")}</th><th className="num">{tl("Lignes")}</th><th>{tl("Saisi par")}</th><th></th></tr></thead>
             <tbody>
               {list.map((p) => (
                 <tr key={p.id} onDoubleClick={() => api.getPurchase(p.id).then(setViewing)}>
-                  <td><strong>{p.number}</strong>{p.invoice_number && <div className="muted small">{tl("Facture {0}", [p.invoice_number])}</div>}</td>
+                  <td><strong className="nowrap">{p.number}</strong>{p.invoice_number && <div className="muted small">{tl("Facture {0}", [p.invoice_number])}</div>}</td>
                   <td>{dateTime(p.created_at)}</td>
                   <td>{p.supplier_name ?? <span className="muted">—</span>}</td>
-                  <td className="num">{p.items_count}</td>
                   <td className="num"><strong>{money(p.total)}</strong>{!!p.returned_total && <div className="muted small">{tl("rendu : {0}", [money(p.returned_total)])}</div>}</td>
                   <td className="num"><LeftBadge p={p} /></td>
+                  <td className="num">{p.items_count}</td>
                   <td>{p.user_name}</td>
                   <td className="actions"><button className="icon-btn" onClick={() => api.getPurchase(p.id).then(setViewing).catch(toast.error)}><Eye size={16} /></button></td>
                 </tr>

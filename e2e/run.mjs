@@ -1082,6 +1082,113 @@ try {
     check("0.47 : le patron vend avec son compte", false, e.message);
   }
 
+  // ── 0.48 « L'argent de la boutique » : dépense répartie sur trois mois, sortie de caisse classée, dette et paiement
+  //    d'un fournisseur, marchandise rendue, bénéfice du mois ; droits de la caissière et du gestionnaire.
+  try {
+    const boss = await login();
+    const counterToken = (await rpc("login", { username: "caisse1", pin: caisse.pin })).token;
+    const chief = team.find((m) => m.role === "manager");
+    const chiefToken = (await rpc("login", { username: chief.username, pin: chief.pin })).token;
+    const month = today.slice(0, 7);
+    const refusedTo = async (token, cmd, args) => rpc(cmd, args, token).then(() => "acceptée", (e) => e.message);
+    const till = async () => (await rpc("current_cash_session", {}, boss)).expected_now;
+    const types = await rpc("list_expense_types", { all: false }, boss);
+    const typeId = (code) => types.find((t) => t.code === code).id;
+    const typePin = async () => {
+      await pc.locator(".pin-dialog").waitFor({ timeout: 15_000 });
+      await pc.keyboard.type(PIN, { delay: 80 });
+      if (await pc.locator(".pin-dialog").count()) await pc.keyboard.press("Enter");
+    };
+    const profit = () => rpc("profit_report", { period: month }, boss);
+    const before = await profit();
+
+    // Dépense saisie à l'écran : loyer de trois mois, payé hors du tiroir.
+    await pc.goto(`${SRV}/#/expenses`);
+    await pc.getByRole("button", { name: "Nouvelle dépense" }).click({ timeout: 45_000 });
+    const form = pc.locator(".modal");
+    await form.getByLabel("Type de dépense").selectOption({ label: "Loyer" });
+    await form.getByLabel(/^Montant payé/).fill("90000");
+    await form.getByLabel(/^Pour combien de mois/).fill("3");
+    await seen(pc, "dépense : part de chaque mois annoncée avant d'enregistrer", "par mois, de");
+    await shot(pc, "48-nouvelle-depense.png");
+    await form.getByRole("button", { name: "Enregistrer", exact: true }).click();
+    await seen(pc, "dépense saisie à l'écran", "Dépense enregistrée");
+    const rent = (await rpc("expenses_month", { month }, boss)).items.find((e) => e.type_code === "rent");
+    check("loyer de trois mois : un tiers compté ce mois-ci", rent?.amount === 90000 && rent.counted === 30000, JSON.stringify({ payé: rent?.amount, compté: rent?.counted }));
+    await shot(pc, "48-depenses.png");
+
+    // Sortie de caisse à l'écran : son usage est demandé, elle devient une dépense.
+    const cashBefore = await till();
+    await pc.goto(`${SRV}/#/cash`);
+    await pc.getByRole("button", { name: "Entrée / sortie" }).click({ timeout: 45_000 });
+    await form.getByLabel(/^Montant/).fill("300");
+    await form.getByRole("radio", { name: "Dépense de la boutique" }).click();
+    await form.getByLabel("Type de dépense").selectOption({ label: "Transport et carburant" });
+    await shot(pc, "48-sortie-de-caisse.png");
+    await form.getByRole("button", { name: "Enregistrer", exact: true }).click();
+    await typePin();
+    await seen(pc, "sortie de caisse avec son usage", "Sortie d'espèces enregistrée");
+    const cashAfter = await till();
+    const transport = (await rpc("expenses_month", { month }, boss)).items.find((e) => e.type_code === "transport");
+    check("sortie de caisse : tiroir diminué et dépense créée", cashBefore - cashAfter === 300 && transport?.amount === 300 && transport.source === "till", `tiroir ${cashBefore} → ${cashAfter}, dépense ${transport?.amount}`);
+
+    // Fournisseur : réception à crédit, dette en retard, marchandise rendue, puis paiement à l'écran.
+    const supplier = await rpc("save_supplier", { id: null, input: { name: "Grossiste E2E", phone: "+223 70 00 00 00" } }, boss);
+    const article = await rpc("save_product", { id: null, input: { name: "Bidon E2E 20 L", purchase_price: 1000, sale_price: 1500, initial_stock: 0 } }, boss);
+    const late = new Date(Date.now() - 2 * 86400e3).toISOString().slice(0, 10);
+    const got = await rpc("create_purchase", {
+      input: { supplier_id: supplier.id ?? supplier, items: [{ product_id: article.id, quantity: 10, unit_cost: 1000, expiry_date: null }], note: null, update_costs: true, new_sale_prices: [], payment: { amount: 4000, source: "safe" }, invoice_number: "FC-E2E-1", due_on: late },
+    }, boss);
+    check("réception à crédit : reste à payer", got.total === 10000 && got.left === 6000 && got.due_on === late, JSON.stringify({ total: got.total, reste: got.left }));
+    const back = await rpc("return_purchase", { input: { purchase_id: got.id, items: [{ purchase_item_id: got.items[0].id, quantity: 2 }], reason: "percés" }, pin: PIN }, boss);
+    const stockLeft = (await rpc("get_product", { id: article.id }, boss)).stock;
+    check("marchandise rendue : stock et dette diminués", back.left === 4000 && stockLeft === 8, `reste ${back.left}, stock ${stockLeft}`);
+    await pc.goto(`${SRV}/#/dashboard`);
+    await seen(pc, "tableau de bord : fournisseur en retard", "paiement(s) fournisseur en retard");
+    await pc.goto(`${SRV}/#/suppliers`);
+    await pc.getByRole("button", { name: "Grossiste E2E" }).click({ timeout: 45_000 });
+    await seen(pc, "compte du fournisseur", "Vous lui devez");
+    await pc.locator(".modal-footer").getByRole("button", { name: "Payer" }).click();
+    await form.last().getByLabel(/^Montant/).fill("1500");
+    await form.last().getByRole("button", { name: "Enregistrer", exact: true }).click();
+    await typePin();
+    await seen(pc, "paiement du fournisseur à l'écran", "Paiement enregistré");
+    await pc.waitForTimeout(600);
+    await shot(pc, "48-compte-fournisseur.png");
+    const account = await rpc("supplier_statement", { id: supplier.id ?? supplier }, boss);
+    check("compte du fournisseur : dette juste après le paiement", account.owed === 2500 && account.entries.length === 4, JSON.stringify({ dette: account.owed, lignes: account.entries.length }));
+    await pc.keyboard.press("Escape");
+
+    // Bénéfice : les deux dépenses comptent, pas l'achat, le paiement ni le retour au fournisseur.
+    const after = await profit();
+    check("bénéfice : diminué des dépenses du mois seulement", before.net - after.net === 30300 && after.expenses_total - before.expenses_total === 30300, `${before.net} → ${after.net}`);
+    const sum = after.gross_margin - after.losses + after.inventory + after.cash_difference - after.loyalty_used - after.expenses_total;
+    check("bénéfice : le calcul affiché tombe juste", after.net === sum && after.gross_margin === after.revenue - after.tax_total - after.cost_total, `${after.net} / ${sum}`);
+    await pc.goto(`${SRV}/#/reports`);
+    await pc.locator(".tabs").getByRole("button", { name: "Bénéfice", exact: true }).click({ timeout: 45_000 });
+    await seen(pc, "rapport de bénéfice", "Le calcul");
+    await shot(pc, "48-benefice-mois.png");
+    await pc.getByRole("button", { name: "Année", exact: true }).click();
+    await seen(pc, "bénéfice de l'année", "Mois par mois");
+    await pc.waitForTimeout(1200);
+    await shot(pc, "48-benefice-annee.png");
+
+    // Droits : la caissière ne voit ni dépenses, ni dettes, ni bénéfice ; le gestionnaire ne voit pas les salaires.
+    const blocked = [
+      await refusedTo(counterToken, "expenses_month", { month }), await refusedTo(counterToken, "suppliers_due", {}),
+      await refusedTo(counterToken, "profit_report", { period: month }), await refusedTo(chiefToken, "profit_report", { period: month }),
+    ];
+    check("caissière et gestionnaire : bénéfice refusé, même par le réseau", blocked.every((m) => m !== "acceptée"), blocked.join(" | "));
+    await rpc("create_expense", { input: { type_id: typeId("salaries"), amount: 50000, spent_on: today, first_month: null, months: 1, source: "safe", note: null, photo: null, model_id: null, remind: true } }, boss);
+    const forChief = await rpc("expenses_month", { month }, chiefToken);
+    check("gestionnaire : salaires cachés", !JSON.stringify(forChief).includes("salaries") && forChief.items.length >= 2, `${forChief.items.length} dépense(s) visibles`);
+    const outTypes = (await rpc("cash_out_options", {}, counterToken)).types;
+    check("caissière : types privés absents de la sortie de caisse", outTypes.length > 0 && outTypes.every((t) => !t.private), `${outTypes.length} types`);
+  } catch (e) {
+    await shot(pc, "48-echec.png").catch(() => undefined);
+    check("0.48 : dépenses, fournisseurs et bénéfice", false, e.message);
+  }
+
   // ── Version mobile : toutes les pages sur un téléphone de 360 px, par Internet (administrateur et caissière).
   const cashierToken = caisse ? (await rpc("login", { username: "caisse1", pin: caisse.pin })).token : null;
   await phoneTour({ browser, url: PUB, adminToken: await login(), cashierToken, out: OUT, strict: process.env.MOBILE_STRICT !== "0", check });

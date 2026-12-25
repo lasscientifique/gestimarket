@@ -119,7 +119,7 @@ export default function ExpensesPage() {
             {data.by_type.map((t) => (
               <div key={t.type_id} className="hbar">
                 <div className="hbar-top">
-                  <span>{typeName(t.name, t.code)}{!t.in_profit && <span className="muted small"> {tl("(hors bénéfice)")}</span>}</span>
+                  <span className="type-share">{typeName(t.name, t.code)}{!t.in_profit && <span className="muted small">{tl("(hors bénéfice)")}</span>}</span>
                   <strong>{money(t.amount)}</strong>
                 </div>
                 <div className="hbar-track"><div className="hbar-fill" style={{ width: `${(t.amount / max) * 100}%`, opacity: t.in_profit ? 1 : 0.4 }} /></div>

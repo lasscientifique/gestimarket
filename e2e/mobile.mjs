@@ -16,7 +16,7 @@ const WEBVIEW = "Mozilla/5.0 (Linux; Android 14; SM-A155F Build/UP1A; wv) AppleW
 // Pages de l'administrateur (tout le menu) et de la caissière (celle qui se sert le plus du téléphone).
 const ADMIN_PAGES = [
   "dashboard", "pos", "poste", "finder", "locations", "sales", "cash", "returns", "customers", "promotions", "products",
-  "categories", "stock", "inventory", "purchases", "suppliers", "payments", "reports", "users", "audit", "settings", "licence",
+  "categories", "stock", "inventory", "purchases", "suppliers", "expenses", "payments", "reports", "users", "audit", "settings", "licence",
 ];
 const CASHIER_PAGES = ["pos", "my-dashboard", "sales", "cash", "returns", "customers", "inventory", "finder", "poste"];
 
@@ -254,6 +254,33 @@ export async function phoneTour({ browser, url, adminToken, cashierToken, out, s
     await settle(page, 900);
     await record(page, "fenêtre « Envoyer le bilan »", "m-admin-bilan.png");
     await page.keyboard.press("Escape");
+
+    // 0.48 : dépense, sortie de caisse, compte et paiement d'un fournisseur, réception, bénéfice du mois et de l'année.
+    const open48 = async (hash, find, label, file) => {
+      await go(page, hash);
+      const target = find();
+      if (!(await target.count())) return;
+      await target.first().click().catch(() => {});
+      await settle(page, 900);
+      await record(page, label, file);
+      await bottom(page, label);
+    };
+    const modal = () => page.locator(".modal").last();
+    await open48("#/expenses", () => page.getByRole("button", { name: "Nouvelle dépense" }), "fenêtre « Nouvelle dépense »", "m-admin-depense.png");
+    await page.keyboard.press("Escape");
+    await open48("#/cash", () => page.getByRole("button", { name: "Entrée / sortie" }), "fenêtre « Entrée / sortie »", "m-admin-sortie.png");
+    await modal().getByRole("radio", { name: "Dépense de la boutique" }).click().catch(() => {});
+    await settle(page, 500);
+    await record(page, "sortie de caisse : type de dépense", "m-admin-sortie-depense.png");
+    await page.keyboard.press("Escape");
+    await open48("#/suppliers", () => page.locator("td .link-btn"), "compte d'un fournisseur", "m-admin-fournisseur.png");
+    await page.keyboard.press("Escape");
+    await open48("#/purchases", () => page.getByRole("button", { name: "Nouvelle réception" }), "fenêtre « Nouvelle réception »", "m-admin-reception.png");
+    await page.keyboard.press("Escape");
+    await open48("#/reports", () => page.locator(".tabs").getByRole("button", { name: "Bénéfice", exact: true }), "rapport : bénéfice du mois", "m-admin-benefice.png");
+    await page.getByRole("button", { name: "Année", exact: true }).click().catch(() => {});
+    await settle(page, 1200);
+    await record(page, "rapport : bénéfice de l'année", "m-admin-benefice-annee.png");
 
     // Menu en tiroir.
     await go(page, "#/dashboard");
