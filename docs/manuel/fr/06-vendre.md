@@ -1,10 +1,12 @@
 # Vendre à la caisse
 
-## La journée de la caissière
+## La journée à la caisse
 
 1. **Ouvrir la caisse** : Sessions de caisse → Ouvrir, en déclarant le fond de caisse.
 2. **Encaisser** chaque client (ci-dessous).
 3. **Fermer la caisse** le soir : comptez les espèces, GestiMarket calcule l'écart. Le rapport Z de la journée est numéroté et ne peut plus être modifié. Le bouton WhatsApp, sur la ligne du rapport Z, prépare le **bilan de la caisse** pour la propriétaire (sans la marge).
+
+**Qui peut vendre ?** Tout le monde : caissière, gestionnaire et administrateur. Un patron seul vend avec son propre compte : menu **Caisse**, puis **Ouvrir la caisse**. Chacun a sa caisse : le fond, l'écart et le rapport Z sont à son nom. Le compte administrateur montre aussi les marges et les réglages : déconnectez-vous avant de laisser l'appareil à quelqu'un.
 
 ## Encaisser un client
 

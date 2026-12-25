@@ -87,6 +87,13 @@ La caisse, le stock et les tickets marchent sans Internet : les données sont da
 2. Pendant la journée, notez l'argent ajouté ou retiré avec **Entrée / sortie**.
 3. Le soir : **Clôturer ma caisse**, comptez les espèces et tapez le total. L'écart est calculé.
 
+## Vendre avec le compte du patron ou du gestionnaire
+
+1. Le patron et le gestionnaire vendent avec leur propre compte : aucun compte caissier n'est nécessaire.
+2. Ouvrez le menu **Caisse**, puis **Ouvrir la caisse** et tapez le fond de caisse.
+3. Encaissez. La caisse, l'écart et le rapport Z sont à votre nom, séparés de ceux des caissières.
+4. Avant de laisser l'appareil à quelqu'un, déconnectez-vous : votre compte montre vos chiffres.
+
 ## Il y a un écart de caisse
 
 1. Recomptez les billets et les pièces.
@@ -149,9 +156,10 @@ Beaucoup de produits à la fois ? Utilisez **Importer** (fichier Excel enregistr
 
 1. Ouvrez **Plan de la boutique**, touchez **Modifier le plan**, puis **D'après une photo** (il faut Internet et 4 crédits).
 2. Photographiez l'étagère entière, bien en face, avec ses deux bords.
-3. Tapez sa largeur en mètres, puis vérifiez les étages, les cases et la couleur.
-4. Vous en avez plusieurs pareilles ? Tapez leur nombre : une seule photo suffit.
-5. Touchez **Poser sur le plan**, puis glissez le meuble à sa vraie place. Il reste dans **Mes meubles** pour la prochaine fois.
+3. Tapez sa largeur en mètres, puis comparez le dessin à votre photo : étages, cases, couleur.
+4. Une pièce est différente (paniers, tablettes, fond, panneau du haut, roulettes) ? Ouvrez **Le dessin n'est pas tout à fait pareil ?** et corrigez-la.
+5. Vous en avez plusieurs pareilles ? Tapez leur nombre : une seule photo suffit.
+6. Touchez **Poser sur le plan**, puis glissez le meuble à sa vraie place. Il reste dans **Mes meubles** pour la prochaine fois.
 
 ## Imprimer des étiquettes de prix
 

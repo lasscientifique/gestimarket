@@ -715,7 +715,6 @@ pub fn create_sale_approved(
     let free_level = settings::get(conn, "free_item_level")?;
     let default_tax = settings::get(conn, "default_tax_rate")?.trim().replace(',', ".").parse::<f64>().unwrap_or(0.0).clamp(0.0, 100.0);
 
-    cash::ensure_cashier(user)?;
     let tx = conn.transaction()?;
     let session_id = cash::open_session_id(&tx, user.id)?;
     if require_session && session_id.is_none() {

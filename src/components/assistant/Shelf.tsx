@@ -4,12 +4,15 @@ import { Check, LayoutGrid } from "lucide-react";
 import { api } from "../../api";
 import { useApp } from "../../context/AppContext";
 import { Field, Modal } from "../ui";
+import { FixturePreview, PartsFields } from "../plan/PartsFields";
+import { CHOICES, COMPOSED, cleanParts, encodeParts, type Parts } from "../plan3d/compose";
 import { parseNumber } from "../../lib/format";
 import { num, placedSlot, type AiPhoto, type ShelfInput } from "../../lib/assistant";
 import type { FixtureType, Product, StorePlanData } from "../../types";
 import { tl, tm } from "../../lib/i18n";
 
 // Étagère en photo (0.45) : l'assistant décrit le meuble, la personne tape sa largeur, corrige et le pose sur le plan.
+// Un meuble ouvert est dessiné pièce par pièce (0.47) : montants, paniers ou tablettes, fond, panneau, roulettes, à corriger ici.
 // Il peut rester dans « Mes meubles » : les étagères pareilles se posent ensuite sans nouvelle photo.
 
 interface Props {
@@ -57,7 +60,8 @@ function ShelfModal({ input, photos, onClose, onDone, onPlan }: Props & { onClos
   const [plan, setPlan] = useState<StorePlanData | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [lost, setLost] = useState<string[]>([]);
-  const [model, setModel] = useState(input.model);
+  const [model, setModel] = useState(input.parts && !input.closed ? COMPOSED : input.model);
+  const [parts, setParts] = useState<Parts>(() => cleanParts(input.parts));
   const [name, setName] = useState(input.name);
   const [width, setWidth] = useState("");
   const [height, setHeight] = useState(num(input.height));
@@ -110,24 +114,27 @@ function ShelfModal({ input, photos, onClose, onDone, onPlan }: Props & { onClos
   };
 
   const shapes = useMemo(() => (plan?.types ?? []).filter((t) => t.builtin && t.storage), [plan]);
-  const base = shapes.find((t) => t.code === model) ?? shapes.find((t) => t.code === "etagere_murale") ?? null;
+  const composed = model === COMPOSED;
+  // Un meuble composé garde la famille et les codes du meuble de base le plus proche.
+  const base = shapes.find((t) => t.code === (composed ? input.model : model)) ?? shapes.find((t) => t.code === "etagere_murale") ?? null;
   const size = { w: meters(width), h: meters(height) || base?.height || 1.8, d: meters(depth) || base?.depth || 0.5 };
   const L = whole(levels, MAX_CELLS);
   const S = whole(sections, MAX_CELLS);
-  const shown: FixtureType | null = base && { ...base, width: size.w || input.width || base.width, height: size.h, depth: size.d, levels: L, sections: S, color };
+  const shown: FixtureType | null = base && { ...base, model: composed ? encodeParts(parts) : base.code, width: size.w || input.width || base.width, height: size.h, depth: size.d, levels: L, sections: S, color };
   const chosen = rows.filter((r) => r.on);
+  const doubted = [...Object.keys(CHOICES), "low", "high", "upper", "tilt"].some((k) => input.doubts.includes(k));
   const update = (i: number, patch: Partial<Row>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const photo = photos[input.photo - 1] ?? photos[photos.length - 1];
 
   const submit = async () => {
-    if (!base) return;
+    if (!base || !shown) return;
     if (!size.w) return toast.error(tl("Tapez la largeur du meuble en mètres, par exemple 1,20."));
     setBusy(true);
     try {
       const label = name.trim();
-      if (keep && !saved.current.type) {
+      if ((keep || composed) && !saved.current.type) {
         saved.current.type = await api.planSaveType(null, {
-          name: label || tm(base.name), category: base.category, prefix: base.prefix, color, width: size.w, depth: size.d, levels: L, sections: S, model: base.code, height: size.h,
+          name: label || tm(base.name), category: base.category, prefix: base.prefix, color, width: size.w, depth: size.d, levels: L, sections: S, model: shown.model, height: size.h,
         });
       }
       const wanted = whole(copies, MAX_COPIES);
@@ -180,7 +187,7 @@ function ShelfModal({ input, photos, onClose, onDone, onPlan }: Props & { onClos
     >
       <div className="ai-shelf-views">
         {photo && <figure><img src={`data:${photo.mime};base64,${photo.data}`} alt="" /><figcaption>{tl("Votre photo")}</figcaption></figure>}
-        <figure>{shown && <Preview type={shown} />}<figcaption>{tl("Le meuble dans GestiMarket")}</figcaption></figure>
+        <figure>{shown && <FixturePreview type={shown} />}<figcaption>{tl("Le meuble dans GestiMarket")}</figcaption></figure>
       </div>
       <fieldset disabled={busy} className="ai-shelf-form">
         <div className="form-grid">
@@ -193,7 +200,8 @@ function ShelfModal({ input, photos, onClose, onDone, onPlan }: Props & { onClos
           <Field label={tl("Étages")}><input inputMode="numeric" className={orange("levels")} value={levels} onChange={(e) => { touch("levels"); setLevels(e.target.value); }} /></Field>
           <Field label={tl("Cases par étage")}><input inputMode="numeric" className={orange("sections")} value={sections} onChange={(e) => { touch("sections"); setSections(e.target.value); }} /></Field>
           <Field label={tl("Genre de meuble")}>
-            <select className={orange("model")} value={base?.code ?? ""} onChange={(e) => { touch("model"); setModel(e.target.value); }}>
+            <select className={orange("model")} value={composed ? COMPOSED : base?.code ?? ""} onChange={(e) => { touch("model"); setModel(e.target.value); }}>
+              <option value={COMPOSED}>{tl("Construit pièce par pièce")}</option>
               {shapes.map((t) => <option key={t.code} value={t.code}>{tm(t.name)}</option>)}
             </select>
           </Field>
@@ -203,7 +211,25 @@ function ShelfModal({ input, photos, onClose, onDone, onPlan }: Props & { onClos
             <Field label={tl("Niveau")}><select value={floor} onChange={(e) => setFloor(Number(e.target.value))}>{plan.floors.map((f) => <option key={f.id} value={f.id}>{tm(f.name)}</option>)}</select></Field>
           )}
         </div>
-        <label className="check"><input type="checkbox" checked={keep} disabled={!!saved.current.type} onChange={(e) => setKeep(e.target.checked)} /> {tl("Garder ce rayon type dans « Mes meubles », pour en poser d'autres sans nouvelle photo")}</label>
+        {composed && (
+          <details className="ai-parts" open={doubted}>
+            <summary>{tl("Le dessin n'est pas tout à fait pareil ? Corrigez ses pièces.")}</summary>
+            <div className="ai-parts-view">
+              {photo && <img src={`data:${photo.mime};base64,${photo.data}`} alt={tl("Votre photo")} />}
+              {shown && <FixturePreview type={shown} />}
+            </div>
+            <PartsFields
+              parts={parts}
+              height={size.h}
+              depth={size.d}
+              sections={S}
+              color={color}
+              mark={orange}
+              onChange={(patch) => { Object.keys(patch).forEach(touch); setParts((p) => cleanParts({ ...p, ...patch })); }}
+            />
+          </details>
+        )}
+        <label className="check"><input type="checkbox" checked={keep || composed} disabled={composed || !!saved.current.type} onChange={(e) => setKeep(e.target.checked)} /> {tl("Garder ce rayon type dans « Mes meubles », pour en poser d'autres sans nouvelle photo")}</label>
 
         {rows.length > 0 && <h4>{tl("Produits reconnus, à ranger dans ce meuble")}</h4>}
         {rows.map((r, i) => (
@@ -221,21 +247,4 @@ function ShelfModal({ input, photos, onClose, onDone, onPlan }: Props & { onClos
       </fieldset>
     </Modal>
   );
-}
-
-/** Dessin 3D du meuble, refait un instant après chaque correction. */
-function Preview({ type }: { type: FixtureType }) {
-  const [url, setUrl] = useState<string | null>(null);
-  const { code, model, category, storage, width, depth, height, levels, sections, seats, color } = type;
-  useEffect(() => {
-    let live = true;
-    const t = setTimeout(() => {
-      import("../plan3d/thumbs").then((m) => live && setUrl(m.picture({ code, model, category, storage, width, depth, height, levels, sections, seats, color }))).catch(() => undefined);
-    }, 150);
-    return () => {
-      live = false;
-      clearTimeout(t);
-    };
-  }, [code, model, category, storage, width, depth, height, levels, sections, seats, color]);
-  return url ? <img src={url} alt={tm(type.name)} /> : null;
 }

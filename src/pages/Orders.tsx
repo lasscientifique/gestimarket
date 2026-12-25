@@ -3,7 +3,7 @@
  *
  * - L'acompte est un versement relié à la commande : il entre dans la caisse et le Z comme un versement,
  *   sans changer le compte du client (il reste réservé à la commande, il ne rembourse aucune dette).
- * - Le retrait est une vente (caissier) aux prix figés à la commande, payée d'abord par l'acompte.
+ * - Le retrait est une vente aux prix figés à la commande, payée d'abord par l'acompte.
  * - Annuler une commande payée en partie : l'acompte reste en fonds sur le compte, est rendu ou est gardé
  *   (ces deux derniers cas avec le PIN d'un gestionnaire).
  */
@@ -430,7 +430,7 @@ export function OrderDepositModal({ order, onClose, onSaved }: { order: Order; o
   );
 }
 
-/** Retrait : vente aux prix figés, payée d'abord par l'acompte ; le caissier encaisse le reste. */
+/** Retrait : vente aux prix figés, payée d'abord par l'acompte ; le reste s'encaisse ici. */
 export function CollectModal({ order, onClose, onDone }: { order: Order; onClose: () => void; onDone: (sale: Sale) => void }) {
   const { toast, settings } = useApp();
   const rest = order.balance_due;
@@ -628,7 +628,7 @@ export function OrderCard({
   onEdit?: (o: Order) => void;
   compact?: boolean;
 }) {
-  const { toast, settings, user } = useApp();
+  const { toast, settings } = useApp();
   const whatsapp = useWhatsAppTo();
   const [modal, setModal] = useState<null | "deposit" | "collect" | "cancel">(null);
   const open = order.status === "todo" || order.status === "ready";
@@ -670,7 +670,7 @@ export function OrderCard({
       <div className="order-actions">
         {open && order.status === "todo" && <button className="btn btn-sm" onClick={() => setReady(true)}><Check size={14} />  {tl("Prête")}</button>}
         {open && order.status === "ready" && <button className="btn btn-sm" onClick={() => setReady(false)}><Undo2 size={14} />  {tl("À refaire")}</button>}
-        {open && user?.role === "cashier" && (
+        {open && (
           <button className="btn btn-sm btn-primary" onClick={() => setModal("collect")}><ShoppingBag size={14} />  {tl("Retrait")}</button>
         )}
         {open && order.balance_due > 0 && <button className="btn btn-sm" onClick={() => setModal("deposit")}><Wallet size={14} />  {tl("Acompte")}</button>}
@@ -682,7 +682,6 @@ export function OrderCard({
         {open && onEdit && <button className="btn btn-sm" onClick={() => onEdit(order)}><Pencil size={14} />  {tl("Modifier")}</button>}
         {open && <button className="btn btn-sm btn-danger-outline" onClick={() => setModal("cancel")}><X size={14} />  {tl("Annuler")}</button>}
       </div>
-      {open && user?.role !== "cashier" && !compact && <div className="muted small">{tl("Le retrait se fait à la caisse, par un caissier (bouton « Commandes »).")}</div>}
       {modal === "deposit" && <OrderDepositModal order={order} onClose={() => setModal(null)} onSaved={(o) => { setModal(null); onChange(o); }} />}
       {modal === "collect" && <CollectModal order={order} onClose={() => { setModal(null); reload(); }} onDone={() => undefined} />}
       {modal === "cancel" && <CancelOrderModal order={order} onClose={() => setModal(null)} onSaved={(o) => { setModal(null); onChange(o); }} />}

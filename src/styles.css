@@ -1297,6 +1297,8 @@ a.auth-hero-foot:hover { opacity: 1; text-decoration: underline; }
   .pos-ticket { position: fixed; inset: 0; z-index: 45; border: none; transform: translateY(102%); transition: transform .24s ease; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
   .pos.ticket-open .pos-ticket, .pos.session-missing .pos-ticket { transform: none; }
   .pos.session-missing .ticket-close { display: none; }
+  /* Caisse fermée : la barre du haut et les onglets restent visibles, pour repartir sans ouvrir la caisse. */
+  .pos.session-missing .pos-ticket { top: calc(56px + env(safe-area-inset-top)); bottom: calc(62px + env(safe-area-inset-bottom)); z-index: 29; padding: 0; }
   .ticket-close { display: inline-flex; }
   .ticket-head { gap: 6px; }
   .line { grid-template-columns: minmax(0, 1fr) auto 64px auto; gap: 6px; }
@@ -1876,7 +1878,8 @@ a.auth-hero-foot:hover { opacity: 1; text-decoration: underline; }
 .ai-fields input.ai-orange { border-color: var(--warning); background: var(--warning-soft); color: var(--warning-text); }
 .ai-shelf-views { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px; }
 .ai-shelf-views figure { margin: 0; display: flex; flex-direction: column; gap: 5px; min-width: 0; }
-.ai-shelf-views img { width: 100%; height: 300px; object-fit: contain; border-radius: 12px; background: var(--surface-2); }
+/* Fond toujours clair : un meuble noir se verrait mal en mode sombre. */
+.ai-shelf-views img { width: 100%; height: 300px; object-fit: contain; border-radius: 12px; background: #f1f5f9; }
 .ai-shelf-views figcaption { font-size: 12px; color: var(--muted); text-align: center; }
 .ai-shelf-form { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .ai-shelf-form .form-grid { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
@@ -1884,6 +1887,14 @@ a.auth-hero-foot:hover { opacity: 1; text-decoration: underline; }
 .ai-shelf-form h4 { margin: 8px 0 0; }
 .ai-shelf-form .ai-orange { border-color: var(--warning); background: var(--warning-soft); color: var(--warning-text); }
 .ai-shelf-form label.ai-line-main { display: flex; align-items: flex-start; font-weight: inherit; }
+.ai-parts { padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; }
+.ai-parts > summary { cursor: pointer; font-weight: 600; }
+.ai-parts[open] > summary { margin-bottom: 10px; }
+.ai-parts > .check { margin-top: 8px; }
+div.ai-parts { margin-top: 12px; }
+/* Le dessin reste sous les yeux pendant qu'on corrige les pièces. */
+.ai-parts-view { position: sticky; top: -18px; z-index: 2; display: flex; gap: 8px; margin-bottom: 10px; padding: 4px 0; background: var(--surface); }
+.ai-parts-view img { flex: 1; min-width: 0; height: 190px; object-fit: contain; border-radius: 10px; background: #f1f5f9; }
 .ai-shelf-hint { display: flex; flex-direction: column; gap: 8px; padding: 9px 12px; border-radius: 10px; background: var(--accent-soft); font-size: 12.5px; line-height: 1.4; }
 .ai-balance { display: flex; align-items: baseline; gap: 10px; margin: 4px 0 12px; }
 .ai-balance strong { font-size: 34px; line-height: 1; }
@@ -1893,6 +1904,8 @@ a.auth-hero-foot:hover { opacity: 1; text-decoration: underline; }
 @media (max-width: 900px) {
   .ai-shelf-views { gap: 8px; margin-bottom: 10px; }
   .ai-shelf-views img { height: 190px; }
+  .ai-parts-view { top: -14px; }
+  .ai-parts-view img { height: 140px; }
   .ai-panel { left: 0; right: 0 !important; bottom: 0; width: 100%; max-width: none; height: 88vh; max-height: 88vh; border-radius: 16px 16px 0 0; }
 }
 @media print {

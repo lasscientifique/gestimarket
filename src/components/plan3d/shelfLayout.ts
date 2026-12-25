@@ -58,6 +58,32 @@ const TAG_W = 0.074;
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 export function layoutCell(cell: CellBox, list: Stored[], seed: number): { spots: Spot[]; planks: Plank[] } {
+  const out = arrange(cell, list, seed);
+  if (cell.tilt) lean(cell, cell.tilt, out);
+  return out;
+}
+
+/** Étage penché : tout ce qui est posé tourne avec lui, autour du milieu du bas de la case. */
+function lean(cell: CellBox, tilt: number, { spots, planks }: { spots: Spot[]; planks: Plank[] }) {
+  const y0 = cell.y - cell.h / 2;
+  const [c, s] = [Math.cos(tilt), Math.sin(tilt)];
+  const turn = (p: { y: number; z: number }) => {
+    const [dy, dz] = [p.y - y0, p.z - cell.z];
+    p.y = y0 + dy * c - dz * s;
+    p.z = cell.z + dy * s + dz * c;
+  };
+  for (const { poses, tag } of spots) {
+    for (const p of poses) {
+      turn(p);
+      p.pitch += tilt * Math.cos(p.yaw);
+    }
+    // L'étiquette du bord de l'étage est déjà à sa place.
+    if (tag && tag.y !== cell.rail?.y) turn(tag);
+  }
+  planks.forEach(turn);
+}
+
+function arrange(cell: CellBox, list: Stored[], seed: number): { spots: Spot[]; planks: Plank[] } {
   if (!list.length) return { spots: [], planks: [] };
   const rand = mulberry(seed);
   switch (cell.kind) {
@@ -65,7 +91,8 @@ export function layoutCell(cell: CellBox, list: Stored[], seed: number): { spots
       return { spots: hangers(cell, list, rand), planks: [] };
     case "heap": {
       if (list.every((a) => a.loose)) return { spots: heap(cell, list, rand), planks: [] };
-      return shelf({ ...cell, y: cell.y - cell.h / 2 + 0.16, h: 0.32 }, list, rand);
+      const h = cell.room ?? 0.32;
+      return shelf({ ...cell, y: cell.y - cell.h / 2 + h / 2, h }, list, rand);
     }
     case "flat":
       return list.every((a) => a.loose) ? { spots: heap(cell, list, rand), planks: [] } : { spots: counter(cell, list, rand), planks: [] };
@@ -201,6 +228,35 @@ function hangers(cell: CellBox, list: Stored[], rand: () => number): Spot[] {
   return spots;
 }
 
+/** Panier ou caisse : couches serrées, bombées au milieu, qui ne dépassent pas des bords. */
+function pile(cell: CellBox, a: Stored, x0: number, part: number, rand: () => number): Pose[] {
+  const e = Math.min(1, (part * 0.7) / a.w, (cell.d * 0.7) / a.d, (cell.h * 0.9) / a.h);
+  const [w, h, d] = [a.w * e, a.h * e, a.d * e];
+  const poses: Pose[] = [];
+  let nx = clamp(Math.floor(part / (w * 0.92)), 1, 9);
+  let nz = clamp(Math.floor(cell.d / (d * 0.92)), 1, 6);
+  for (let l = 0; l < 4 && nx > 0 && nz > 0 && h * (1 + l * 0.7) <= cell.h * 1.02; l++, nx -= l > 1 ? 2 : 1, nz--) {
+    const layer: Pose[] = [];
+    const [sx, sz] = [Math.min(part / nx, w * 1.15), Math.min(cell.d / nz, d * 1.15)];
+    for (let i = 0; i < nx; i++)
+      for (let j = 0; j < nz; j++)
+        layer.push({
+          x: cell.x + x0 + (i - (nx - 1) / 2) * sx + (rand() - 0.5) * w * 0.16,
+          y: cell.y - cell.h / 2 + h * (0.5 + l * 0.7) + (rand() - 0.5) * h * 0.1,
+          z: cell.z + (j - (nz - 1) / 2) * sz + (rand() - 0.5) * d * 0.16,
+          yaw: rand() * 6.28,
+          pitch: (rand() - 0.5) * 1.2,
+          roll: (rand() - 0.5) * 0.7,
+          s: e,
+          row: 0,
+        });
+    // Du milieu vers les bords : un panier presque vide garde ses derniers fruits au centre.
+    const far = (p: Pose) => Math.abs(p.x - cell.x - x0) / part + Math.abs(p.z - cell.z) / cell.d;
+    poses.push(...layer.sort((p, q) => far(p) - far(q)));
+  }
+  return poses;
+}
+
 /** Bac : fruits et légumes en tas, sur trois couches. */
 function heap(cell: CellBox, list: Stored[], rand: () => number): Spot[] {
   const part = cell.w / list.length;
@@ -210,6 +266,7 @@ function heap(cell: CellBox, list: Stored[], rand: () => number): Spot[] {
     const w = a.w * e;
     const h = a.h * e;
     const x0 = -cell.w / 2 + part * (k + 0.5);
+    if (cell.room) return { id: a.id, poses: pile(cell, a, x0, part, rand), per: 1, tag: tagAt(cell, cell.x + x0, part) };
     const floor = clamp(Math.floor(((part * cell.d) / (w * w)) * 0.95), 1, 20);
     const layers = [floor, Math.round(floor * 0.62), Math.round(floor * 0.3)];
     const poses: Pose[] = [];

@@ -53,7 +53,7 @@ pub struct FixtureType {
     pub sort: i64,
     /// Nombre de meubles de ce type sur le plan.
     pub used: i64,
-    /// Forme 3D : code d'un meuble de base (gondole, refrigerateur…).
+    /// Forme 3D : code d'un meuble de base (gondole, refrigerateur…) ou pièces d'un meuble composé (« compose:… »).
     pub model: String,
     /// Hauteur par défaut (mètres).
     pub height: f64,
@@ -979,7 +979,7 @@ pub struct TypeInput {
     pub depth: f64,
     pub levels: i64,
     pub sections: i64,
-    /// Forme 3D : code d'un meuble de base (vide : selon la famille).
+    /// Forme 3D : code d'un meuble de base, ou pièces d'un meuble composé (vide : selon la famille).
     #[serde(default)]
     pub model: Option<String>,
     #[serde(default)]
@@ -1003,6 +1003,38 @@ fn default_model(category: &str) -> &'static str {
     }
 }
 
+/// Meuble construit pièce par pièce (0.47) : « compose:frame=legs;support=basket;… », écrit par
+/// src/components/plan3d/compose.ts. Vrai si chaque pièce est présente une seule fois, avec une valeur connue.
+fn composed_ok(model: &str) -> bool {
+    let Some(parts) = model.strip_prefix("compose:") else { return false };
+    let number = |v: &str, min: i64, max: i64| v.parse::<i64>().is_ok_and(|n| (min..=max).contains(&n));
+    let color = |v: &str| v.is_empty() || (v.len() == 7 && v.starts_with('#') && v.chars().skip(1).all(|c| c.is_ascii_hexdigit()));
+    let mut seen: Vec<&str> = Vec::new();
+    for part in parts.split(';') {
+        let Some((key, value)) = part.split_once('=') else { return false };
+        let ok = match key {
+            "frame" => matches!(value, "legs" | "back" | "none"),
+            "support" => matches!(value, "shelf" | "wire" | "basket" | "crate" | "glass"),
+            "back" => matches!(value, "none" | "panel" | "grid" | "perforated"),
+            "sides" => matches!(value, "none" | "panel" | "grid"),
+            "header" => matches!(value, "none" | "panel" | "perforated"),
+            "base" => matches!(value, "feet" | "wheels" | "plinth"),
+            "dividers" => matches!(value, "no" | "yes"),
+            "tilt" => number(value, 0, 35),
+            "upper" => number(value, 30, 100),
+            "low" => number(value, 0, 80),
+            "high" => number(value, 5, 100),
+            "cs" | "cb" | "ch" | "cr" => color(value),
+            _ => false,
+        };
+        if !ok || seen.contains(&key) {
+            return false;
+        }
+        seen.push(key);
+    }
+    seen.len() == 15
+}
+
 pub fn save_type(conn: &Connection, user: &SessionUser, id: Option<i64>, input: TypeInput) -> AppResult<i64> {
     let name = input.name.trim();
     if name.is_empty() {
@@ -1021,7 +1053,11 @@ pub fn save_type(conn: &Connection, user: &SessionUser, id: Option<i64>, input: 
     let seats = input.seats.unwrap_or(0).clamp(0, 40);
     let (levels, sections) = if storage { (input.levels.clamp(1, MAX_LEVELS), input.sections.clamp(1, MAX_SECTIONS)) } else { (1, 1) };
     let model = db::clean(&input.model).unwrap_or_else(|| default_model(&input.category).to_string());
-    let known: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM fixture_types WHERE builtin = 1 AND code = ?1)", [&model], |r| r.get(0))?;
+    let known: bool = if model.starts_with("compose:") {
+        storage && composed_ok(&model)
+    } else {
+        conn.query_row("SELECT EXISTS(SELECT 1 FROM fixture_types WHERE builtin = 1 AND code = ?1)", [&model], |r| r.get(0))?
+    };
     if !known {
         return invalid("Forme 3D inconnue.");
     }

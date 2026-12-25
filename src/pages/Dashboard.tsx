@@ -15,11 +15,9 @@ import { DaySummaryModal } from "../components/WhatsAppSend";
 export default function DashboardPage() {
   const { toast, user } = useApp();
   const [data, setData] = useState<Dashboard | null>(null);
-  const [noCashier, setNoCashier] = useState(false);
   const [backup, setBackup] = useState<BackupStatus | null>(null);
   const [summary, setSummary] = useState(false);
   useEffect(() => {
-    api.listUsers().then((u) => setNoCashier(!u.some((x) => x.role === "cashier" && x.active))).catch(() => undefined);
     api.backupStatus().then(setBackup).catch(() => undefined);
   }, []);
 
@@ -65,12 +63,6 @@ export default function DashboardPage() {
               ? tl("Aucune sauvegarde automatique depuis le {0}. Si le PC tombe en panne, les ventes depuis cette date seraient perdues.", [dateTime(backup.last)])
               : tl("Aucune sauvegarde automatique pour l'instant. Si le PC tombe en panne, toutes les données seraient perdues.")}{" "}
           <Link to="/settings" onClick={() => { try { sessionStorage.setItem("gm-settings-tab", "backup"); } catch { /* stockage indisponible */ } }}>{tl("Sauvegarder maintenant →")}</Link>
-        </div>
-      )}
-
-      {noCashier && (
-        <div className="alert alert-warning">
-          <strong>{tl("Aucun compte caissier.")}</strong>  {tl("Par sécurité, l'administrateur et les gestionnaires ne vendent pas : créez au moins un compte caissier pour encaisser.")} <Link to="/users">{tl("Créer un caissier →")}</Link>
         </div>
       )}
 

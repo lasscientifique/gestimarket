@@ -50,8 +50,9 @@ interface Example {
   text: string;
 }
 
-function examples(role: string): Example[] {
-  if (role === "cashier") {
+/** Exemples selon la personne, et à la caisse pour qui vend. */
+function examples(role: string, selling: boolean): Example[] {
+  if (selling) {
     return [
       { label: tl("Préparer un panier"), text: tl("3 savons, 2 sucres et 1 lait en poudre") },
       { label: tl("Trouver un produit"), text: tl("Où se trouve le riz ?") },
@@ -94,6 +95,7 @@ export function AssistantPanel({ open, right, status, prefill, onStatus, onClose
   const input = useRef<HTMLTextAreaElement>(null);
 
   const role = user?.role ?? "cashier";
+  const selling = role === "cashier" || pathname === "/pos";
   const admin = role === "admin";
   const remote = status.remote;
   const left = remote?.left ?? null;
@@ -300,7 +302,7 @@ export function AssistantPanel({ open, right, status, prefill, onStatus, onClose
             {items.length === 0 && (
               <div className="ai-start">
                 <p>{ready ? tl("Dites ce que vous voulez faire : l'assistant prépare, vous validez.") : tl("Tapez votre question : l'aide gratuite cherche dans le mode d'emploi, même sans Internet.")}</p>
-                {ready && examples(role).map((e) => <button key={e.label} className="chip" onClick={() => { setText(e.text); input.current?.focus(); }}>{e.label}</button>)}
+                {ready && examples(role, selling).map((e) => <button key={e.label} className="chip" onClick={() => { setText(e.text); input.current?.focus(); }}>{e.label}</button>)}
                 {ready && role !== "cashier" && (
                   <button className="chip" onClick={() => { setPhotoKind("shelf"); void addPhoto(); }}>{MODE_LABELS.shelf}</button>
                 )}
@@ -375,7 +377,7 @@ export function AssistantPanel({ open, right, status, prefill, onStatus, onClose
             rows={2}
             maxLength={2000}
             value={text}
-            placeholder={ready ? (role === "cashier" ? tl("Ex. 3 savons et 2 sucres") : tl("Décrivez ce que vous voulez faire")) : tl("Ex. annuler une vente")}
+            placeholder={ready ? (selling ? tl("Ex. 3 savons et 2 sucres") : tl("Décrivez ce que vous voulez faire")) : tl("Ex. annuler une vente")}
             onChange={(e) => {
               setText(e.target.value);
               setSection(null);

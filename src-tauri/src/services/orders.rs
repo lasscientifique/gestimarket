@@ -541,7 +541,7 @@ fn add_deposit_tx(tx: &Connection, user: &SessionUser, order_id: i64, d: &Deposi
     }
     let session_id = cash::open_session_id(tx, user.id)?;
     if d.method == "cash" && session_id.is_none() {
-        return invalid("Un acompte en espèces s'encaisse par un caissier, depuis sa caisse ouverte (l'argent entre dans son tiroir).");
+        return invalid("Ouvrez votre caisse avant d'encaisser un acompte en espèces (l'argent entre dans son tiroir).");
     }
     tx.execute(
         "INSERT INTO customer_payments (customer_id, amount, method, reference, phone, note, user_id, session_id, created_at, kind, order_id)
@@ -878,7 +878,7 @@ pub fn cancel(conn: &mut Connection, user: &SessionUser, approver: Option<&Sessi
                 let session_id = cash::open_session_id(&tx, user.id)?;
                 if method == "cash" {
                     let Some(sid) = session_id else {
-                        return invalid("Un acompte rendu en espèces sort de la caisse ouverte d'un caissier.");
+                        return invalid("Ouvrez votre caisse avant de rendre un acompte en espèces (l'argent sort de son tiroir).");
                     };
                     if deposit > cash::get_session(&tx, sid)?.expected_now {
                         return invalid("Pas assez d'espèces dans la caisse pour rendre l'acompte.");

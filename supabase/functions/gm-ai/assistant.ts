@@ -8,6 +8,8 @@
 export type Kind = "question" | "photo" | "invoice" | "plan";
 export type Role = "cashier" | "manager" | "admin";
 export const KINDS: Kind[] = ["question", "photo", "invoice", "plan"];
+/** Ce que la boutique sait montrer : pas d'étagère (0.44), un meuble de base (0.45, `true`), un meuble construit pièce par pièce (0.47). */
+export type ShelfSkill = boolean | "parts";
 /** Mode proposé à la personne : « shelf » (une étagère en photo) se paie comme « photo ». */
 export type Mode = Kind | "shelf";
 
@@ -223,6 +225,42 @@ const proposeShelf: Tool = {
   strict: undefined,
 };
 
+/** Pièces d'un meuble ouvert : mêmes noms et mêmes choix que src/components/plan3d/compose.ts (contrôlé par essai.mjs --verifier). */
+const PARTS = obj({
+  frame: one(["legs", "back", "none"], "Ce qui porte les étages : legs (quatre montants aux coins), back (montants seulement derrière, étages qui avancent sans pied devant : rayon de magasin), none (aucun montant : côtés pleins, paniers ou caisses empilés)."),
+  support: one(["shelf", "wire", "basket", "crate", "glass"], "Où posent les produits : shelf (tablette pleine), wire (tablette en grille), basket (panier en fil à rebord), crate (caisse, cageot ou bac à rebords pleins), glass (verre)."),
+  back: one(["none", "panel", "grid", "perforated"], "Fond derrière les produits : panel (plein, même caché en partie par les produits ou de la couleur du mur), perforated (tôle à petits trous), grid (grille), none (on voit au travers ce qu'il y a derrière)."),
+  sides: one(["none", "panel", "grid"], "Côtés : none (ouverts), panel (pleins), grid (grille)."),
+  header: one(["none", "panel", "perforated"], "Panneau au-dessus du dernier étage : none, panel (plein), perforated (à petits trous)."),
+  base: one(["feet", "wheels", "plinth"], "Bas du meuble : wheels (roulettes), plinth (bandeau ou socle plein sous l'étage du bas, au ras du sol ou presque : la plupart des rayons de magasin), feet (seulement des pieds, on voit le sol sous tout le meuble)."),
+  dividers: one(["no", "yes"], "yes si des cloisons fixes séparent les cases d'une tablette."),
+  tilt: int("Pente des étages vers le client, en degrés : 0 à plat, 15 à 25 pour des bacs inclinés, 35 au plus."),
+  upper: int("Profondeur des étages du haut en % de l'étage du bas : 100 si pareille, environ 70 si l'étage du bas dépasse. De 30 à 100."),
+  low: int("Hauteur de l'étage du bas, là où posent ses produits, en % de la hauteur du meuble. De 0 à 80."),
+  high: int("Hauteur du dernier étage, là où posent ses produits, en % de la hauteur du meuble. De 5 à 100."),
+  support_color: str("Couleur des tablettes, paniers ou caisses, en #rrggbb."),
+  back_color: str("Couleur du fond, en #rrggbb ; vide sans fond."),
+  header_color: str("Couleur du panneau du haut, en #rrggbb ; vide sans panneau."),
+  rail_color: str("Couleur de la bande au bord des tablettes quand elle tranche avec elles, en #rrggbb ; sinon vide."),
+});
+const { model: closest, name: shelfName, color: _color, ...shelfRest } = proposeShelf.input_schema.properties as Record<string, Schema>;
+const { message: shelfMessage, photo: shelfPhoto, ...shelfSize } = shelfRest;
+/** Depuis la 0.47 : les pièces en plus, facultatives (un frigo ou une vitrine n'en a pas). */
+const proposeShelfParts: Tool = {
+  ...proposeShelf,
+  input_schema: {
+    ...obj({
+      message: shelfMessage, photo: shelfPhoto, model: closest,
+      closed: bool("true pour un meuble fermé ou froid (réfrigérateur, congélateur, vitrine, armoire, tiroirs, comptoir), un portant ou une palette : pas de parts. false pour tout meuble ouvert : parts obligatoire."),
+      parts: { ...PARTS, description: "Pièces du meuble ouvert, pour le dessiner tel qu'il est." },
+      name: shelfName,
+      color: str("Couleur des montants, ou du meuble s'il n'en a pas (jamais des produits), en #rrggbb."),
+      ...shelfSize,
+    }),
+    required: ["closed", ...(proposeShelf.input_schema.required ?? [])],
+  },
+};
+
 // ───────────── Fins sans crédit ─────────────
 
 const otherModeOf = (shelf: boolean) =>
@@ -249,12 +287,12 @@ const FREE_ENDS = ["other_mode", "cannot_help"];
  * Haiku 5.5 et les modèles de secours refusent toute la demande (« compiled grammar is too large ») quand les quatre grandes
  * propositions sont strictes ensemble : seules celles du mode choisi le sont. Les autres passent par check(), comme toutes.
  *
- * `shelf` : la boutique sait montrer une étagère proposée (GestiMarket 0.45 et plus).
+ * `shelf` : la boutique sait montrer une étagère proposée (GestiMarket 0.45), et ses pièces (« parts », 0.47).
  */
-export function toolsFor(role: Role, kind: Kind = "question", shelf = false): Tool[] {
+export function toolsFor(role: Role, kind: Kind = "question", shelf: ShelfSkill = false): Tool[] {
   if (role === "cashier") return [searchProducts, readGuide, proposeCart, cannotHelp];
   const loose = kind === "plan" ? [proposeProducts, proposePurchase] : [proposePlan, proposeShapes];
-  const manager = [searchProducts, readGuide, listCategories, stockAlerts, proposeCart, proposeProducts, proposePurchase, proposePlan, proposeShapes, ...(shelf ? [proposeShelf, otherModeShelf] : [otherMode]), cannotHelp];
+  const manager = [searchProducts, readGuide, listCategories, stockAlerts, proposeCart, proposeProducts, proposePurchase, proposePlan, proposeShapes, ...(shelf ? [shelf === "parts" ? proposeShelfParts : proposeShelf, otherModeShelf] : [otherMode]), cannotHelp];
   return (role === "admin" ? [...manager, salesReport] : manager).map((t) => (loose.includes(t) ? { ...t, strict: undefined } : t));
 }
 
@@ -294,6 +332,13 @@ export const SHELF = `
 - Une photo ne donne pas les mètres : estime d'après des objets connus (une bouteille de 1,5 L fait 32 cm, une porte de frigo 60 cm de large). La personne tapera la vraie largeur dans la fenêtre, et combien elle a de meubles pareils : tous se posent en une fois. N'en demande pas plus.
 - Produits : lis les emballages, reconnais les fruits, légumes et pains en vrac, puis cherche-les tous dans un seul appel à search_products, 15 recherches au plus. Ne devine pas un nom illisible.
 - Meuble coupé, flou ou absent : cannot_help, et demande une photo de face où l'on voit ses deux bords, le haut et le bas.`;
+
+/** Consignes de plus pour une boutique qui dessine le meuble pièce par pièce (0.47). */
+export const SHELF_PARTS = `
+- Meuble ouvert (étagère, rayon, présentoir, paniers, bacs à fruits et légumes, rack) : closed à false et parts toujours rempli, GestiMarket le dessine pièce par pièce d'après toi. Décris ce que tu vois, pas ce que ce genre de meuble est d'habitude : des paniers en fil noir ne sont pas un bac en bois. model reste le meuble de base le plus proche.
+- Regarde chaque pièce l'une après l'autre : montants, étages, fond, côtés, panneau du haut, bas du meuble, puis leurs couleurs. low et high se mesurent sur la photo, entre le sol et le haut du meuble, panneau et roulettes compris.
+- Étagère d'angle, en L : GestiMarket ne dessine que des meubles droits. Décris un seul côté, le plus long, avec sa largeur à lui, et dis dans message de taper 2 dans « Combien de meubles pareils ? », puis de tourner le deuxième contre l'autre mur.
+- Meuble fermé ou froid (réfrigérateur, congélateur, vitrine, armoire, tiroirs, comptoir), portant ou palette : closed à true, sans parts.`;
 
 /** Réponse maximale (réflexion comprise) par type de demande. */
 export const MAX_TOKENS: Record<Kind, number> = { question: 6000, photo: 8000, invoice: 12000, plan: 6000 };
@@ -344,7 +389,7 @@ export type Outcome =
   | { state: "failed"; reason: string };
 
 /** Lit une réponse complète de l'IA : consulter la boutique, terminer, rendre les crédits ou recommencer. */
-export function read(content: Block[], stop: string | null, role: Role, kind: Kind, shelf = false): Outcome {
+export function read(content: Block[], stop: string | null, role: Role, kind: Kind, shelf: ShelfSkill = false): Outcome {
   if (stop === "refusal") return { state: "free", mode: null, text: "Je ne peux pas aider pour cette demande." };
   if (stop === "schema_enforcement_failed") return { state: "retry", reason: stop };
   if (stop === "max_tokens" || stop === "model_context_window_exceeded") return { state: "failed", reason: stop };
@@ -358,6 +403,9 @@ export function read(content: Block[], stop: string | null, role: Role, kind: Ki
     if (!t) return { state: "retry", reason: `outil ${c.name} non permis` };
     const e = check(c.input, t.input_schema);
     if (e) return { state: "retry", reason: `${c.name} : ${e}` };
+    // Meuble ouvert sans ses pièces : il serait dessiné avec une forme de base, comme en 0.45.
+    const furniture = c.name === "propose_shelf" && shelf === "parts" ? (c.input as { closed: boolean; parts?: unknown }) : null;
+    if (furniture && !furniture.closed && !furniture.parts) return { state: "retry", reason: "propose_shelf : parts manque pour un meuble ouvert" };
   }
   const end = calls.find((c) => FREE_ENDS.includes(c.name));
   if (end) {
@@ -393,10 +441,25 @@ export function costMicro(model: string, u: Usage): number {
   return Math.ceil(u.input_tokens * p[0] + (u.cache_creation_input_tokens ?? 0) * p[1] + (u.cache_read_input_tokens ?? 0) * p[2] + u.output_tokens * p[3]);
 }
 
+/**
+ * Modèle d'un appel : celui choisi dans la Console, sauf pour une étagère en photo à dessiner pièce par pièce, où Haiku
+ * laisse la place à Opus (essai du 2026-12-25 sur 7 vraies photos : Opus 7 justes, 36 F en moyenne ; Haiku 2, 1,2 F).
+ * Un autre modèle choisi pour les photos dans la Console est gardé.
+ */
+export function modelFor(turn: { model: string; effort: string }, kind: Kind, shelf: ShelfSkill, messages: { role: string; content: unknown }[]) {
+  const haiku = turn.model === "claude-haiku-5-5";
+  if (!haiku || kind !== "photo" || shelf !== "parts") return { model: turn.model, effort: turn.effort };
+  // Dernière demande de la personne : son en-tête est écrit par l'appareil serveur, avant ce qu'elle a tapé.
+  const texts = messages.filter((m) => m.role === "user" && Array.isArray(m.content)).flatMap((m) => (m.content as Block[]).map((b) => (b.type === "text" ? String(b.text ?? "") : "")));
+  const head = texts.filter((t) => t.startsWith("[mode ")).pop() ?? "";
+  return head.startsWith("[mode photo-shelf ·") ? { model: "claude-opus-5-6", effort: "low" } : { model: turn.model, effort: turn.effort };
+}
+
 /** Paramètres de l'appel, communs à la fonction et à l'essai. */
-export function request(model: string, effort: string, role: Role, kind: Kind, shelf = false) {
+export function request(model: string, effort: string, role: Role, kind: Kind, shelf: ShelfSkill = false) {
   // Le repli automatique en cas de refus n'existe pas pour Haiku.
   const fallback = model !== "claude-haiku-5-5";
+  const more = shelf && role !== "cashier" ? SHELF + (shelf === "parts" ? SHELF_PARTS : "") : "";
   return {
     model,
     max_tokens: MAX_TOKENS[kind],
@@ -406,7 +469,7 @@ export function request(model: string, effort: string, role: Role, kind: Kind, s
     thinking: { type: "adaptive" as const, block_binding: { prefix_mismatch_behavior: "drop_block" as const } },
     output_config: { effort: effort as "low" | "medium" | "high" },
     tools: toolsFor(role, kind, shelf),
-    system: [{ type: "text" as const, text: shelf && role !== "cashier" ? SYSTEM + SHELF : SYSTEM, cache_control: { type: "ephemeral" as const } }],
+    system: [{ type: "text" as const, text: SYSTEM + more, cache_control: { type: "ephemeral" as const } }],
     cache_control: { type: "ephemeral" as const },
   };
 }

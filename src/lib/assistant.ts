@@ -105,6 +105,10 @@ export interface ShelfInput {
   photo: number;
   /** Code du meuble de base le plus ressemblant. */
   model: string;
+  /** Pièces d'un meuble ouvert, pour le dessiner tel qu'il est (0.47) ; absentes pour un frigo, une vitrine… */
+  parts?: Record<string, unknown>;
+  /** Meuble fermé ou froid : dessiné avec sa forme de base. */
+  closed?: boolean;
   name: string;
   levels: number;
   sections: number;

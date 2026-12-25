@@ -240,7 +240,7 @@ export interface FixtureType {
   builtin: boolean;
   sort: number;
   used: number;
-  /** Forme 3D : code d'un meuble de base (gondole, refrigerateur…). */
+  /** Forme 3D : code d'un meuble de base (gondole, refrigerateur…) ou pièces d'un meuble composé (« compose:… »). */
   model: string;
   /** Hauteur par défaut (mètres). */
   height: number;

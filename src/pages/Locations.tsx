@@ -55,6 +55,8 @@ import {
   type SalesPeriod,
 } from "../components/plan/PlanInsights";
 import { FixtureFront } from "../components/plan/FixtureFront";
+import { FixturePreview, PartsFields } from "../components/plan/PartsFields";
+import { COMPOSED, cleanParts, decodeParts, encodeParts, isComposed, type Parts } from "../components/plan3d/compose";
 import { printHtml } from "../lib/receipt";
 import type { Fixture, FixtureCategory, FixtureType, Floor, FloorStatus, FloorStyle, SalesMap, StorePlanData } from "../types";
 import { collision, footprint, isTable, placementProblem, seatChoices, seatedSize, seatsOf, seatStyleOf, type Point, type SeatStyle } from "../components/plan3d/geometry";
@@ -1321,16 +1323,19 @@ function TypeForm({ type, types, onClose, onSaved }: { type: FixtureType | null;
     depth: String(type?.depth ?? 0.6).replace(".", ","),
     levels: String(type?.levels ?? 4),
     sections: String(type?.sections ?? 2),
-    model: type?.model ?? "",
+    model: isComposed(type?.model ?? "") ? COMPOSED : type?.model ?? "",
     height: String(type?.height ?? 1.8).replace(".", ","),
     seats: String(type?.seats ?? 0),
   });
+  const [parts, setParts] = useState<Parts>(() => decodeParts(type?.model ?? "") ?? cleanParts(null));
   const num = (s: string) => Number(s.replace(",", "."));
   // Formes 3D : celles des meubles de base de la même famille d'abord.
   const shapes = types.filter((t) => t.builtin).sort((a, b) => Number(b.category === f.category) - Number(a.category === f.category));
   const storage = !["zone", "batiment", "salle"].includes(f.category);
   // Places assises : tables et sièges (salle), comptoir de bar.
   const seated = f.category === "salle" || Number(f.seats) > 0;
+  const composed = storage && f.model === COMPOSED;
+  const model = composed ? encodeParts(parts) : f.model === COMPOSED ? "" : f.model;
   const submit = async () => {
     try {
       await api.planSaveType(type?.id ?? null, {
@@ -1342,7 +1347,7 @@ function TypeForm({ type, types, onClose, onSaved }: { type: FixtureType | null;
         depth: num(f.depth),
         levels: Number(f.levels) || 1,
         sections: Number(f.sections) || 1,
-        model: f.model || undefined,
+        model: model || undefined,
         height: f.height.trim() ? num(f.height) : undefined,
         seats: seated ? Number(f.seats) || 0 : undefined,
       });
@@ -1403,15 +1408,27 @@ function TypeForm({ type, types, onClose, onSaved }: { type: FixtureType | null;
         )}
         <Field label={tl("Couleur sur le plan")}><input type="color" value={f.color} onChange={(e) => setF({ ...f, color: e.target.value })} /></Field>
         <Field label={tl("Hauteur (m)")}><input inputMode="decimal" value={f.height} onChange={(e) => setF({ ...f, height: e.target.value })} /></Field>
-        <Field label={tl("Dessin en 3D")} span={2} hint={tl("Le meuble de base qui lui ressemble le plus (frigo vitré, étagère, vitrine…).")}>
-          <select value={f.model} onChange={(e) => setF({ ...f, model: e.target.value })}>
+        <Field label={tl("Dessin en 3D")} span={2} hint={composed ? undefined : tl("Le meuble de base qui lui ressemble le plus (frigo vitré, étagère, vitrine…).")}>
+          <select value={!storage && f.model === COMPOSED ? "" : f.model} onChange={(e) => setF({ ...f, model: e.target.value })}>
             <option value="">{tl("Selon la famille")}</option>
+            {storage && <option value={COMPOSED}>{tl("Construit pièce par pièce")}</option>}
             {shapes.map((t) => (
               <option key={t.code} value={t.code}>{tm(t.name)}</option>
             ))}
           </select>
         </Field>
       </div>
+      {composed && (
+        <div className="ai-shelf-form ai-parts">
+          <div className="ai-parts-view"><FixturePreview
+            type={{
+              id: 0, code: "etagere_murale", name: f.name || tl("Meuble"), prefix: f.prefix, builtin: false, sort: 0, used: 0, seats: 0, storage, category: f.category, color: f.color, model,
+              width: num(f.width) || 1, depth: num(f.depth) || 0.5, height: num(f.height) || 1.8, levels: Number(f.levels) || 1, sections: Number(f.sections) || 1,
+            }}
+          /></div>
+          <PartsFields parts={parts} height={num(f.height) || 1.8} depth={num(f.depth) || 0.5} sections={Number(f.sections) || 1} color={f.color} onChange={(patch) => setParts((p) => cleanParts({ ...p, ...patch }))} />
+        </div>
+      )}
       {!storage && f.category !== "salle" && <p className="muted small">{tl("Les pièces et les éléments du bâtiment (murs, portes…) servent à se repérer : ils ne reçoivent pas de produits.")}</p>}
       {f.category === "salle" && <p className="muted small">{tl("Tables et sièges ne reçoivent pas de produits. Une table est numérotée par son code (T1, T2…) : choisissez « Table… » comme dessin en 3D pour avoir ses chaises.")}</p>}
     </Modal>

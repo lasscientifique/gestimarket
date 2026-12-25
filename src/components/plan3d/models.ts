@@ -5,6 +5,8 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { isTransparent, material, mulberry, shade, textTexture } from "./materials";
 import { SEATS, tableLayout, type SeatStyle, type TableShape } from "./geometry";
+import { decodeParts } from "./compose";
+import { composed } from "./composed";
 
 export interface FixtureSpec {
   model: string;
@@ -42,6 +44,10 @@ export interface CellBox {
   facing: 1 | -1;
   /** Bord de la tablette où se posent les étiquettes de prix (sinon juste sous la case). */
   rail?: { y: number; z: number };
+  /** Étage penché vers le client (radians) : les produits suivent la pente, autour du milieu de la case. */
+  tilt?: number;
+  /** Panier ou caisse : hauteur libre pour des articles emballés ; en vrac, ils y sont en tas. */
+  room?: number;
 }
 
 /** Enseigne d'un meuble : panneau où s'écrit le nom du rayon. */
@@ -1244,8 +1250,9 @@ export function buildFixture(spec: FixtureSpec): Built {
   const group = new THREE.Group();
   const kit = new Kit();
   const doors: DoorPart[] = [];
+  const parts = decodeParts(spec.model);
   const model = spec.model.startsWith("zone_") ? zone : MODELS[spec.model] ?? generic;
-  const r = model({ spec, kit, group, doors });
+  const r = parts ? composed({ spec, kit }, parts) : model({ spec, kit, group, doors });
   kit.into(group, !spec.light, !!spec.light);
   return { group, doors, top: r.top, cells: r.cells ?? (() => []), signs: r.signs ?? [] };
 }
@@ -1298,9 +1305,27 @@ export function cellItems(c: CellBox, products: number, seed: number): Item[] {
       }
       break;
     }
-    case "heap":
-      add({ shape: "sphere", x: c.x, y: bottomY + c.h * 0.15, z: c.z, sx: c.w, sy: c.h * 0.9, sz: c.d, tint: (rand() - 0.5) * 0.3 });
+    case "heap": {
+      if (!c.room) {
+        add({ shape: "sphere", x: c.x, y: bottomY + c.h * 0.15, z: c.z, sx: c.w, sy: c.h * 0.9, sz: c.d, tint: (rand() - 0.5) * 0.3 });
+        break;
+      }
+      // Panier ou caisse : un tas de deux couches, plus haut au milieu.
+      const nx = Math.min(8, Math.max(2, Math.round(c.w / 0.09)));
+      const nz = Math.min(4, Math.max(2, Math.round(c.d / 0.1)));
+      const r = Math.min(c.w / nx, c.d / nz, c.h * 0.6);
+      for (let k = 0; k < 2; k++) {
+        for (let i = 0; i < nx - k; i++) {
+          for (let j = 0; j < nz - k; j++) {
+            if (k && c.h < r * 1.5) continue;
+            const x = c.x + (c.w / nx) * (i + 0.5 + k * 0.5) - c.w / 2 + (rand() - 0.5) * r * 0.2;
+            const z = c.z + (c.d / nz) * (j + 0.5 + k * 0.5) - c.d / 2 + (rand() - 0.5) * r * 0.2;
+            add({ shape: "sphere", x, y: bottomY + r * (0.5 + k * 0.62), z, sx: r * 1.08, sy: r, sz: r * 1.08, tint: (rand() - 0.5) * 0.35 });
+          }
+        }
+      }
       break;
+    }
     case "tag":
       add({ shape: "box", x: c.x, y: c.y, z: c.z, sx: c.w, sy: c.h, sz: c.d, tint: 0 });
       break;
@@ -1330,6 +1355,7 @@ export function cellItems(c: CellBox, products: number, seed: number): Item[] {
       }
     }
   }
+  if (c.tilt) for (const it of out) it.y -= Math.tan(c.tilt) * (it.z - c.z);
   return out;
 }
 

@@ -193,7 +193,7 @@ try {
   await rpc("license_import", { text: await testLicense(lic.pc_id) });
   const coca = await rpc("save_product", { id: null, input: { name: "Coca-Cola 33 cl", purchase_price: 300, sale_price: 500, initial_stock: 48 } });
   check("base SQLite du téléphone : produit créé avec un code-barres", coca?.id > 0 && !!coca?.barcode, coca?.barcode);
-  // Seule une caissière encaisse : connexion de la caissière de l'équipe par défaut, vente, puis retour à l'administrateur.
+  // La caissière encaisse : connexion de la caissière de l'équipe par défaut, vente, puis retour à l'administrateur.
   const caisse = team.find((m) => m.role === "cashier");
   check("équipe par défaut : une caissière avec son PIN", !!caisse?.pin, team.map((m) => m.username).join(", "));
   if (caisse) await rpc("login", { username: caisse.username, pin: caisse.pin });

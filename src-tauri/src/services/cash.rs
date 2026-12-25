@@ -167,20 +167,9 @@ pub fn current_session(conn: &Connection, user: &SessionUser) -> AppResult<Optio
     }
 }
 
-/// Sécurité : seuls les comptes « caissier » ouvrent une caisse et encaissent.
-/// Les comptes gestionnaire et administrateur (plus sensibles en cas de fuite) ne vendent pas.
-pub fn ensure_cashier(user: &SessionUser) -> AppResult<()> {
-    if user.role != "cashier" {
-        return invalid(
-            "Seuls les comptes caissier peuvent ouvrir une caisse et encaisser. \
-             Créez un compte caissier dans « Utilisateurs » et connectez-vous avec lui pour vendre.",
-        );
-    }
-    Ok(())
-}
-
+/// Ouvre la caisse de la personne connectée. Tous les rôles vendent (0.47) : un patron seul n'a qu'un compte.
+/// Chacun a sa propre caisse : fond, écart et rapport Z restent à son nom.
 pub fn open(conn: &Connection, user: &SessionUser, opening_amount: i64) -> AppResult<CashSession> {
-    ensure_cashier(user)?;
     if opening_amount < 0 {
         return invalid("Le fond de caisse ne peut pas être négatif.");
     }
