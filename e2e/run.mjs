@@ -1009,7 +1009,17 @@ try {
 
     await pc.goto(`${SRV}/#/sales`);
     await pc.locator("table.table tbody tr").first().dblclick({ timeout: 45_000 });
-    await pc.locator(".modal").getByRole("button", { name: "Envoyer par WhatsApp" }).click({ timeout: 45_000 });
+    const sendTicket = pc.locator(".modal").getByRole("button", { name: "Envoyer par WhatsApp" });
+    await sendTicket.waitFor({ timeout: 45_000 });
+    await pc.waitForTimeout(400);
+    // Boutons du bas de la fenêtre : aucun ne dépasse sur les côtés.
+    const outside = await pc.evaluate(() => {
+      const box = document.querySelector(".modal").getBoundingClientRect();
+      return [...document.querySelectorAll(".modal-footer button")].filter((b) => { const r = b.getBoundingClientRect(); return r.left < box.left || r.right > box.right; }).map((b) => b.textContent.trim());
+    });
+    check("fiche de vente : tous les boutons dans la fenêtre", outside.length === 0, outside.join(", "));
+    await shot(pc, "46-fiche-vente.png");
+    await sendTicket.click();
     await seen(pc, "ticket prêt pour WhatsApp", "TOTAL");
     await shot(pc, "46-ticket-whatsapp.png");
     await pc.keyboard.press("Escape");

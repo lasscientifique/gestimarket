@@ -362,7 +362,7 @@ textarea { resize: vertical; }
 .modal-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid var(--border); }
 .modal-header h2 { font-size: 17px; display: flex; align-items: center; gap: 8px; }
 .modal-body { padding: 18px 20px; overflow-y: auto; }
-.modal-footer { display: flex; justify-content: flex-end; align-items: center; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--border); background: var(--surface-2); border-radius: 0 0 16px 16px; }
+.modal-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--border); background: var(--surface-2); border-radius: 0 0 16px 16px; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { transform: translateY(8px) scale(0.985); opacity: 0; } }
 .toasts { position: fixed; right: 20px; bottom: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 100; }
@@ -1270,7 +1270,6 @@ a.auth-hero-foot:hover { opacity: 1; text-decoration: underline; }
   .pay-head, .pay-entry { grid-template-columns: minmax(0, 1fr); }
   .pay-total strong { font-size: 26px; }
   .method-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .modal-footer { flex-wrap: wrap; }
   .modal-footer .btn { flex: 1 1 auto; justify-content: center; }
   .modal-footer > .small.spacer { flex: 1 0 100%; }
   .modal { width: 100% !important; max-width: 100% !important; max-height: 94dvh; border-radius: 18px 18px 0 0 !important; padding-bottom: env(safe-area-inset-bottom); }
