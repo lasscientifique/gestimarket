@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::db::{self, Query};
 use crate::error::{invalid, AppResult};
-use crate::services::{audit, cash, loyalty, sales};
+use crate::services::{audit, cash, loyalty, sales, suppliers};
 use crate::state::SessionUser;
 
 // ───────────────────────────── Fournisseurs ─────────────────────────────
@@ -21,6 +21,11 @@ pub struct Supplier {
     pub created_at: String,
     pub product_count: i64,
     pub purchases_total: i64,
+    /// Ce que la boutique lui doit, ou l'avance déjà payée.
+    pub owed: i64,
+    pub advance: i64,
+    /// Prochaine date de paiement prévue (peut être dépassée).
+    pub next_due: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -38,6 +43,7 @@ pub fn list_suppliers(conn: &Connection, search: Option<String>) -> AppResult<Ve
         "SELECT s.id, s.name, s.contact, s.phone, s.email, s.address, s.notes, s.active, s.created_at,
                 (SELECT COUNT(*) FROM products p WHERE p.supplier_id = s.id AND p.active = 1),
                 (SELECT COALESCE(SUM(total), 0) FROM purchases pu WHERE pu.supplier_id = s.id)
+                  - (SELECT COALESCE(SUM(total), 0) FROM purchase_returns pr WHERE pr.supplier_id = s.id)
          FROM suppliers s",
     );
     q.and("s.active = 1", vec![]);
@@ -60,9 +66,20 @@ pub fn list_suppliers(conn: &Connection, search: Option<String>) -> AppResult<Ve
             created_at: r.get(8)?,
             product_count: r.get(9)?,
             purchases_total: r.get(10)?,
+            owed: 0,
+            advance: 0,
+            next_due: None,
         })
     })?;
-    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    let mut list = rows.collect::<Result<Vec<_>, _>>()?;
+    let accounts = suppliers::accounts(conn, None)?;
+    for s in list.iter_mut() {
+        if let Some(a) = accounts.get(&s.id) {
+            (s.owed, s.advance) = (a.owed, a.advance);
+            s.next_due = a.charges.iter().filter(|c| c.left > 0).filter_map(|c| c.due_on.clone()).min();
+        }
+    }
+    Ok(list)
 }
 
 pub fn save_supplier(conn: &Connection, user: &SessionUser, id: Option<i64>, input: SupplierInput) -> AppResult<i64> {
@@ -99,6 +116,13 @@ pub fn save_supplier(conn: &Connection, user: &SessionUser, id: Option<i64>, inp
 
 pub fn archive_supplier(conn: &Connection, user: &SessionUser, id: i64) -> AppResult<()> {
     let name: String = conn.query_row("SELECT name FROM suppliers WHERE id = ?1", [id], |r| r.get(0))?;
+    let account = suppliers::account(conn, id)?;
+    if account.owed > 0 {
+        return invalid("Vous devez encore de l'argent à ce fournisseur : payez-le avant de l'archiver.");
+    }
+    if account.advance > 0 {
+        return invalid("Ce fournisseur garde une avance de la boutique : utilisez-la ou faites-la rembourser avant de l'archiver.");
+    }
     conn.execute("UPDATE suppliers SET active = 0 WHERE id = ?1", [id])?;
     audit::log(conn, user, "Archivage de fournisseur", "supplier", Some(id), name)?;
     Ok(())

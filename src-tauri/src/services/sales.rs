@@ -733,7 +733,7 @@ pub fn create_sale_approved(
             return invalid("Les quantités doivent être supérieures à zéro.");
         }
         // Article libre : vendu sans fiche produit, au prix tapé en caisse, sans mouvement de stock.
-        // Son prix d'achat est inconnu : sa marge n'est pas comptée (coût = montant vendu).
+        // Son prix d'achat est inconnu : sa marge n'est pas comptée (coût = montant vendu hors TVA).
         if let Some(price) = item.free_price {
             if !(1..=FREE_PRICE_MAX).contains(&price) {
                 return invalid("Le prix de l'article libre doit être supérieur à zéro.");
@@ -764,12 +764,12 @@ pub fn create_sale_approved(
                 unit: "pce".to_string(),
                 quantity: qty,
                 unit_price: price,
-                unit_cost: price,
+                unit_cost: ((price as f64 * 100.0 / (100.0 + default_tax)).round() as i64).max(1),
                 discount,
                 tax_rate: default_tax,
                 total,
                 tax,
-                cost: total,
+                cost: total - tax,
                 track_stock: false,
                 base_quantity: qty,
                 packaging_id: None,

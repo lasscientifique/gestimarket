@@ -239,6 +239,9 @@ fn purchase_increases_stock_with_weighted_average_cost() {
             note: None,
             update_costs: Some(true),
             new_sale_prices: Some(vec![(p, 250)]),
+            payment: None,
+            invoice_number: None,
+            due_on: None,
         },
     )
     .unwrap();
@@ -283,7 +286,7 @@ fn cash_session_close_computes_difference() {
     cash::open(&conn, &caisse, 5000).unwrap();
     sales::create_sale(&mut conn, &caisse, sale_input(vec![(p, 4.0)], "cash", 1000, None)).unwrap();
     sales::create_sale(&mut conn, &caisse, sale_input(vec![(p, 2.0)], "mobile_money", 500, None)).unwrap();
-    cash::add_movement(&conn, &caisse, cash::CashMovementInput { kind: "out".into(), amount: 2000, reason: "Achat sacs".into() }).unwrap();
+    cash::add_movement(&conn, &caisse, cash::CashMovementInput { kind: "out".into(), amount: 2000, reason: "Achat sacs".into(), ..Default::default() }).unwrap();
     let closed = cash::close(&conn, &caisse, cash::CloseInput { counted_amount: 3900, note: None }).unwrap();
     assert_eq!(closed.expected_amount, Some(4000));
     assert_eq!(closed.difference, Some(-100));
@@ -298,9 +301,9 @@ fn reports_and_barcodes() {
     let p = product(&mut conn, &admin, "Café", 1000, 1500, 10.0);
     cash::open(&conn, &caisse, 0).unwrap();
     sales::create_sale(&mut conn, &caisse, sale_input(vec![(p, 2.0)], "card", 3000, None)).unwrap();
-    let dash = reports::dashboard(&conn).unwrap();
+    let dash = reports::dashboard(&conn, &admin).unwrap();
     assert_eq!(dash.today_revenue, 3000);
-    assert_eq!(dash.today_margin, 1000);
+    assert_eq!(dash.today_margin, 542, "3 000 − 458 de TVA − 2 000 d'achat");
     assert_eq!(dash.daily.len(), 14);
     let today = chrono::Local::now().format("%Y-%m-%d").to_string();
     let report = reports::sales_report(&conn, &today, &today).unwrap();
@@ -560,7 +563,7 @@ fn images_are_stored_and_cleaned_up() {
     catalog::save_product(&mut conn, &admin, Some(p), edit(Some(b))).unwrap();
     assert!(media::get(&conn, a).unwrap().is_none(), "l'ancienne photo est supprimée");
     // Produit qui périme aujourd'hui → alerte au tableau de bord.
-    let dash = reports::dashboard(&conn).unwrap();
+    let dash = reports::dashboard(&conn, &admin).unwrap();
     assert_eq!(dash.expiring.len(), 1);
     assert_eq!(dash.expiring[0].days_left, 0);
 }
@@ -584,7 +587,7 @@ fn migration_from_version_1_keeps_existing_data() {
     .unwrap();
     db::migrate_for_test(&conn).unwrap();
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-    assert_eq!(count("PRAGMA user_version"), 22);
+    assert_eq!(count("PRAGMA user_version"), 23);
     assert_eq!(count("SELECT COUNT(*) FROM sales"), 3);
     assert_eq!(count("SELECT COUNT(*) FROM sale_items"), 2, "pas de suppression en cascade");
     assert_eq!(count("SELECT COUNT(*) FROM sale_payments"), 2);
@@ -1158,7 +1161,7 @@ fn migration_6_turns_blocs_into_plan_fixtures() {
     .unwrap();
     db::migrate_for_test(&conn).unwrap();
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-    assert_eq!(count("PRAGMA user_version"), 22);
+    assert_eq!(count("PRAGMA user_version"), 23);
     assert_eq!(count("SELECT COUNT(*) FROM pragma_foreign_key_check"), 0);
     assert_eq!(count("SELECT COUNT(*) FROM fixtures"), 2);
     // Bloc A : 2 étages × 2 cases (la case manquante de l'étage 2 est créée).
@@ -1491,7 +1494,7 @@ fn migration_to_pin_only_staff() {
     .unwrap();
     db::migrate_for_test(&conn).unwrap();
     let count = |sql: &str| -> i64 { conn.query_row(sql, [], |r| r.get(0)).unwrap() };
-    assert_eq!(count("PRAGMA user_version"), 22);
+    assert_eq!(count("PRAGMA user_version"), 23);
     // Plus de mot de passe, sauf pour l'administrateur qui n'a pas encore de PIN.
     assert_eq!(count("SELECT COUNT(*) FROM users WHERE password_hash <> ''"), 1);
     assert_eq!(count("SELECT internet_access FROM users WHERE id = 1"), 1);
@@ -1770,7 +1773,7 @@ fn returns_are_deducted_from_reports_and_dashboard() {
     let item = |name: &str| sale.items.iter().find(|i| i.product_name.starts_with(name)).unwrap().id;
     let today = chrono::Local::now().format("%Y-%m-%d").to_string();
     let before = reports::sales_report(&conn, &today, &today).unwrap();
-    assert_eq!((before.gross_sales, before.revenue, before.margin, before.returns_count), (9400, 9400, 1600, 0));
+    assert_eq!((before.gross_sales, before.revenue, before.margin, before.returns_count), (9400, 9400, 166, 0));
 
     // Binta rend à sa caisse des articles vendus par Awa : 1 riz remis en rayon, 1 huile abîmée.
     let ret = returns::create_return(&mut conn, &binta, &admin, returns::ReturnInput {
@@ -1787,21 +1790,21 @@ fn returns_are_deducted_from_reports_and_dashboard() {
 
     let r = reports::sales_report(&conn, &today, &today).unwrap();
     assert_eq!((r.gross_sales, r.returns_count, r.returns_total, r.revenue, r.sales_count), (9400, 1, 4700, 4700, 1));
-    // Riz : marge de 500 retirée ; huile abîmée : tout le prix rendu est perdu.
-    assert_eq!((r.margin, r.cost_total, r.damaged_cost), (1600 - 500 - 1200, 7800 - 3000, 900));
+    // Marges hors TVA (18 %). Riz : son coût revient en rayon ; huile abîmée : tout le prix rendu est perdu.
+    assert_eq!((r.margin, r.cost_total, r.damaged_cost), (166 - (4700 - 717 - 3000), 7800 - 3000, 900));
     assert_eq!(r.tax_total, sale.tax_total - ret.tax_total);
     // Encaissements bruts, argent rendu à côté.
     assert_eq!(r.by_payment.iter().map(|b| (b.label.as_str(), b.amount)).collect::<Vec<_>>(), vec![("cash", 9400)]);
     assert_eq!(r.refunds.iter().map(|b| (b.label.as_str(), b.count, b.amount)).collect::<Vec<_>>(), vec![("cash", 1, 4700)]);
     // Le retour est retiré à celle qui avait vendu ; chaque tableau retombe sur le total net.
-    assert_eq!(r.by_user.iter().map(|b| (b.label.as_str(), b.count, b.amount, b.margin)).collect::<Vec<_>>(), vec![("Caissière Test", 1, 4700, -100)]);
-    assert_eq!((r.by_category.iter().map(|b| b.amount).sum::<i64>(), r.by_category.iter().map(|b| b.margin).sum::<i64>()), (4700, -100));
-    assert_eq!((r.by_day[0].revenue, r.by_day[0].margin, r.by_day[0].count), (4700, -100, 1));
+    assert_eq!(r.by_user.iter().map(|b| (b.label.as_str(), b.count, b.amount, b.margin)).collect::<Vec<_>>(), vec![("Caissière Test", 1, 4700, -817)]);
+    assert_eq!((r.by_category.iter().map(|b| b.amount).sum::<i64>(), r.by_category.iter().map(|b| b.margin).sum::<i64>()), (4700, -817));
+    assert_eq!((r.by_day[0].revenue, r.by_day[0].margin, r.by_day[0].count), (4700, -817, 1));
     let top = |id: i64| r.top_products.iter().find(|p| p.product_id == id).map(|p| (p.quantity, p.revenue, p.margin));
-    assert_eq!((top(riz), top(huile)), (Some((1.0, 3500, 500)), Some((1.0, 1200, -600))));
+    assert_eq!((top(riz), top(huile)), (Some((1.0, 3500, -34)), Some((1.0, 1200, -783))));
 
-    let d = reports::dashboard(&conn).unwrap();
-    assert_eq!((d.today_revenue, d.today_margin, d.today_count, d.today_returns), (4700, -100, 1, 4700));
+    let d = reports::dashboard(&conn, &admin).unwrap();
+    assert_eq!((d.today_revenue, d.today_margin, d.today_count, d.today_returns), (4700, -817, 1, 4700));
     assert_eq!((d.month_revenue, d.month_returns, d.daily[13].revenue), (4700, 4700, 4700));
     assert_eq!((d.today_payments[0].amount, d.today_refunds[0].amount), (9400, 4700));
     let map = plan::sales_map(&conn, &today, &today).unwrap();
@@ -1821,7 +1824,7 @@ fn returns_are_deducted_from_reports_and_dashboard() {
     product(&mut conn, &admin, "Farine 1 kg", 400, 500, 0.0);
     cash::close(&conn, &binta, cash::CloseInput { counted_amount: 5000, note: None }).unwrap();
     let b = reports::day_summary(&conn, &today).unwrap();
-    assert_eq!((b.gross_sales, b.returns_total, b.revenue, b.margin, b.sales_count, b.returns_count), (9400, 4700, 4700, -100, 1, 1));
+    assert_eq!((b.gross_sales, b.returns_total, b.revenue, b.margin, b.sales_count, b.returns_count), (9400, 4700, 4700, -817, 1, 1));
     assert_eq!((b.closed_sessions, b.cash_difference, b.open_sessions), (1, -300, 1));
     assert_eq!((b.out_of_stock_count, b.out_of_stock.clone()), (1, vec!["Farine 1 kg".to_string()]));
     assert!(reports::day_summary(&conn, "hier").is_err());
@@ -1830,13 +1833,13 @@ fn returns_are_deducted_from_reports_and_dashboard() {
     conn.execute("UPDATE sales SET created_at = datetime(created_at, '-1 day') WHERE id = ?1", [sale.id]).unwrap();
     let yesterday = (chrono::Local::now().date_naive() - chrono::Duration::days(1)).to_string();
     let y = reports::sales_report(&conn, &yesterday, &yesterday).unwrap();
-    assert_eq!((y.revenue, y.margin, y.returns_total), (9400, 1600, 0));
+    assert_eq!((y.revenue, y.margin, y.returns_total), (9400, 166, 0));
     let t = reports::sales_report(&conn, &today, &today).unwrap();
-    assert_eq!((t.gross_sales, t.revenue, t.margin, t.sales_count), (0, -4700, -1700, 0));
+    assert_eq!((t.gross_sales, t.revenue, t.margin, t.sales_count), (0, -4700, -983, 0));
     assert!(t.top_products.is_empty());
     assert_eq!(t.by_user.iter().map(|b| (b.count, b.amount)).collect::<Vec<_>>(), vec![(0, -4700)]);
     let both = reports::sales_report(&conn, &yesterday, &today).unwrap();
-    assert_eq!((both.revenue, both.margin), (4700, -100));
+    assert_eq!((both.revenue, both.margin), (4700, -817));
 }
 
 /// Article libre rendu : son montant quitte les ventes, sans toucher la marge (jamais comptée).
@@ -2038,7 +2041,7 @@ fn plan_refuses_overlaps_and_shows_stock_and_sales() {
     let map = plan::sales_map(&conn, &today, &today).unwrap();
     assert_eq!((map.total, map.unplaced), (7600, 600));
     let s = map.fixtures.iter().find(|s| s.fixture_id == go1.id).unwrap();
-    assert_eq!((s.revenue, s.margin, s.quantity, s.products), (7000, 1000, 2.0, 1));
+    assert_eq!((s.revenue, s.margin, s.quantity, s.products), (7000, -68, 2.0, 1));
     assert!(plan::sales_map(&conn, "2026-13-01", &today).is_err());
     assert!(plan::sales_map(&conn, &today, "2020-01-01").is_err());
 }
@@ -2392,10 +2395,13 @@ fn perf_grosse_boutique() {
         assert_eq!(catalog::list_products(&conn, &f).unwrap().len(), 5000);
     });
     time("tableau de bord", 1500, &mut || {
-        reports::dashboard(&conn).unwrap();
+        reports::dashboard(&conn, &admin).unwrap();
     });
     time("rapport des 30 derniers jours", 1500, &mut || {
         reports::sales_report(&conn, &month_ago, &today).unwrap();
+    });
+    time("bénéfice de l'année", 3000, &mut || {
+        profit::report(&conn, &admin, &today[..4]).unwrap();
     });
     time("ventes du jour", 300, &mut || {
         let f = sales::SaleFilter { from: Some(today.clone()), to: Some(today.clone()), limit: Some(5000), ..Default::default() };
@@ -2518,13 +2524,13 @@ fn guided_inventory_counts_places_and_keeps_sales() {
 
     // Validation : les ventes faites depuis le comptage ne sont pas perdues.
     sell(&mut conn, riz);
-    let done = inventory::apply(&mut conn, &admin, admin.id, inv.id).unwrap();
+    let done = inventory::apply(&mut conn, &admin, admin.id, inv.id, false).unwrap();
     assert_eq!((stock(&conn, riz), stock(&conn, coca), stock(&conn, savon), stock(&conn, the), stock(&conn, sel)), (6.0, 18.0, 4.0, 0.0, 0.0));
     assert_eq!((done.inventory.status.as_str(), done.counted, done.exact, done.missing_value), ("applied", 4, 1, 9100));
     let moves = stock::list_movements(&conn, &stock::MovementFilter { product_id: Some(riz), ..Default::default() }).unwrap();
     assert!(moves.iter().any(|m| m.reference.as_deref() == Some(inv.number.as_str()) && m.quantity == -2.0));
     // Figé : ni nouvelle validation, ni nouveau comptage ; le rapport ne change plus.
-    assert!(inventory::apply(&mut conn, &admin, admin.id, inv.id).is_err());
+    assert!(inventory::apply(&mut conn, &admin, admin.id, inv.id, false).is_err());
     assert!(count(&mut conn, &caisse, riz, Some(go2), 1.0, false).is_err());
     assert!(inventory::cancel(&conn, &admin, inv.id).is_err());
     conn.execute("UPDATE products SET purchase_price = 1, stock = 99 WHERE id = ?1", [riz]).unwrap();
@@ -2551,13 +2557,13 @@ fn guided_inventory_variants_and_overlap() {
     for inv in [a.id, b.id] {
         inventory::count(&mut conn, &admin, inventory::CountInput { inventory_id: inv, product_id: robe, variant_id: Some(ids[0]), location_id: None, quantity: 1.0, add: false }).unwrap();
     }
-    inventory::apply(&mut conn, &admin, admin.id, a.id).unwrap();
+    inventory::apply(&mut conn, &admin, admin.id, a.id, false).unwrap();
     assert_eq!((variant_stock(&conn, robe, ids[0]), variant_stock(&conn, robe, ids[1])), (1.0, 2.0), "la taille L, non comptée, ne change pas");
     assert_eq!(catalog::get_product(&conn, robe).unwrap().stock, 3.0);
     // Le deuxième inventaire avait compté avant cette correction : à recompter, rien à appliquer.
     let r = inventory::review(&conn, b.id).unwrap();
     assert_eq!(r.lines.iter().filter(|l| l.status == "recount").count(), 1);
-    assert!(inventory::apply(&mut conn, &admin, admin.id, b.id).is_err());
+    assert!(inventory::apply(&mut conn, &admin, admin.id, b.id, false).is_err());
     assert_eq!(variant_stock(&conn, robe, ids[0]), 1.0);
 }
 
@@ -2715,6 +2721,9 @@ fn couleurs_et_tailles_stock_ventes_retours_receptions() {
         note: None,
         update_costs: Some(false),
         new_sale_prices: None,
+        payment: None,
+        invoice_number: None,
+        due_on: None,
     };
     let purchase = purchases::create_purchase(&mut conn, &admin, reception).unwrap();
     assert_eq!(purchase.items[0].product_name, "Robe wax (Rouge, M)");
@@ -3281,4 +3290,336 @@ fn aide_gratuite_trouve_la_bonne_fiche() {
     assert!(first("printer does not work", "en").contains("printer"));
     assert!(first("cancel a sale", "en").contains("Cancel"));
     assert!(crate::shop_ai::guide("xyzxyz", "fr", 3).is_empty());
+}
+
+// ───────────────────────────── L'argent de la boutique (0.47) ─────────────────────────────
+
+fn gerant(conn: &Connection, admin: &SessionUser) -> SessionUser {
+    let id = users::create(conn, admin, users::UserInput {
+        username: Some("gerant".into()), full_name: "Gérant Test".into(), role: "manager".into(), active: Some(true), pin: Some("5937".into()), internet_access: None,
+    }).unwrap();
+    SessionUser { id, username: "gerant".into(), full_name: "Gérant Test".into(), role: "manager".into(), has_pin: true, lang: None }
+}
+
+fn expense_type(conn: &Connection, code: &str) -> i64 {
+    conn.query_row("SELECT id FROM expense_types WHERE code = ?1", [code], |r| r.get(0)).unwrap()
+}
+
+fn expense(type_id: i64, amount: i64, source: &str) -> expenses::ExpenseInput {
+    expenses::ExpenseInput {
+        type_id, amount, spent_on: None, first_month: None, months: None, source: source.into(), note: None, photo: None, model_id: None, remind: false,
+    }
+}
+
+fn till_out(purpose: &str, amount: i64) -> cash::CashMovementInput {
+    cash::CashMovementInput { kind: "out".into(), amount, purpose: Some(purpose.into()), ..Default::default() }
+}
+
+fn supplier_named(conn: &Connection, admin: &SessionUser, name: &str) -> i64 {
+    partners::save_supplier(conn, admin, None, partners::SupplierInput { name: name.into(), contact: None, phone: None, email: None, address: None, notes: None }).unwrap()
+}
+
+fn reception(supplier_id: Option<i64>, product_id: i64, quantity: f64, unit_cost: i64, paid: Option<i64>) -> purchases::PurchaseInput {
+    purchases::PurchaseInput {
+        supplier_id,
+        items: vec![purchases::PurchaseItemInput { product_id, quantity, unit_cost, expiry_date: None, variant_id: None }],
+        note: None,
+        update_costs: Some(false),
+        new_sale_prices: None,
+        payment: paid.map(|amount| purchases::PaidInput { amount, source: Some("safe".into()) }),
+        invoice_number: None,
+        due_on: None,
+    }
+}
+
+/// Un mois calculé à la main : seules les vraies charges diminuent le bénéfice, et l'argent du tiroir ne sort qu'une fois.
+#[test]
+fn monthly_profit_computed_by_hand() {
+    let (mut conn, admin) = setup();
+    let awa = cashier(&conn, &admin);
+    let boss = gerant(&conn, &admin);
+    let month = expenses::this_month();
+    // 5 900 F dont 900 de TVA, acheté 4 000 : 1 000 F de marge hors TVA.
+    let riz = product(&mut conn, &admin, "Riz 5kg", 4000, 5900, 10.0);
+    let grossiste = supplier_named(&conn, &admin, "Grossiste Badala");
+    let session = cash::open(&conn, &awa, 10_000).unwrap().id;
+    sales::create_sale(&mut conn, &awa, sale_input(vec![(riz, 3.0)], "cash", 17_700, None)).unwrap();
+    stock::adjust(&mut conn, &admin, stock::AdjustInput { product_id: riz, mode: "remove".into(), quantity: 1.0, kind: "loss".into(), note: None, variant_id: None }).unwrap();
+    // Le prix d'achat change ensuite : la perte garde sa valeur du jour.
+    conn.execute("UPDATE products SET purchase_price = 9000 WHERE id = ?1", [riz]).unwrap();
+
+    // Sorties du tiroir : une dépense, un fournisseur, un versement et un retrait.
+    let mut transport = till_out("expense", 500);
+    transport.type_id = Some(expense_type(&conn, "transport"));
+    transport.reason = "Taxi moto".into();
+    cash::add_movement(&conn, &awa, transport).unwrap();
+    let mut paid = till_out("supplier", 700);
+    paid.supplier_id = Some(grossiste);
+    cash::add_movement(&conn, &awa, paid).unwrap();
+    cash::add_movement(&conn, &awa, till_out("bank", 1000)).unwrap();
+    cash::add_movement(&conn, &awa, till_out("owner", 2000)).unwrap();
+    assert!(cash::add_movement(&conn, &awa, till_out("expense", 100)).is_err(), "type obligatoire");
+    assert!(cash::add_movement(&conn, &awa, till_out("supplier", 100)).is_err(), "fournisseur obligatoire");
+    assert!(cash::add_movement(&conn, &awa, till_out("cadeau", 100)).is_err());
+    let reasons: Vec<String> = cash::list_movements(&conn, session).unwrap().into_iter().map(|m| m.reason).collect();
+    assert!(reasons.contains(&"Transport et carburant : Taxi moto".to_string()) && reasons.contains(&"Grossiste Badala".to_string()), "{reasons:?}");
+
+    // Loyer de 3 mois payé d'avance, salaire (privé), TVA reversée (hors bénéfice).
+    let mut rent = expense(expense_type(&conn, "rent"), 120_000, "bank");
+    rent.months = Some(3);
+    let rent = expenses::create(&mut conn, &boss, rent).unwrap();
+    assert_eq!((rent.number.as_str().starts_with('D'), rent.first_month.as_str(), rent.months), (true, month.as_str(), 3));
+    let salaries = expense(expense_type(&conn, "salaries"), 30_000, "mobile_money");
+    expenses::create(&mut conn, &admin, salaries).unwrap();
+    let vat = expense(expense_type(&conn, "vat"), 2700, "bank");
+    expenses::create(&mut conn, &admin, vat).unwrap();
+
+    // Rapport X : tout est sorti du tiroir une seule fois ; clôture avec 100 F de moins.
+    let x = zreport::build(&conn, session).unwrap();
+    assert_eq!((x["cash"]["cash_out"].as_i64(), x["cash"]["expected"].as_i64()), (Some(4200), Some(23_500)));
+    let detail: i64 = x["cash"]["cash_out_detail"].as_array().unwrap().iter().map(|d| d["amount"].as_i64().unwrap()).sum();
+    assert_eq!(detail, 4200);
+    cash::close(&conn, &awa, cash::CloseInput { counted_amount: 23_400, note: None }).unwrap();
+
+    let r = profit::report(&conn, &admin, &month).unwrap();
+    let f = &r.figures;
+    assert_eq!((f.revenue, f.tax_total, f.cost_total, f.gross_margin), (17_700, 2700, 12_000, 3000));
+    assert_eq!((f.losses, f.inventory, f.cash_difference, f.loyalty_used), (4000, 0, -100, 0));
+    assert_eq!((f.expenses_total, f.net), (500 + 40_000 + 30_000, 3000 - 4000 - 100 - 70_500));
+    assert_eq!(r.outside.iter().map(|t| (t.code.as_deref(), t.amount)).collect::<Vec<_>>(), vec![(Some("vat"), 2700)]);
+    assert_eq!(r.expenses.iter().map(|t| t.amount).collect::<Vec<_>>(), vec![40_000, 30_000, 500]);
+    assert_eq!((r.finished, r.unclassified_count, r.no_cost_count, r.free_total), (false, 0, 0, 0));
+    assert_eq!((r.suppliers_owed, r.suppliers_advance), (0, 700), "payé sans réception : une avance");
+    // La marge brute est celle des rapports, et l'année est la somme de ses mois.
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    assert_eq!(reports::sales_report(&conn, &format!("{month}-01"), &today).unwrap().margin, f.gross_margin);
+    let year = profit::report(&conn, &admin, &month[..4]).unwrap();
+    assert_eq!(year.months.iter().map(|m| m.figures.net).sum::<i64>(), year.figures.net);
+    assert_eq!(year.months.last().map(|m| m.month.clone()), Some(month.clone()));
+    assert!(profit::report(&conn, &admin, "2026-13").is_err() && profit::report(&conn, &admin, "tout").is_err());
+
+    // Le mois des dépenses : le gestionnaire ne voit pas le salaire, et il le sait.
+    let all = expenses::month(&conn, &admin, &month).unwrap();
+    assert_eq!((all.items.len(), all.paid_total, all.counted_total, all.private_hidden), (4, 153_200, 70_500, false));
+    let part = expenses::month(&conn, &boss, &month).unwrap();
+    assert_eq!((part.items.len(), part.paid_total, part.counted_total, part.private_hidden), (3, 123_200, 40_500, true));
+    assert!(part.by_type.iter().all(|t| t.code.as_deref() != Some("salaries")));
+    // Le mois prochain porte sa part du loyer, sans nouvelle sortie d'argent.
+    let next = expenses::month_name(expenses::month_index(&month).unwrap() + 1);
+    let after = expenses::month(&conn, &boss, &next).unwrap();
+    assert_eq!((after.items.len(), after.paid_total, after.counted_total), (1, 0, 40_000));
+    let day = reports::day_summary(&conn, &today).unwrap();
+    assert_eq!((day.expenses_count, day.expenses_total), (4, 153_200));
+}
+
+#[test]
+fn expense_rights_reminders_and_cancellation() {
+    let (mut conn, admin) = setup();
+    let awa = cashier(&conn, &admin);
+    let boss = gerant(&conn, &admin);
+    let (rent, salaries, transport) = (expense_type(&conn, "rent"), expense_type(&conn, "salaries"), expense_type(&conn, "transport"));
+    let this = expenses::month_index(&expenses::this_month()).unwrap();
+    let month = |k: i64| expenses::month_name(this + k);
+    assert_eq!((0..3).map(|k| expenses::share(100, 3, k)).sum::<i64>(), 100);
+    assert_eq!((expenses::share(100, 3, 3), expenses::share(100, 3, -1)), (0, 0));
+
+    // Types : privés cachés au gestionnaire, connus en caisse ; gérés par l'administrateur.
+    let codes = |u: &SessionUser| expenses::list_types(&conn, u, false).unwrap().into_iter().filter_map(|t| t.code).collect::<Vec<_>>();
+    assert!(codes(&admin).contains(&"salaries".to_string()) && codes(&awa).contains(&"salaries".to_string()));
+    assert!(!codes(&boss).contains(&"salaries".to_string()));
+    let mine = expenses::save_type(&conn, &admin, None, expenses::TypeInput { name: "Gardien".into(), private: true, active: None }).unwrap();
+    assert!(expenses::save_type(&conn, &admin, None, expenses::TypeInput { name: "gardien".into(), private: false, active: None }).is_err(), "nom déjà pris");
+    expenses::save_type(&conn, &admin, Some(mine), expenses::TypeInput { name: "Gardien".into(), private: true, active: Some(false) }).unwrap();
+    assert!(expenses::create(&mut conn, &admin, expense(mine, 100, "safe")).is_err(), "type désactivé");
+
+    // Refus : type privé pour un gestionnaire, argent du tiroir, date future, montant nul, trop de mois.
+    assert!(expenses::create(&mut conn, &boss, expense(salaries, 100, "safe")).is_err());
+    assert!(expenses::create(&mut conn, &admin, expense(rent, 100, "till")).is_err());
+    assert!(expenses::create(&mut conn, &admin, expense(rent, 0, "safe")).is_err());
+    let tomorrow = (chrono::Local::now().date_naive() + chrono::Duration::days(1)).to_string();
+    assert!(expenses::create(&mut conn, &admin, expenses::ExpenseInput { spent_on: Some(tomorrow), ..expense(rent, 100, "safe") }).is_err());
+    assert!(expenses::create(&mut conn, &admin, expenses::ExpenseInput { months: Some(61), ..expense(rent, 100, "safe") }).is_err());
+
+    // Rappel : rien ce mois-ci, à enregistrer le mois suivant, au dernier montant payé.
+    expenses::create(&mut conn, &boss, expenses::ExpenseInput { remind: true, ..expense(rent, 50_000, "safe") }).unwrap();
+    assert!(expenses::reminders(&conn, &boss, &month(0)).unwrap().is_empty());
+    let todo = expenses::reminders(&conn, &boss, &month(1)).unwrap();
+    assert_eq!(todo.iter().map(|r| (r.type_id, r.amount)).collect::<Vec<_>>(), vec![(rent, 50_000)]);
+    let answer = expenses::ExpenseInput { model_id: Some(todo[0].model_id), first_month: Some(month(1)), months: Some(2), ..expense(rent, 110_000, "bank") };
+    expenses::create(&mut conn, &boss, answer).unwrap();
+    assert!(expenses::reminders(&conn, &boss, &month(2)).unwrap().is_empty(), "deux mois couverts");
+    let later = expenses::reminders(&conn, &boss, &month(3)).unwrap();
+    assert_eq!((later[0].amount, later[0].months), (110_000, 2));
+    expenses::stop_reminder(&conn, &boss, later[0].model_id).unwrap();
+    assert!(expenses::reminders(&conn, &boss, &month(3)).unwrap().is_empty());
+    let salary = expenses::create(&mut conn, &admin, expenses::ExpenseInput { remind: true, ..expense(salaries, 30_000, "safe") }).unwrap();
+    assert!(expenses::reminders(&conn, &boss, &month(1)).unwrap().is_empty(), "salaire caché au gestionnaire");
+    assert_eq!(expenses::reminders(&conn, &admin, &month(1)).unwrap().len(), 1);
+
+    // Une dépense cachée ne se lit, ne se change et ne s'annule pas en devinant son numéro.
+    let edit = |type_id: i64| expenses::ExpenseUpdate { type_id, first_month: None, months: Some(2), note: Some("Août et septembre".into()) };
+    assert!(expenses::photo(&conn, &boss, salary.id).is_err());
+    assert!(expenses::update(&conn, &boss, salary.id, edit(rent)).is_err());
+    assert!(expenses::cancel(&mut conn, &boss, salary.id, "Erreur").is_err());
+    assert_eq!(expenses::update(&conn, &admin, salary.id, edit(salaries)).unwrap().months, 2);
+
+    // Le reçu en photo n'est jamais servi comme une photo de produit, et n'est pas nettoyé.
+    let photo = expenses::PhotoInput { mime: "image/png".into(), data: "iVBORw0KGgo=".into() };
+    let e = expenses::create(&mut conn, &boss, expenses::ExpenseInput { photo: Some(photo), ..expense(transport, 1500, "safe") }).unwrap();
+    let id: i64 = conn.query_row("SELECT photo_id FROM expenses WHERE id = ?1", [e.id], |r| r.get(0)).unwrap();
+    assert!(e.has_photo && media::get(&conn, id).unwrap().is_none());
+    media::cleanup(&conn, Some(id)).unwrap();
+    assert_eq!(expenses::photo(&conn, &boss, e.id).unwrap().as_deref(), Some("data:image/png;base64,iVBORw0KGgo="));
+
+    // Payée avec le tiroir : l'argent revient si la caisse est ouverte ; clôturée, elle ne s'annule plus.
+    cash::open(&conn, &awa, 5000).unwrap();
+    let from_till = |amount: i64| cash::CashMovementInput { type_id: Some(transport), ..till_out("expense", amount) };
+    let expected = |conn: &Connection| cash::current_session(conn, &awa).unwrap().unwrap().expected_now;
+    cash::add_movement(&conn, &awa, from_till(400)).unwrap();
+    assert_eq!(expected(&conn), 4600);
+    let last = |conn: &Connection| -> i64 { conn.query_row("SELECT MAX(id) FROM expenses", [], |r| r.get(0)).unwrap() };
+    let first = last(&conn);
+    assert!(expenses::cancel(&mut conn, &boss, first, " ").is_err(), "motif obligatoire");
+    let done = expenses::cancel(&mut conn, &boss, first, "Tapée deux fois").unwrap();
+    assert!(done.cancelled_at.is_some() && !done.can_cancel);
+    assert_eq!(expected(&conn), 5000);
+    assert!(expenses::cancel(&mut conn, &boss, first, "Encore").is_err());
+    cash::add_movement(&conn, &awa, from_till(300)).unwrap();
+    let second = last(&conn);
+    cash::close(&conn, &awa, cash::CloseInput { counted_amount: 4700, note: None }).unwrap();
+    assert!(expenses::cancel(&mut conn, &boss, second, "Trop tard").is_err());
+
+    // Anciennes sorties sans usage : classées par l'administrateur, une seule fois.
+    cash::open(&conn, &awa, 5000).unwrap();
+    for (amount, reason) in [(250, "Sachets"), (900, "Grossiste")] {
+        cash::add_movement(&conn, &awa, cash::CashMovementInput { kind: "out".into(), amount, reason: reason.into(), ..Default::default() }).unwrap();
+    }
+    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let outs = expenses::unclassified(&conn, &today, &today).unwrap();
+    assert_eq!(outs.iter().map(|o| o.amount).collect::<Vec<_>>(), vec![900, 250]);
+    let classify = |i: usize, purpose: &str, type_id: Option<i64>| expenses::ClassifyInput { movement_id: outs[i].id, purpose: purpose.into(), type_id, months: None };
+    assert!(expenses::classify(&mut conn, &admin, classify(1, "expense", None)).is_err());
+    expenses::classify(&mut conn, &admin, classify(1, "expense", Some(transport))).unwrap();
+    expenses::classify(&mut conn, &admin, classify(0, "supplier", None)).unwrap();
+    assert!(expenses::classify(&mut conn, &admin, classify(0, "bank", None)).is_err());
+    assert!(expenses::unclassified(&conn, &today, &today).unwrap().is_empty());
+    let noted: (i64, String) = conn.query_row("SELECT amount, note FROM expenses ORDER BY id DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+    assert_eq!(noted, (250, "Sachets".to_string()));
+}
+
+#[test]
+fn supplier_debts_payments_and_returns() {
+    let (mut conn, admin) = setup();
+    let awa = cashier(&conn, &admin);
+    let boss = gerant(&conn, &admin);
+    let riz = product(&mut conn, &admin, "Riz 5kg", 1000, 1500, 5.0);
+    let g = supplier_named(&conn, &admin, "Grossiste Badala");
+    let day = |n: i64| (chrono::Local::now().date_naive() + chrono::Duration::days(n)).to_string();
+    let entry = |kind: &str, amount: i64, source: Option<&str>| suppliers::EntryInput {
+        supplier_id: g, kind: kind.into(), amount, source: source.map(String::from), due_on: None, note: None,
+    };
+    let solde = |conn: &Connection| { let a = suppliers::account(conn, g).unwrap(); (a.owed, a.advance) };
+    let net = |conn: &Connection| profit::report(conn, &admin, &expenses::this_month()).unwrap().figures.net;
+
+    // Ancien appareil : la réception reste considérée comme payée. Sans fournisseur : tout payer.
+    let old = purchases::create_purchase(&mut conn, &boss, reception(Some(g), riz, 1.0, 1000, None)).unwrap();
+    assert_eq!((old.on_account, old.left, solde(&conn)), (false, 0, (0, 0)));
+    assert!(purchases::create_purchase(&mut conn, &boss, reception(None, riz, 1.0, 1000, Some(500))).is_err());
+    assert!(!purchases::create_purchase(&mut conn, &boss, reception(None, riz, 1.0, 1000, Some(1000))).unwrap().on_account);
+    assert!(purchases::create_purchase(&mut conn, &boss, reception(Some(g), riz, 1.0, 1000, Some(1001))).is_err());
+
+    // Dette de départ en retard, puis réception de 10 000 F payée en partie.
+    let opening = suppliers::EntryInput { due_on: Some(day(-1)), ..entry("opening", 50_000, None) };
+    suppliers::add_entry(&mut conn, &boss, opening).unwrap();
+    assert!(suppliers::add_entry(&mut conn, &boss, entry("opening", 1, None)).is_err(), "une seule dette de départ");
+    let mut first = reception(Some(g), riz, 10.0, 1000, Some(4000));
+    first.due_on = Some(day(5));
+    first.invoice_number = Some("F-118".into());
+    let first = purchases::create_purchase(&mut conn, &boss, first).unwrap();
+    assert_eq!((first.left, first.invoice_number.as_deref(), solde(&conn)), (6000, Some("F-118"), (56_000, 0)));
+    let due = suppliers::due(&conn).unwrap();
+    assert_eq!((due.owed, due.late_count, due.late_total, due.soon_count, due.soon_total), (56_000, 1, 50_000, 1, 6000));
+    assert!(due.items[0].late && due.items[0].purchase_id.is_none() && due.items[1].purchase_id == Some(first.id));
+    assert!(partners::archive_supplier(&conn, &admin, g).is_err());
+
+    // Payer : la plus vieille dette d'abord ; le bénéfice ne bouge pas.
+    let before = net(&conn);
+    assert!(suppliers::add_entry(&mut conn, &boss, entry("payment", 100, Some("till"))).is_err());
+    suppliers::add_entry(&mut conn, &boss, entry("payment", 52_000, Some("bank"))).unwrap();
+    assert_eq!((purchases::get_purchase(&conn, first.id).unwrap().left, solde(&conn)), (4000, (4000, 0)));
+    cash::open(&conn, &awa, 20_000).unwrap();
+    cash::add_movement(&conn, &awa, cash::CashMovementInput { supplier_id: Some(g), ..till_out("supplier", 5000) }).unwrap();
+    assert_eq!((solde(&conn), net(&conn)), ((0, 1000), before));
+
+    // L'avance paie la réception suivante ; deux sacs rendus diminuent la dette et le stock.
+    let second = purchases::create_purchase(&mut conn, &boss, reception(Some(g), riz, 3.0, 1000, Some(0))).unwrap();
+    assert_eq!((second.left, solde(&conn), stock_of(&conn, riz)), (2000, (2000, 0), 20.0));
+    let back = |quantity: f64| suppliers::ReturnInput {
+        purchase_id: second.id, items: vec![suppliers::ReturnLine { purchase_item_id: second.items[0].id, quantity }], reason: "Sacs percés".into(),
+    };
+    assert!(suppliers::return_goods(&mut conn, &boss, back(4.0)).is_err(), "plus que reçu");
+    let p = suppliers::return_goods(&mut conn, &boss, back(1.0)).unwrap();
+    assert_eq!((p.left, p.returned_total, p.items[0].returned_quantity, stock_of(&conn, riz)), (1000, 1000, 1.0, 19.0));
+    suppliers::return_goods(&mut conn, &boss, back(2.0)).unwrap();
+    assert_eq!((solde(&conn), net(&conn)), ((0, 1000), before));
+    assert!(suppliers::return_goods(&mut conn, &boss, back(1.0)).is_err());
+
+    // Remboursement de l'avance, jamais plus ; paiement du tiroir annulé : l'argent revient et la dette aussi.
+    assert!(suppliers::add_entry(&mut conn, &boss, entry("refund", 1001, Some("safe"))).is_err());
+    let st = suppliers::add_entry(&mut conn, &boss, entry("refund", 1000, Some("safe"))).unwrap();
+    assert_eq!((st.owed, st.advance, st.entries[0].balance), (0, 0, 0));
+    let from_till = st.entries.iter().find(|e| e.source.as_deref() == Some("till")).unwrap();
+    assert!(from_till.can_cancel);
+    let st = suppliers::cancel_entry(&mut conn, &boss, from_till.id, "Erreur").unwrap();
+    assert_eq!((st.owed, st.advance, st.entries[0].balance), (5000, 0, 5000));
+    assert_eq!(cash::current_session(&conn, &awa).unwrap().unwrap().expected_now, 20_000);
+    assert!(suppliers::cancel_entry(&mut conn, &boss, from_till.id, "Encore").is_err());
+    let listed = partners::list_suppliers(&conn, None).unwrap();
+    assert_eq!((listed[0].owed, listed[0].purchases_total), (5000, 1000 + 10_000));
+    suppliers::add_entry(&mut conn, &boss, entry("payment", 5000, Some("mobile_money"))).unwrap();
+    partners::archive_supplier(&conn, &admin, g).unwrap();
+}
+
+/// Inventaire de départ : mettre le stock à jour pour la première fois n'est ni une perte ni un gain.
+#[test]
+fn starting_inventory_stays_out_of_the_profit() {
+    let (mut conn, admin) = setup();
+    let riz = product(&mut conn, &admin, "Riz 5kg", 3000, 3500, 10.0);
+    let inv = inventory::create(&mut conn, &admin, inventory::CreateInput { scope: "all".into(), scope_id: None }).unwrap();
+    inventory::count(&mut conn, &admin, inventory::CountInput { inventory_id: inv.id, product_id: riz, variant_id: None, location_id: None, quantity: 8.0, add: false }).unwrap();
+    assert!(inventory::set_in_profit(&conn, &admin, inv.id, true).is_err(), "pas encore validé");
+    let done = inventory::apply(&mut conn, &admin, admin.id, inv.id, true).unwrap();
+    assert!(!done.inventory.in_profit);
+    let gap = |conn: &Connection| profit::report(conn, &admin, &expenses::this_month()).unwrap().figures.inventory;
+    assert_eq!(gap(&conn), 0);
+    assert!(inventory::set_in_profit(&conn, &admin, inv.id, true).unwrap().inventory.in_profit);
+    assert_eq!(gap(&conn), -6000);
+}
+
+/// Mise à jour d'une boutique en 0.46 : aucune dette inventée, et les articles libres gardent une marge nulle hors TVA.
+#[test]
+fn migration_23_invents_no_debt() {
+    let conn = Connection::open_in_memory().unwrap();
+    for i in 0..22 {
+        conn.execute_batch(db::migration_sql(i)).unwrap();
+    }
+    conn.execute_batch("PRAGMA user_version = 22; PRAGMA foreign_keys = ON;").unwrap();
+    conn.execute_batch(
+        "INSERT INTO users (id, username, full_name, password_hash, role) VALUES (1, 'admin', 'Admin', 'x', 'admin');
+         INSERT INTO suppliers (id, name) VALUES (1, 'Grossiste');
+         INSERT INTO products (name, unit, track_stock, active, is_system) VALUES ('Articles libres', 'pce', 0, 0, 1);
+         INSERT INTO purchases (id, number, supplier_id, user_id, total) VALUES (1, 'A1', 1, 1, 75000);
+         INSERT INTO sales (id, number, user_id, subtotal, tax_total, total, cost_total, amount_paid, change_due, payment_method) VALUES (1, 'V1', 1, 1180, 180, 1180, 1180, 1180, 0, 'cash');
+         INSERT INTO sale_items (sale_id, product_id, product_name, quantity, unit_price, unit_cost, tax_rate, total, price_kind)
+              SELECT 1, id, 'Bassine', 1, 1180, 1180, 18, 1180, 'free' FROM products WHERE is_system = 1;",
+    )
+    .unwrap();
+    db::migrate_for_test(&conn).unwrap();
+    assert_eq!(suppliers::due(&conn).unwrap().owed, 0);
+    let p = purchases::get_purchase(&conn, 1).unwrap();
+    assert_eq!((p.on_account, p.left, p.returned_total), (false, 0, 0));
+    let sale = sales::get_sale(&conn, 1).unwrap();
+    assert_eq!(sale.total - sale.tax_total - sale.cost_total, 0);
+    let broken: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| r.get(0)).unwrap();
+    assert_eq!(broken, 0);
 }

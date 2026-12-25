@@ -12,8 +12,8 @@ use serde_json::{json, Value};
 
 use crate::error::{invalid, AppError, AppResult};
 use crate::services::{
-    audit, auth, backup, cash, catalog, devices, inventory, locations, loyalty, media, orders, partners, plan, plan_versions, promotions, purchases, reports, returns,
-    sales, settings, stock, templates, terms, users, variants, zreport,
+    audit, auth, backup, cash, catalog, devices, expenses, inventory, locations, loyalty, media, orders, partners, plan, plan_versions, profit, promotions, purchases, reports,
+    returns, sales, settings, stock, suppliers, templates, terms, users, variants, zreport,
 };
 use crate::state::{Access, AppState, Origin};
 
@@ -619,8 +619,9 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
         "inventory_zero" => run(Manager, &|c, u| out(inventory::zero(c, u, arg(&a, "id")?, arg(&a, "items")?)?)),
         "inventory_apply" => run(Manager, &|c, u| {
             let by = confirm_pin(state, c, u, &a, 2, "Validation d'inventaire")?;
-            out(inventory::apply(c, u, by.id, arg(&a, "id")?)?)
+            out(inventory::apply(c, u, by.id, arg(&a, "id")?, arg::<Option<bool>>(&a, "starting")?.unwrap_or(false))?)
         }),
+        "inventory_set_in_profit" => run(Admin, &|c, u| out(inventory::set_in_profit(c, u, arg(&a, "id")?, arg(&a, "in_profit")?)?)),
         "inventory_cancel" => run(Manager, &|c, u| out(inventory::cancel(c, u, arg(&a, "id")?)?)),
 
         // ───── Fournisseurs ─────
@@ -629,6 +630,16 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
         "archive_supplier" => run(Manager, &|c, u| {
             confirm_pin(state, c, u, &a, 2, "Archivage de fournisseur")?;
             out(partners::archive_supplier(c, u, arg(&a, "id")?)?)
+        }),
+        "supplier_statement" => run(Manager, &|c, _| out(suppliers::statement(c, arg(&a, "id")?)?)),
+        "suppliers_due" => run(Manager, &|c, _| out(suppliers::due(c)?)),
+        "add_supplier_entry" => run(Manager, &|c, u| {
+            confirm_pin(state, c, u, &a, 2, "Compte d'un fournisseur")?;
+            out(suppliers::add_entry(c, u, arg(&a, "input")?)?)
+        }),
+        "cancel_supplier_entry" => run(Manager, &|c, u| {
+            confirm_pin(state, c, u, &a, 2, "Annulation d'un paiement de fournisseur")?;
+            out(suppliers::cancel_entry(c, u, arg(&a, "id")?, &arg::<String>(&a, "reason")?)?)
         }),
 
         // ───── Clients ─────
@@ -779,6 +790,28 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
             out(purchases::list_purchases(c, &arg::<Option<purchases::PurchaseFilter>>(&a, "filter")?.unwrap_or_default())?)
         }),
         "get_purchase" => run(Manager, &|c, _| out(purchases::get_purchase(c, arg(&a, "id")?)?)),
+        "return_purchase" => run(Manager, &|c, u| {
+            confirm_pin(state, c, u, &a, 2, "Marchandises rendues au fournisseur")?;
+            out(suppliers::return_goods(c, u, arg(&a, "input")?)?)
+        }),
+
+        // ───── Dépenses : un gestionnaire ne voit pas les types privés (salaires), filtrés par le moteur ─────
+        "list_expense_types" => run(Manager, &|c, u| out(expenses::list_types(c, u, arg::<Option<bool>>(&a, "all")?.unwrap_or(false))?)),
+        "save_expense_type" => run(Admin, &|c, u| out(expenses::save_type(c, u, arg(&a, "id")?, arg(&a, "input")?)?)),
+        "expenses_month" => run(Manager, &|c, u| out(expenses::month(c, u, &arg::<String>(&a, "month")?)?)),
+        "create_expense" => run(Manager, &|c, u| out(expenses::create(c, u, arg(&a, "input")?)?)),
+        "update_expense" => run(Manager, &|c, u| out(expenses::update(c, u, arg(&a, "id")?, arg(&a, "input")?)?)),
+        "cancel_expense" => run(Manager, &|c, u| {
+            confirm_pin(state, c, u, &a, 2, "Annulation d'une dépense")?;
+            out(expenses::cancel(c, u, arg(&a, "id")?, &arg::<String>(&a, "reason")?)?)
+        }),
+        "expense_photo" => run(Manager, &|c, u| out(expenses::photo(c, u, arg(&a, "id")?)?)),
+        "stop_expense_reminder" => run(Manager, &|c, u| out(expenses::stop_reminder(c, u, arg(&a, "id")?)?)),
+        "list_unclassified_outs" => run(Admin, &|c, _| {
+            out(expenses::unclassified(c, &arg::<String>(&a, "from")?, &arg::<String>(&a, "to")?)?)
+        }),
+        "classify_cash_out" => run(Admin, &|c, u| out(expenses::classify(c, u, arg(&a, "input")?)?)),
+        "profit_report" => run(Admin, &|c, u| out(profit::report(c, u, &arg::<String>(&a, "period")?)?)),
 
         // ───── Caisse ─────
         "current_cash_session" => run(Any, &|c, u| out(cash::current_session(c, u)?)),
@@ -787,6 +820,7 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
             confirm_pin(state, c, u, &a, 1, "Mouvement d'espèces")?;
             out(cash::add_movement(c, u, arg(&a, "input")?)?)
         }),
+        "cash_out_options" => run(Any, &|c, u| out(cash::out_options(c, u)?)),
         "list_cash_movements" => run(Any, &|c, u| {
             let id: i64 = arg(&a, "id")?;
             let session = cash::get_session(c, id)?;
@@ -1247,7 +1281,7 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
         }
 
         // ───── Rapports, journal, système ─────
-        "dashboard" => run(Admin, &|c, _| out(reports::dashboard(c)?)),
+        "dashboard" => run(Admin, &|c, u| out(reports::dashboard(c, u)?)),
         // Assistant IA (0.41) : état, adresse du connecteur et dernières questions (Paramètres → Réseau & mobile).
         "assistant_status" => run(Admin, &|c, _| out(crate::assistant::status(c))),
         // Assistant boutique (0.44, voir shop_ai.rs) : carte flottante d'aide, crédits et réglages du propriétaire.

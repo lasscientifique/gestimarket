@@ -41,9 +41,11 @@ pub struct Inventory {
     /// Valeur des manquants et des surplus au prix d'achat (inventaire validé, responsables seulement).
     pub missing_value: Option<i64>,
     pub surplus_value: Option<i64>,
+    /// Faux : inventaire de départ, ses écarts ne comptent pas dans le bénéfice.
+    pub in_profit: bool,
 }
 
-const SELECT: &str = "SELECT i.id, i.number, i.name, i.scope, i.scope_id, i.status, i.note, cu.full_name, i.created_at, xu.full_name, i.closed_at
+const SELECT: &str = "SELECT i.id, i.number, i.name, i.scope, i.scope_id, i.status, i.note, cu.full_name, i.created_at, xu.full_name, i.closed_at, i.in_profit
     FROM inventories i
     LEFT JOIN users cu ON cu.id = i.created_by
     LEFT JOIN users xu ON xu.id = i.closed_by";
@@ -61,6 +63,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Inventory> {
         created_at: r.get(8)?,
         closed_by_name: r.get(9)?,
         closed_at: r.get(10)?,
+        in_profit: r.get(11)?,
         total: 0,
         counted: 0,
         missing_value: None,
@@ -827,8 +830,8 @@ pub fn zero(conn: &mut Connection, user: &SessionUser, id: i64, items: Vec<ItemR
 }
 
 /// Validation par un responsable (PIN vérifié avant) : l'écart de chaque article entièrement compté est appliqué au
-/// stock. Les autres ne changent pas.
-pub fn apply(conn: &mut Connection, user: &SessionUser, approver_id: i64, id: i64) -> AppResult<Review> {
+/// stock. Les autres ne changent pas. `starting` : inventaire de départ, ses écarts ne sont ni une perte ni un gain.
+pub fn apply(conn: &mut Connection, user: &SessionUser, approver_id: i64, id: i64, starting: bool) -> AppResult<Review> {
     let tx = conn.transaction()?;
     let inv = get_open(&tx, id)?;
     let (mut items, mut changed) = (0, 0);
@@ -864,8 +867,8 @@ pub fn apply(conn: &mut Connection, user: &SessionUser, approver_id: i64, id: i6
         return invalid("Aucun article n'est entièrement compté : rien à valider.");
     }
     tx.execute(
-        "UPDATE inventories SET status = 'applied', closed_by = ?1, closed_at = ?2 WHERE id = ?3",
-        params![approver_id, db::now(), id],
+        "UPDATE inventories SET status = 'applied', closed_by = ?1, closed_at = ?2, in_profit = ?3 WHERE id = ?4",
+        params![approver_id, db::now(), !starting, id],
     )?;
     audit::log(
         &tx,
@@ -887,4 +890,16 @@ pub fn cancel(conn: &Connection, user: &SessionUser, id: i64) -> AppResult<()> {
         params![user.id, db::now(), id],
     )?;
     audit::log(conn, user, "Inventaire abandonné", "inventory", Some(id), format!("{} : {}", inv.number, inv.name))
+}
+
+/// Compter ou non les écarts d'un inventaire validé dans le bénéfice (administrateur).
+pub fn set_in_profit(conn: &Connection, user: &SessionUser, id: i64, in_profit: bool) -> AppResult<Review> {
+    let inv = get(conn, id)?;
+    if inv.status != "applied" {
+        return invalid("Cet inventaire n'est pas validé.");
+    }
+    conn.execute("UPDATE inventories SET in_profit = ?1 WHERE id = ?2", params![in_profit, id])?;
+    let what = if in_profit { "écarts comptés dans le bénéfice" } else { "stock de départ, écarts non comptés dans le bénéfice" };
+    audit::log(conn, user, "Inventaire et bénéfice", "inventory", Some(id), format!("{} : {what}", inv.number))?;
+    review(conn, id)
 }

@@ -581,6 +581,7 @@ const READ: &[&str] = &[
     "list_sales", "get_sale", "list_electronic_payments", "list_purchases", "get_purchase", "current_cash_session",
     "list_cash_movements", "cashier_stats", "list_cash_sessions", "plan_get", "plan_fixture_contents", "product_places", "plan_floor_fill", "plan_floor_status", "plan_fixture_alerts", "plan_sales_map", "plan_preview_layout", "plan_versions",
     "sugu_taxonomy", "sugu_suggest", "sale_quote", "list_returns", "get_return", "get_credit_note", "list_credit_notes", "list_promotions", "cash_x_report", "list_z_reports",
+    "supplier_statement", "suppliers_due", "list_expense_types", "expenses_month", "expense_photo", "cash_out_options", "list_unclassified_outs", "profit_report",
     "list_orders", "get_order", "orders_summary", "inventory_list", "inventory_overview", "inventory_sheet", "inventory_review",
 ];
 
@@ -982,10 +983,10 @@ mod tests {
 
     #[test]
     fn read_only_commands() {
-        for cmd in ["list_products", "get_sale", "login", "backup_database", "license_import", "account_signup", "save_user", "update_settings", "close_cash_session"] {
+        for cmd in ["list_products", "get_sale", "expenses_month", "supplier_statement", "profit_report", "login", "backup_database", "license_import", "account_signup", "save_user", "update_settings", "close_cash_session"] {
             assert!(command_allowed_read_only(cmd), "{cmd}");
         }
-        for cmd in ["create_sale", "save_product", "adjust_stock", "create_purchase", "open_cash_session", "add_cash_movement", "commande_future"] {
+        for cmd in ["create_sale", "save_product", "adjust_stock", "create_purchase", "open_cash_session", "add_cash_movement", "create_expense", "add_supplier_entry", "classify_cash_out", "commande_future"] {
             assert!(!command_allowed_read_only(cmd), "{cmd}");
         }
     }

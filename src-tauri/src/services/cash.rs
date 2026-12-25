@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::db::{self, Query};
 use crate::error::{invalid, AppResult};
-use crate::services::audit;
+use crate::services::{audit, expenses, suppliers};
 use crate::state::SessionUser;
 
 #[derive(Debug, Serialize)]
@@ -196,11 +196,42 @@ pub fn open(conn: &Connection, user: &SessionUser, opening_amount: i64) -> AppRe
     get_session(conn, id)
 }
 
-#[derive(Debug, Deserialize)]
+/// À quoi sert une sortie d'espèces : dépense, paiement d'un fournisseur, versement à la banque ou au coffre, retrait
+/// du propriétaire. Seule une dépense diminue le bénéfice. Sans usage (anciennes versions) : à classer.
+pub const PURPOSES: [&str; 4] = ["expense", "supplier", "bank", "owner"];
+
+#[derive(Debug, Default, Deserialize)]
 pub struct CashMovementInput {
     pub kind: String,
     pub amount: i64,
+    #[serde(default)]
     pub reason: String,
+    /// Sortie : à quoi elle sert (voir `PURPOSES`).
+    pub purpose: Option<String>,
+    /// Dépense : son type, et le nombre de mois sur lesquels la compter.
+    pub type_id: Option<i64>,
+    pub months: Option<i64>,
+    /// Paiement d'un fournisseur.
+    pub supplier_id: Option<i64>,
+}
+
+/// Choix proposés pour une sortie d'espèces : types de dépenses, noms des fournisseurs (sans leurs dettes).
+#[derive(Debug, Serialize)]
+pub struct OutOptions {
+    pub types: Vec<expenses::ExpenseType>,
+    pub suppliers: Vec<SupplierName>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SupplierName {
+    pub id: i64,
+    pub name: String,
+}
+
+pub fn out_options(conn: &Connection, user: &SessionUser) -> AppResult<OutOptions> {
+    let mut stmt = conn.prepare("SELECT id, name FROM suppliers WHERE active = 1 ORDER BY name COLLATE NOCASE")?;
+    let suppliers = stmt.query_map([], |r| Ok(SupplierName { id: r.get(0)?, name: r.get(1)? }))?.collect::<Result<Vec<_>, _>>()?;
+    Ok(OutOptions { types: expenses::list_types(conn, user, false)?, suppliers })
 }
 
 pub fn add_movement(conn: &Connection, user: &SessionUser, input: CashMovementInput) -> AppResult<CashSession> {
@@ -213,22 +244,97 @@ pub fn add_movement(conn: &Connection, user: &SessionUser, input: CashMovementIn
     if input.amount <= 0 {
         return invalid("Le montant doit être supérieur à zéro.");
     }
-    if input.reason.trim().is_empty() {
-        return invalid("Le motif est obligatoire.");
+    let purpose = db::clean(&input.purpose).filter(|_| input.kind == "out");
+    if purpose.as_deref().is_some_and(|p| !PURPOSES.contains(&p)) {
+        return invalid("Choisissez à quoi sert cette sortie.");
     }
+    let note = db::clean(&Some(input.reason.clone()));
+    // Le motif reste écrit sur le rapport : « Loyer », « Loyer : boutique du marché », « Grossiste Badala ».
+    let title: Option<String> = match purpose.as_deref() {
+        Some("expense") => conn.query_row("SELECT name FROM expense_types WHERE id = ?1", [input.type_id], |r| r.get(0)).optional()?,
+        Some("supplier") => conn.query_row("SELECT name FROM suppliers WHERE id = ?1 AND active = 1", [input.supplier_id], |r| r.get(0)).optional()?,
+        Some("bank") => Some("Versement à la banque ou au coffre".to_string()),
+        Some("owner") => Some("Retrait du propriétaire".to_string()),
+        _ => None,
+    };
+    match (title.is_none(), purpose.as_deref()) {
+        (true, Some("supplier")) => return invalid("Choisissez le fournisseur payé."),
+        (true, Some("expense")) => return invalid("Choisissez un type de dépense."),
+        _ => {}
+    }
+    let reason = match (title, &note) {
+        (Some(t), Some(n)) => format!("{t} : {n}"),
+        (Some(t), None) => t,
+        (None, Some(n)) => n.clone(),
+        (None, None) => return invalid("Le motif est obligatoire."),
+    };
     if input.kind == "out" {
         let s = get_session(conn, session_id)?;
         if input.amount > s.expected_now {
             return invalid("Montant supérieur aux espèces disponibles en caisse.");
         }
     }
-    conn.execute(
-        "INSERT INTO cash_movements (session_id, kind, amount, reason, user_id, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![session_id, input.kind, input.amount, input.reason.trim(), user.id, db::now()],
+    let tx = conn.unchecked_transaction()?;
+    let now = db::now();
+    tx.execute(
+        "INSERT INTO cash_movements (session_id, kind, amount, reason, user_id, created_at, purpose) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![session_id, input.kind, input.amount, reason, user.id, now, purpose],
     )?;
+    let movement = tx.last_insert_rowid();
     let label = if input.kind == "in" { "Entrée de caisse" } else { "Sortie de caisse" };
-    audit::log(conn, user, label, "cash_session", Some(session_id), format!("{} — {}", input.amount, input.reason.trim()))?;
+    audit::log(&tx, user, label, "cash_session", Some(session_id), format!("{} — {reason}", input.amount))?;
+    match purpose.as_deref() {
+        Some("expense") => {
+            expenses::record(
+                &tx,
+                user,
+                expenses::NewExpense {
+                    type_id: input.type_id.unwrap_or(0),
+                    amount: input.amount,
+                    spent_on: &now[..10],
+                    first_month: None,
+                    months: input.months,
+                    source: "till",
+                    note: note.as_deref(),
+                    photo_id: None,
+                    model_id: None,
+                    cash_movement_id: Some(movement),
+                },
+            )?;
+        }
+        Some("supplier") => {
+            suppliers::record_payment(&tx, user, input.supplier_id.unwrap_or(0), input.amount, "till", None, Some(movement), note.as_deref())?;
+        }
+        _ => {}
+    }
+    tx.commit()?;
     get_session(conn, session_id)
+}
+
+/// Remet dans la caisse l'argent d'une sortie annulée. Une caisse clôturée ne change plus : son rapport Z est figé.
+pub fn reverse_movement(conn: &Connection, user: &SessionUser, movement_id: i64, number: &str) -> AppResult<()> {
+    let (session_id, amount, purpose, status): (i64, i64, Option<String>, String) = conn.query_row(
+        "SELECT m.session_id, m.amount, m.purpose, s.status FROM cash_movements m JOIN cash_sessions s ON s.id = m.session_id WHERE m.id = ?1",
+        [movement_id],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )?;
+    if status != "open" {
+        return invalid("Payé avec une caisse déjà clôturée : cela ne s'annule plus, car le rapport Z est figé.");
+    }
+    conn.execute(
+        "INSERT INTO cash_movements (session_id, kind, amount, reason, user_id, created_at, purpose) VALUES (?1, 'in', ?2, ?3, ?4, ?5, ?6)",
+        params![session_id, amount, format!("Annulation de {number}"), user.id, db::now(), purpose],
+    )?;
+    Ok(())
+}
+
+/// Sorties d'une session par usage (rapports X et Z) ; sans usage : `null`.
+pub fn out_by_purpose(conn: &Connection, session_id: i64) -> AppResult<Vec<(Option<String>, i64)>> {
+    let mut stmt = conn.prepare(
+        "SELECT purpose, SUM(amount) FROM cash_movements WHERE session_id = ?1 AND kind = 'out' GROUP BY purpose ORDER BY 2 DESC",
+    )?;
+    let rows = stmt.query_map([session_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    Ok(rows.collect::<Result<Vec<_>, _>>()?)
 }
 
 #[derive(Debug, Serialize)]
@@ -239,11 +345,12 @@ pub struct CashMovement {
     pub reason: String,
     pub user_name: Option<String>,
     pub created_at: String,
+    pub purpose: Option<String>,
 }
 
 pub fn list_movements(conn: &Connection, session_id: i64) -> AppResult<Vec<CashMovement>> {
     let mut stmt = conn.prepare(
-        "SELECT m.id, m.kind, m.amount, m.reason, u.full_name, m.created_at
+        "SELECT m.id, m.kind, m.amount, m.reason, u.full_name, m.created_at, m.purpose
          FROM cash_movements m LEFT JOIN users u ON u.id = m.user_id
          WHERE m.session_id = ?1 ORDER BY m.id DESC",
     )?;
@@ -255,6 +362,7 @@ pub fn list_movements(conn: &Connection, session_id: i64) -> AppResult<Vec<CashM
             reason: r.get(3)?,
             user_name: r.get(4)?,
             created_at: r.get(5)?,
+            purpose: r.get(6)?,
         })
     })?;
     Ok(rows.collect::<Result<Vec<_>, _>>()?)

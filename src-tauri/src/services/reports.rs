@@ -6,7 +6,8 @@ use serde::Serialize;
 
 use crate::error::{invalid, AppResult};
 use crate::services::sales::{self, Sale, SaleFilter};
-use crate::services::stock;
+use crate::services::{expenses, stock, suppliers};
+use crate::state::SessionUser;
 
 #[derive(Debug, Serialize)]
 pub struct DayPoint {
@@ -37,7 +38,7 @@ pub struct LowStockItem {
 
 #[derive(Debug, Serialize)]
 pub struct Dashboard {
-    /// Chiffres nets : les retours du jour (ou du mois) sont déjà déduits.
+    /// Chiffres nets : les retours du jour (ou du mois) sont déjà déduits. Les marges sont hors TVA.
     pub today_revenue: i64,
     pub today_margin: i64,
     pub today_count: i64,
@@ -60,6 +61,10 @@ pub struct Dashboard {
     /// Argent rendu aujourd'hui par moyen de remboursement (les encaissements ci-dessus restent bruts).
     pub today_refunds: Vec<Breakdown>,
     pub recent_sales: Vec<Sale>,
+    /// Ce que la boutique doit aux fournisseurs, en retard ou à payer dans les 7 jours.
+    pub suppliers_due: suppliers::Due,
+    /// Dépenses habituelles pas encore enregistrées ce mois-ci.
+    pub expense_reminders: Vec<expenses::Reminder>,
 }
 
 #[derive(Debug, Serialize)]
@@ -102,7 +107,27 @@ fn return_totals(conn: &Connection, from: &str, to: &str) -> AppResult<ReturnTot
     Ok(ReturnTotals { count, total, tax, cost_back, damaged_cost })
 }
 
-/// Chiffres nets d'une période [from, to] (dates incluses).
+/// Chiffres nets d'une période pour le calcul du bénéfice : retours déduits, coût hors TVA.
+pub(crate) struct NetFigures {
+    pub revenue: i64,
+    pub tax: i64,
+    pub cost: i64,
+    pub damaged_cost: i64,
+}
+
+pub(crate) fn net_figures(conn: &Connection, from: &str, to: &str) -> AppResult<NetFigures> {
+    let (total, tax, cost): (i64, i64, i64) = conn.query_row(
+        "SELECT COALESCE(SUM(total), 0), COALESCE(SUM(tax_total), 0), COALESCE(SUM(cost_total), 0)
+         FROM sales WHERE status = 'completed' AND created_at >= ?1 AND created_at < date(?2, '+1 day')",
+        params![from, to],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    let back = return_totals(conn, from, to)?;
+    Ok(NetFigures { revenue: total - back.total, tax: tax - back.tax, cost: cost - back.cost_back, damaged_cost: back.damaged_cost })
+}
+
+/// Chiffres nets d'une période [from, to] (dates incluses). La marge est hors TVA : la taxe payée par le client
+/// revient à l'État, elle n'est pas un gain.
 struct Totals {
     revenue: i64,
     margin: i64,
@@ -112,7 +137,7 @@ struct Totals {
 
 fn totals(conn: &Connection, from: &str, to: &str) -> AppResult<Totals> {
     let (gross, gross_margin, count): (i64, i64, i64) = conn.query_row(
-        "SELECT COALESCE(SUM(total), 0), COALESCE(SUM(total - cost_total), 0), COUNT(*)
+        "SELECT COALESCE(SUM(total), 0), COALESCE(SUM(total - tax_total - cost_total), 0), COUNT(*)
          FROM sales WHERE status = 'completed' AND created_at >= ?1 AND created_at < date(?2, '+1 day')",
         params![from, to],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
@@ -120,20 +145,20 @@ fn totals(conn: &Connection, from: &str, to: &str) -> AppResult<Totals> {
     let back = return_totals(conn, from, to)?;
     Ok(Totals {
         revenue: gross - back.total,
-        margin: gross_margin - (back.total - back.cost_back),
+        margin: gross_margin - (back.total - back.tax - back.cost_back),
         count,
         returns: back.total,
     })
 }
 
-/// Marge perdue par un retour `r` : tout le montant rendu, moins le coût des articles remis en rayon.
+/// Marge perdue par un retour `r` : tout le montant rendu hors TVA, moins le coût des articles remis en rayon.
 const RETURN_MARGIN: &str =
-    "(r.total - COALESCE((SELECT SUM(ri.cost) FROM return_items ri WHERE ri.return_id = r.id AND ri.restock = 1), 0))";
+    "(r.total - r.tax_total - COALESCE((SELECT SUM(ri.cost) FROM return_items ri WHERE ri.return_id = r.id AND ri.restock = 1), 0))";
 
 fn by_day(conn: &Connection, from: NaiveDate, to: NaiveDate) -> AppResult<Vec<DayPoint>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT day, SUM(amount), SUM(margin), SUM(n) FROM (
-            SELECT date(s.created_at) AS day, s.total AS amount, s.total - s.cost_total AS margin, 1 AS n
+            SELECT date(s.created_at) AS day, s.total AS amount, s.total - s.tax_total - s.cost_total AS margin, 1 AS n
               FROM sales s WHERE s.status = 'completed' AND s.created_at >= ?1 AND s.created_at < date(?2, '+1 day')
             UNION ALL
             SELECT date(r.created_at), -r.total, -{RETURN_MARGIN}, 0
@@ -162,18 +187,24 @@ fn by_day(conn: &Connection, from: NaiveDate, to: NaiveDate) -> AppResult<Vec<Da
 /// Part du total payé d'une ligne de vente (remise du ticket répartie au prorata des lignes).
 const ALLOCATED: &str = "si.total * CASE WHEN s.subtotal > 0 THEN CAST(s.total AS REAL) / s.subtotal ELSE 0 END";
 
+/// Coût d'une ligne vendue, hors TVA. Article libre : son prix d'achat est inconnu, son coût vaut ce que le client
+/// a payé hors TVA (sa marge n'est pas comptée).
+const LINE_COST: &str = "CASE WHEN si.unit_cost > 0 AND si.product_id IN (SELECT id FROM products WHERE is_system = 1)
+                          THEN si.total * 100.0 / (100.0 + si.tax_rate)
+                          ELSE COALESCE(si.base_quantity, si.quantity) * si.unit_cost END";
+
 /// Lignes vendues, et lignes rendues en négatif, de la période ?1 à ?2 : product_id, sale_id (vide pour un
-/// retour), price_kind, qty (unités de base), amount, margin.
+/// retour), price_kind, qty (unités de base), amount (TVA comprise), margin (hors TVA).
 pub(crate) fn net_lines() -> String {
     format!(
         "SELECT si.product_id AS product_id, s.id AS sale_id, si.price_kind AS price_kind,
                 COALESCE(si.base_quantity, si.quantity) AS qty, {ALLOCATED} AS amount,
-                {ALLOCATED} - COALESCE(si.base_quantity, si.quantity) * si.unit_cost AS margin
+                ({ALLOCATED}) * 100.0 / (100.0 + si.tax_rate) - {LINE_COST} AS margin
            FROM sale_items si JOIN sales s ON s.id = si.sale_id
           WHERE s.status = 'completed' AND s.created_at >= ?1 AND s.created_at < date(?2, '+1 day')
          UNION ALL
          SELECT ri.product_id, NULL, si.price_kind, -ri.base_quantity, -ri.total,
-                -(ri.total - CASE WHEN ri.restock = 1 THEN ri.cost ELSE 0 END)
+                -(ri.total - ri.tax - CASE WHEN ri.restock = 1 THEN ri.cost ELSE 0 END)
            FROM returns r
            JOIN return_items ri ON ri.return_id = r.id
            JOIN sale_items si ON si.id = ri.sale_item_id
@@ -235,7 +266,7 @@ fn refunds_breakdown(conn: &Connection, from: &str, to: &str) -> AppResult<Vec<B
     )
 }
 
-pub fn dashboard(conn: &Connection) -> AppResult<Dashboard> {
+pub fn dashboard(conn: &Connection, user: &SessionUser) -> AppResult<Dashboard> {
     let today = Local::now().date_naive();
     let today_s = today.to_string();
     let yesterday = (today - Duration::days(1)).to_string();
@@ -301,6 +332,8 @@ pub fn dashboard(conn: &Connection) -> AppResult<Dashboard> {
         today_payments: payments_breakdown(conn, &today_s, &today_s)?,
         today_refunds: refunds_breakdown(conn, &today_s, &today_s)?,
         recent_sales: sales::list_sales(conn, &SaleFilter { limit: Some(8), ..Default::default() })?,
+        suppliers_due: suppliers::due(conn)?,
+        expense_reminders: expenses::reminders(conn, user, &expenses::this_month())?,
     })
 }
 
@@ -334,6 +367,10 @@ pub struct DaySummary {
     /// Ruptures de stock à l'instant présent : nombre, et les 5 plus récentes.
     pub out_of_stock_count: i64,
     pub out_of_stock: Vec<String>,
+    /// Dépenses payées ce jour (salaires compris : ce bilan est pour l'administrateur).
+    pub expenses_count: i64,
+    pub expenses_total: i64,
+    pub suppliers_due: suppliers::Due,
 }
 
 pub fn day_summary(conn: &Connection, date: &str) -> AppResult<DaySummary> {
@@ -365,7 +402,11 @@ pub fn day_summary(conn: &Connection, date: &str) -> AppResult<DaySummary> {
          ORDER BY updated_at DESC, id DESC LIMIT 5",
     )?;
     let out_of_stock = stmt.query_map([], |r| r.get(0))?.collect::<Result<Vec<String>, _>>()?;
+    let (expenses_count, expenses_total) = expenses::paid_on(conn, &day)?;
     Ok(DaySummary {
+        expenses_count,
+        expenses_total,
+        suppliers_due: suppliers::due(conn)?,
         gross_sales: t.revenue + back.total,
         sales_count: t.count,
         returns_count: back.count,
@@ -493,7 +534,8 @@ pub fn sales_report(conn: &Connection, from: &str, to: &str) -> AppResult<SalesR
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
     let purchases_total: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(total), 0) FROM purchases s WHERE s.created_at >= ?1 AND s.created_at < date(?2, '+1 day')",
+        "SELECT COALESCE(SUM(total - (SELECT COALESCE(SUM(r.total), 0) FROM purchase_returns r WHERE r.purchase_id = s.id)), 0)
+         FROM purchases s WHERE s.created_at >= ?1 AND s.created_at < date(?2, '+1 day')",
         params![from, to],
         |r| r.get(0),
     )?;
@@ -540,7 +582,7 @@ pub fn sales_report(conn: &Connection, from: &str, to: &str) -> AppResult<SalesR
         &format!(
             // Un retour est retiré au caissier qui avait fait la vente.
             "SELECT u.full_name, SUM(x.n), SUM(x.amount), SUM(x.margin) FROM (
-                SELECT s.user_id AS user_id, 1 AS n, s.total AS amount, s.total - s.cost_total AS margin
+                SELECT s.user_id AS user_id, 1 AS n, s.total AS amount, s.total - s.tax_total - s.cost_total AS margin
                   FROM sales s WHERE s.status = 'completed' AND {period}
                 UNION ALL
                 SELECT s.user_id, 0, -r.total, -{RETURN_MARGIN}
@@ -565,7 +607,7 @@ pub fn sales_report(conn: &Connection, from: &str, to: &str) -> AppResult<SalesR
         discount_total,
         tax_total,
         cost_total,
-        margin: revenue - cost_total,
+        margin: revenue - tax_total - cost_total,
         credit_total,
         cancelled_count,
         cancelled_total,

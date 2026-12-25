@@ -210,7 +210,12 @@ pub fn create_return(conn: &mut Connection, user: &SessionUser, approver: &Sessi
         }
         let ratio = q / si.quantity;
         let total = (si.total as f64 * ratio * factor).round() as i64;
-        let unit_cost: i64 = conn.query_row("SELECT unit_cost FROM sale_items WHERE id = ?1", [si.id], |r| r.get(0))?;
+        let (unit_cost, free): (i64, bool) = conn.query_row(
+            "SELECT si.unit_cost, si.unit_cost > 0 AND p.is_system = 1 FROM sale_items si JOIN products p ON p.id = si.product_id WHERE si.id = ?1",
+            [si.id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let tax = if si.tax_rate > 0.0 { (total as f64 * si.tax_rate / (100.0 + si.tax_rate)).round() as i64 } else { 0 };
         let base_quantity = db::round_qty(si.base_quantity * ratio);
         lines.push(Line {
             sale_item_id: si.id,
@@ -221,8 +226,9 @@ pub fn create_return(conn: &mut Connection, user: &SessionUser, approver: &Sessi
             quantity: q,
             base_quantity,
             total,
-            tax: if si.tax_rate > 0.0 { (total as f64 * si.tax_rate / (100.0 + si.tax_rate)).round() as i64 } else { 0 },
-            cost: (base_quantity * unit_cost as f64).round() as i64,
+            tax,
+            // Article libre : marge jamais comptée, à la vente comme au retour.
+            cost: if free { total - tax } else { (base_quantity * unit_cost as f64).round() as i64 },
             restock: it.restock,
         });
     }

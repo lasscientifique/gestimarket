@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::db::{self, Query};
 use crate::error::{invalid, AppResult};
-use crate::services::{audit, stock};
+use crate::services::{audit, expenses, stock, suppliers};
 use crate::state::SessionUser;
 
 #[derive(Debug, Deserialize)]
@@ -27,6 +27,21 @@ pub struct PurchaseInput {
     pub update_costs: Option<bool>,
     /// Nouveaux prix de vente éventuels (product_id → prix).
     pub new_sale_prices: Option<Vec<(i64, i64)>>,
+    /// Ce qui est payé à la réception ; absent (ancien appareil) : la réception est considérée comme payée.
+    #[serde(default)]
+    pub payment: Option<PaidInput>,
+    /// Numéro de la facture du fournisseur, et date prévue pour payer le reste.
+    #[serde(default)]
+    pub invoice_number: Option<String>,
+    #[serde(default)]
+    pub due_on: Option<String>,
+}
+
+/// Payé à la réception : tout, une partie ou rien (0), hors du tiroir-caisse.
+#[derive(Debug, Deserialize)]
+pub struct PaidInput {
+    pub amount: i64,
+    pub source: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -39,6 +54,8 @@ pub struct PurchaseItem {
     pub total: i64,
     pub expiry_date: Option<String>,
     pub variant_id: Option<i64>,
+    /// Déjà rendu au fournisseur.
+    pub returned_quantity: f64,
 }
 
 #[derive(Debug, Serialize)]
@@ -53,10 +70,19 @@ pub struct Purchase {
     pub created_at: String,
     pub items_count: i64,
     pub items: Vec<PurchaseItem>,
+    pub invoice_number: Option<String>,
+    pub due_on: Option<String>,
+    /// Faux : réception considérée comme payée (avant la 0.47, ou sans fournisseur).
+    pub on_account: bool,
+    /// Valeur des marchandises rendues au fournisseur.
+    pub returned_total: i64,
+    /// Reste à payer au fournisseur.
+    pub left: i64,
 }
 
 const PURCHASE_SELECT: &str = "SELECT pu.id, pu.number, pu.supplier_id, s.name, u.full_name, pu.total, pu.note, pu.created_at,
-        (SELECT COUNT(*) FROM purchase_items pi WHERE pi.purchase_id = pu.id)
+        (SELECT COUNT(*) FROM purchase_items pi WHERE pi.purchase_id = pu.id), pu.invoice_number, pu.due_on, pu.on_account,
+        (SELECT COALESCE(SUM(pr.total), 0) FROM purchase_returns pr WHERE pr.purchase_id = pu.id)
     FROM purchases pu
     JOIN users u ON u.id = pu.user_id
     LEFT JOIN suppliers s ON s.id = pu.supplier_id";
@@ -73,13 +99,24 @@ fn purchase_from_row(r: &Row) -> rusqlite::Result<Purchase> {
         created_at: r.get(7)?,
         items_count: r.get(8)?,
         items: Vec::new(),
+        invoice_number: r.get(9)?,
+        due_on: r.get(10)?,
+        on_account: r.get(11)?,
+        returned_total: r.get(12)?,
+        left: 0,
     })
 }
 
 pub fn get_purchase(conn: &Connection, id: i64) -> AppResult<Purchase> {
     let mut p = conn.query_row(&format!("{PURCHASE_SELECT} WHERE pu.id = ?1"), [id], purchase_from_row)?;
+    if let (true, Some(supplier)) = (p.on_account, p.supplier_id) {
+        let account = suppliers::account(conn, supplier)?;
+        p.left = account.charges.iter().find(|c| c.purchase_id == Some(id)).map_or(0, |c| c.left);
+    }
     let mut stmt = conn.prepare(
-        "SELECT id, product_id, product_name, quantity, unit_cost, total, expiry_date, variant_id FROM purchase_items WHERE purchase_id = ?1 ORDER BY id",
+        "SELECT id, product_id, product_name, quantity, unit_cost, total, expiry_date, variant_id,
+                (SELECT COALESCE(ROUND(SUM(ri.quantity), 3), 0.0) FROM purchase_return_items ri WHERE ri.purchase_item_id = purchase_items.id)
+         FROM purchase_items WHERE purchase_id = ?1 ORDER BY id",
     )?;
     p.items = stmt
         .query_map([id], |r| {
@@ -92,6 +129,7 @@ pub fn get_purchase(conn: &Connection, id: i64) -> AppResult<Purchase> {
                 total: r.get(5)?,
                 expiry_date: r.get(6)?,
                 variant_id: r.get(7)?,
+                returned_quantity: r.get(8)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -121,9 +159,24 @@ pub fn create_purchase(conn: &mut Connection, user: &SessionUser, input: Purchas
     let number = db::next_number(&tx, "purchases", "A")?;
     let now = db::now();
     let total: i64 = input.items.iter().map(|i| (i.quantity * i.unit_cost as f64).round() as i64).sum();
+    let invoice_number = db::clean(&input.invoice_number);
+    let due_on = suppliers::clean_due(&input.due_on)?;
+    // Avec un fournisseur, la réception compte dans ce que la boutique doit, et ce qui est payé tout de suite en est retiré.
+    let on_account = input.payment.is_some() && input.supplier_id.is_some();
+    if let Some(p) = &input.payment {
+        if p.amount < 0 || p.amount > total {
+            return invalid("Le montant payé doit être compris entre zéro et le total de la réception.");
+        }
+        if input.supplier_id.is_none() && p.amount != total {
+            return invalid("Choisissez un fournisseur pour une réception qui n'est pas entièrement payée.");
+        }
+        if p.amount > 0 {
+            expenses::check_source(p.source.as_deref().unwrap_or(""))?;
+        }
+    }
     tx.execute(
-        "INSERT INTO purchases (number, supplier_id, user_id, total, note, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![number, input.supplier_id, user.id, total, db::clean(&input.note), now],
+        "INSERT INTO purchases (number, supplier_id, user_id, total, note, created_at, on_account, invoice_number, due_on) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![number, input.supplier_id, user.id, total, db::clean(&input.note), now, on_account, invoice_number, due_on],
     )?;
     let purchase_id = tx.last_insert_rowid();
 
@@ -178,6 +231,11 @@ pub fn create_purchase(conn: &mut Connection, user: &SessionUser, input: Purchas
         }
     }
     audit::log(&tx, user, "Réception fournisseur", "purchase", Some(purchase_id), format!("{number} — total {total}"))?;
+    if let (true, Some(supplier_id), Some(p)) = (on_account, input.supplier_id, &input.payment) {
+        if p.amount > 0 {
+            suppliers::record_payment(&tx, user, supplier_id, p.amount, p.source.as_deref().unwrap_or(""), Some(purchase_id), None, None)?;
+        }
+    }
     tx.commit()?;
     get_purchase(conn, purchase_id)
 }
@@ -203,6 +261,10 @@ pub fn list_purchases(conn: &Connection, f: &PurchaseFilter) -> AppResult<Vec<Pu
     }
     q.tail("ORDER BY pu.id DESC LIMIT ?", vec![db::int(f.limit.unwrap_or(500).clamp(1, 5000))]);
     let mut stmt = conn.prepare(&q.sql)?;
-    let rows = stmt.query_map(q.params(), purchase_from_row)?;
-    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    let mut list = stmt.query_map(q.params(), purchase_from_row)?.collect::<Result<Vec<_>, _>>()?;
+    let left = suppliers::left_by_purchase(conn)?;
+    for p in list.iter_mut() {
+        p.left = left.get(&p.id).copied().unwrap_or(0);
+    }
+    Ok(list)
 }

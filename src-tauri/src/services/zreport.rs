@@ -97,6 +97,9 @@ pub fn build(conn: &Connection, session_id: i64) -> AppResult<Value> {
         "SELECT SUM(ri.total) FROM return_items ri JOIN returns r ON r.id = ri.return_id WHERE r.session_id = ?1 AND ri.restock = 0",
         session_id,
     )?;
+    // Usage des sorties d'espèces (0.47) : absent des anciens rapports, qui ne changent pas.
+    let outs: Vec<Value> =
+        cash::out_by_purpose(conn, session_id)?.into_iter().map(|(purpose, amount)| json!({ "purpose": purpose, "amount": amount })).collect();
     let returns_tax = sum(conn, "SELECT SUM(tax_total) FROM returns WHERE session_id = ?1", session_id)?;
 
     Ok(json!({
@@ -135,6 +138,7 @@ pub fn build(conn: &Connection, session_id: i64) -> AppResult<Value> {
             "customer_payments": s.customer_payments_cash,
             "cash_in": s.cash_in,
             "cash_out": s.cash_out,
+            "cash_out_detail": outs,
             "refunds": s.refunds_cash,
             "expected": s.expected_amount.unwrap_or(s.expected_now),
             "counted": s.counted_amount,

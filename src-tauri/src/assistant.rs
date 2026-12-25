@@ -412,7 +412,7 @@ pub(crate) fn run(conn: &Connection, tool: &str, a: &Value) -> Result<Value, Str
             if from != to {
                 o["by_day"] = pick_all(&r["by_day"], &["date", "revenue", "count"], &["revenue"], &m, 62);
             }
-            o["notes"] = json!("revenue : ventes moins retours (gross_sales - returns_total) ; margin et by_day tiennent compte des retours ; credit_total : part vendue à crédit ; customer_payments_total : dettes payées par les clients ; purchases_total : achats aux fournisseurs.");
+            o["notes"] = json!("revenue : ventes moins retours (gross_sales - returns_total) ; margin (hors TVA) et by_day tiennent compte des retours ; credit_total : part vendue à crédit ; customer_payments_total : dettes payées par les clients ; purchases_total : achats aux fournisseurs.");
             o
         }
         "get_top_products" => {

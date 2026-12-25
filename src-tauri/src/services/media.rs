@@ -32,9 +32,11 @@ pub fn save(conn: &Connection, mime: &str, data_base64: &str) -> AppResult<i64> 
     Ok(conn.last_insert_rowid())
 }
 
+/// Photo publique de la boutique (produit, catégorie, logo…). Le reçu d'une dépense n'en est pas une : il se lit
+/// seulement avec les droits de la dépense (`expenses::photo`).
 pub fn get(conn: &Connection, id: i64) -> AppResult<Option<(String, Vec<u8>)>> {
     Ok(conn
-        .query_row("SELECT mime, data FROM media WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+        .query_row("SELECT mime, data FROM media WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM expenses WHERE photo_id = ?1)", [id], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()?)
 }
 
@@ -47,6 +49,7 @@ pub fn cleanup(conn: &Connection, id: Option<i64>) -> AppResult<()> {
            AND NOT EXISTS (SELECT 1 FROM product_photos WHERE media_id = ?1)
            AND NOT EXISTS (SELECT 1 FROM categories WHERE image_id = ?1)
            AND NOT EXISTS (SELECT 1 FROM store_floors WHERE backdrop_id = ?1)
+           AND NOT EXISTS (SELECT 1 FROM expenses WHERE photo_id = ?1)
            AND NOT EXISTS (SELECT 1 FROM plan_versions WHERE instr(media_ids, ',' || ?1 || ',') > 0)
            AND NOT EXISTS (SELECT 1 FROM settings WHERE key IN ('shop_logo_id', 'om_qr_image_id') AND value = CAST(?1 AS TEXT))
            AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'mobile_operators' AND value LIKE '%\"qr_image_id\":' || ?1 || '%')",

@@ -82,10 +82,10 @@ pub fn adjust(conn: &mut Connection, user: &SessionUser, input: AdjustInput) -> 
         return invalid("La quantité doit être positive.");
     }
     let tx = conn.transaction()?;
-    let (name, current): (String, f64) = tx.query_row(
-        "SELECT name, stock FROM products WHERE id = ?1",
+    let (name, current, cost): (String, f64, i64) = tx.query_row(
+        "SELECT name, stock, purchase_price FROM products WHERE id = ?1",
         [input.product_id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     let variant = crate::services::variants::check_line(&tx, input.product_id, input.variant_id, false)?;
     let counted = variant.as_ref().map(|v| v.stock).unwrap_or(current);
@@ -99,7 +99,8 @@ pub fn adjust(conn: &mut Connection, user: &SessionUser, input: AdjustInput) -> 
         return invalid("Aucune variation de stock à enregistrer.");
     }
     let note = db::clean(&input.note);
-    let new_stock = apply_change_v(&tx, input.product_id, input.variant_id, delta, &input.kind, None, None, note.as_deref(), user.id)?;
+    // Prix d'achat du moment : une perte est retirée du bénéfice à cette valeur.
+    let new_stock = apply_change_v(&tx, input.product_id, input.variant_id, delta, &input.kind, Some(cost), None, note.as_deref(), user.id)?;
     let what = match &variant {
         Some(v) => format!("{name} ({}) : {} → {}", v.label, v.stock, db::round_qty(v.stock + delta)),
         None => format!("{name} : {current} → {new_stock}"),
