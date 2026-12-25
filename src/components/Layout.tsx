@@ -133,16 +133,18 @@ export function Layout({ children }: { children: ReactNode }) {
     document.querySelector(".content")?.scrollTo(0, 0);
   }, [location.pathname]);
   // Inventaire en cours : entrée du menu pour tout le personnel (serveur avant la 0.46 : rien).
+  // Demandé après l'ouverture de l'écran (démarrage léger), toutes les 3 minutes, et en entrant ou sortant de l'inventaire.
   const [counting, setCounting] = useState(false);
   const userId = user?.id;
+  const atInventory = location.pathname === "/inventory" ? `inventaire${location.search}` : "";
   useEffect(() => {
     if (!userId) return;
     let live = true;
     const check = () => api.inventoryList(true).then((l) => live && setCounting(l.length > 0)).catch(() => live && setCounting(false));
-    check();
-    const stop = every(5 * 60_000, check);
-    return () => { live = false; stop(); };
-  }, [userId, location.pathname, location.search]);
+    const first = window.setTimeout(check, 3000);
+    const stop = every(3 * 60_000, check);
+    return () => { live = false; window.clearTimeout(first); stop(); };
+  }, [userId, atInventory]);
   // Fiches ou réception enregistrées par l'assistant boutique : la liste affichée est relue.
   const [saved, setSaved] = useState(0);
   useEffect(() => {
