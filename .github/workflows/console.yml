@@ -10,7 +10,7 @@ name: Console Eden Dev
 
 on:
   push:
-    branches: [main]
+    branches: [main, console-maj-auto]
     tags: ["console-v*"]
     paths:
       - "console/**"
