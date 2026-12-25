@@ -97,6 +97,10 @@ export function dayText(d: DaySummary, settings: Settings, today: boolean): stri
   if (d.customer_payments > 0) out.push(line(ts("Versements des clients"), cash(d.customer_payments)));
   if (d.closed_sessions > 0) out.push(line(ts("Écart de caisse"), d.cash_difference === 0 ? ts("aucun") : cash(d.cash_difference)));
   if (d.open_sessions > 0) out.push(ts("Attention : {0} caisse(s) encore ouverte(s).", [d.open_sessions]));
+  if (d.expenses_total) out.push(line(ts("Dépenses payées"), ts("{0} ({1})", [cash(d.expenses_total), d.expenses_count ?? 0])));
+  const due = today ? d.suppliers_due : undefined;
+  if (due?.late_count) out.push("", ts("Fournisseurs à payer en retard : {0}", [cash(due.late_total)]));
+  if (due?.soon_count) out.push(...(due.late_count ? [] : [""]), ts("Fournisseurs à payer dans les 7 jours : {0}", [cash(due.soon_total)]));
   if (today && d.out_of_stock_count > 0) {
     const more = d.out_of_stock_count > d.out_of_stock.length ? "…" : "";
     out.push("", line(ts("En rupture"), `${d.out_of_stock_count} (${d.out_of_stock.map(plain).join(", ")}${more})`));

@@ -35,6 +35,7 @@ import {
   Undo2,
   BadgePercent,
   UserRound,
+  Banknote,
 } from "lucide-react";
 import { useApp } from "../context/AppContext";
 import { api } from "../api";
@@ -107,6 +108,7 @@ const NAV: { title: string; items: NavItem[] }[] = [
   {
     title: tl("Pilotage"),
     items: [
+      { to: "/expenses", label: tl("Dépenses"), icon: <Banknote size={18} />, roles: M },
       { to: "/reports", label: tl("Rapports"), icon: <BarChart3 size={18} />, roles: ["admin"] },
       { to: "/payments", label: tl("Paiements mobiles"), icon: <Smartphone size={18} />, roles: ["admin"] },
       { to: "/users", label: tl("Personnel"), icon: <UserCog size={18} />, roles: ["admin"] },

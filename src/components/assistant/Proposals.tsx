@@ -4,6 +4,7 @@ import { Box, Check, CircleAlert, ListChecks, ShoppingCart, Trash2, Truck } from
 import { api } from "../../api";
 import { errorMessage, useApp } from "../../context/AppContext";
 import { Field, Modal } from "../ui";
+import { NEW_PAY, payInput, PurchasePayFields } from "../Money";
 import { sellable } from "../Variants";
 import { activitiesOf } from "../BusinessType";
 import type { ProposalValue } from "../plan/PlanProposal";
@@ -340,7 +341,8 @@ function PurchaseModal({ input, onClose, onDone }: Props<PurchaseInput> & { onCl
   const [categories, setCategories] = useState<Category[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [supplier, setSupplier] = useState(input.supplier);
-  const [note, setNote] = useState([input.number && tl("Facture {0}", [input.number]), input.date].filter(Boolean).join(" · "));
+  const [note, setNote] = useState(input.date ?? "");
+  const [pay, setPay] = useState({ ...NEW_PAY, invoice: input.number ?? "" });
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -378,6 +380,8 @@ function PurchaseModal({ input, onClose, onDone }: Props<PurchaseInput> & { onCl
     if (bad) {
       return toast.error((parseNumber(bad.quantity) || 0) > 0 ? tl("Tapez le prix de vente de « {0} ».", [bad.name]) : tl("Tapez la quantité de « {0} ».", [bad.name]));
     }
+    const paid = payInput(pay, total, !!supplier.trim());
+    if (!paid) return toast.error(tl("Le montant payé dépasse le total de la réception."));
     setBusy(true);
     try {
       const known = [...categories];
@@ -400,7 +404,7 @@ function PurchaseModal({ input, onClose, onDone }: Props<PurchaseInput> & { onCl
         } else if (toMinor(r.sale || "0") > 0 && toMinor(r.sale) !== p.sale_price) prices.push([p.id, toMinor(r.sale)]);
         items.push({ product_id: p.id, quantity: parseNumber(r.quantity), unit_cost: toMinor(r.cost || "0"), expiry_date: null, variant_id: null });
       }
-      await api.createPurchase({ supplier_id: supplierId, items, note: note.trim() || null, update_costs: true, new_sale_prices: prices });
+      await api.createPurchase({ supplier_id: supplierId, items, note: note.trim() || null, update_costs: true, new_sale_prices: prices, ...paid });
       toast.success(tl("Réception enregistrée, stock mis à jour."));
       onClose();
       onDone(items.length);
@@ -460,6 +464,7 @@ function PurchaseModal({ input, onClose, onDone }: Props<PurchaseInput> & { onCl
           </div>
         );
       })}
+      <PurchasePayFields value={pay} onChange={setPay} total={total} hasSupplier={!!supplier.trim()} supplier={suppliers.find((x) => same(x.name, supplier))} />
     </Modal>
   );
 }

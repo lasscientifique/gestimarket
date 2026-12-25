@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { Download, Printer } from "lucide-react";
 import { api } from "../api";
+import { ProfitTab } from "../components/ProfitReport";
 import { useApp } from "../context/AppContext";
 import { Empty, Loading, PageHeader, RefundLines, StatCard } from "../components/ui";
 import { exportCsv } from "../lib/files";
@@ -39,7 +40,26 @@ const PRESETS: { label: string; range: () => [Date, Date] }[] = [
   },
 ];
 
+/** Rapports de l'administrateur : ventes d'une période, bénéfice d'un mois ou d'une année. */
 export default function ReportsPage() {
+  const [tab, setTab] = useState<"sales" | "profit">(() => (window.location.hash.includes("profit") ? "profit" : "sales"));
+  const tabs = (
+    <div className="tabs">
+      <button className={tab === "sales" ? "active" : ""} onClick={() => setTab("sales")}>{tl("Ventes")}</button>
+      <button className={tab === "profit" ? "active" : ""} onClick={() => setTab("profit")}>{tl("Bénéfice")}</button>
+    </div>
+  );
+  if (tab === "sales") return <SalesReportTab tabs={tabs} />;
+  return (
+    <div className="page">
+      <PageHeader help="profit" title={tl("Rapports")} subtitle={tl("Ce qu'il vous reste vraiment, une fois tout payé.")} />
+      {tabs}
+      <ProfitTab />
+    </div>
+  );
+}
+
+function SalesReportTab({ tabs }: { tabs: ReactNode }) {
   const { toast, settings } = useApp();
   const [from, setFrom] = useState(isoDate(addDays(new Date(), -29)));
   const [to, setTo] = useState(isoDate());
@@ -55,6 +75,11 @@ export default function ReportsPage() {
   const gross = r ? r.gross_sales ?? r.revenue : 0;
   const basket = r?.sales_count ? Math.round(gross / r.sales_count) : 0;
 
+  // Marge hors TVA : la taxe payée par les clients revient à l'État.
+  const net = r ? r.revenue - r.tax_total : 0;
+  const marginRate = r && net > 0 ? (r.margin / net) * 100 : 0;
+  const marginLabel = r?.tax_total ? tl("Marge brute (hors TVA)") : tl("Marge brute");
+
   const doExport = async () => {
     if (!r) return;
     const rows: (string | number)[][] = [
@@ -64,7 +89,7 @@ export default function ReportsPage() {
       [tl("Chiffre d'affaires net TTC"), csvMoney(r.revenue), "", ""],
       [tl("Nombre de ventes"), r.sales_count, "", ""],
       [tl("Coût des marchandises vendues"), csvMoney(r.cost_total), "", ""],
-      [tl("Marge brute"), csvMoney(r.margin), "", ""],
+      [marginLabel, csvMoney(r.margin), "", ""],
       [tl("Articles rendus abîmés (coût perdu)"), csvMoney(r.damaged_cost ?? 0), "", ""],
       [tl("TVA collectée"), csvMoney(r.tax_total), "", ""],
       [tl("Remises accordées"), csvMoney(r.discount_total), "", ""],
@@ -111,7 +136,7 @@ export default function ReportsPage() {
           [tl("Chiffre d'affaires net TTC"), money(r.revenue)],
           [tl("Nombre de ventes"), String(r.sales_count)],
           [tl("Panier moyen"), money(basket)],
-          [tl("Marge brute"), `${money(r.margin)} (${percent(r.revenue ? (r.margin / r.revenue) * 100 : 0)})`],
+          [marginLabel, `${money(r.margin)} (${percent(marginRate)})`],
           ...(r.damaged_cost ? [[tl("Articles rendus abîmés (coût perdu)"), money(r.damaged_cost)]] : []),
           [tl("TVA collectée"), money(r.tax_total)],
           [tl("Remises"), money(r.discount_total)],
@@ -131,7 +156,6 @@ export default function ReportsPage() {
   };
 
   if (!r) return <Loading />;
-  const marginRate = r.revenue > 0 ? (r.margin / r.revenue) * 100 : 0;
   const days = r.by_day.map((d) => ({ label: dateOnly(d.date).slice(0, 5), ca: fromMinor(d.revenue), marge: fromMinor(d.margin) }));
 
   return (
@@ -147,6 +171,7 @@ export default function ReportsPage() {
           </>
         }
       />
+      {tabs}
       <div className="toolbar">
         {PRESETS.map((p) => (
           <button
@@ -174,7 +199,7 @@ export default function ReportsPage() {
           hint={returned ? tl("Ventes {0} − retours {1}", [money(gross), money(returned)]) : tl("{0} vente(s)", [r.sales_count])}
         />
         <StatCard label={tl("Panier moyen")} value={money(basket)} hint={tl("{0} vente(s)", [r.sales_count])} />
-        <StatCard label={tl("Marge brute")} value={money(r.margin)} tone="success" hint={tl("Taux de marge : {0}", [percent(marginRate)])} />
+        <StatCard label={marginLabel} value={money(r.margin)} tone="success" hint={tl("Taux de marge : {0}", [percent(marginRate)])} />
         {returned > 0 && (
           <StatCard
             label={tl("Retours d'articles")}

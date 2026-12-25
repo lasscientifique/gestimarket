@@ -46,6 +46,8 @@ pub struct Dashboard {
     pub month_revenue: i64,
     pub month_margin: i64,
     pub month_count: i64,
+    /// TVA du mois, comprise dans le chiffre d'affaires et déjà retirée de la marge.
+    pub month_tax: i64,
     /// Montant rendu aux clients, déjà déduit ci-dessus.
     pub today_returns: i64,
     pub month_returns: i64,
@@ -320,6 +322,7 @@ pub fn dashboard(conn: &Connection, user: &SessionUser) -> AppResult<Dashboard> 
         month_revenue: month.revenue,
         month_margin: month.margin,
         month_count: month.count,
+        month_tax: net_figures(conn, &month_start, &today_s)?.tax,
         today_returns: day.returns,
         month_returns: month.returns,
         customers_debt,

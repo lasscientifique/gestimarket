@@ -1911,3 +1911,33 @@ div.ai-parts { margin-top: 12px; }
 @media print {
   .ai-fab, .ai-panel { display: none !important; }
 }
+
+/* ───────────── L'argent de la boutique (0.48) ───────────── */
+.period-picker { display: inline-flex; align-items: center; gap: 4px; padding: 2px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); }
+.period-picker strong { min-width: 130px; text-align: center; text-transform: capitalize; }
+.reminder-card { border-color: color-mix(in srgb, var(--warning) 35%, var(--border)); }
+.reminder-card h3 { display: flex; align-items: center; gap: 8px; }
+.reminder-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); }
+.expense-extra { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 14px; }
+.expense-extra img { height: 74px; border-radius: 8px; border: 1px solid var(--border); }
+.receipt-photo { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; border-radius: 10px; }
+.type-rows { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.type-row { display: flex; align-items: center; gap: 14px; }
+.type-row > input { flex: 1; min-width: 0; }
+.type-new { padding-top: 12px; border-top: 1px solid var(--border); }
+.classify-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 11px 0; border-top: 1px solid var(--border); }
+.classify-choice { display: flex; align-items: center; gap: 8px; }
+.pay-box { margin-top: 16px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.pay-box .segmented { margin-bottom: 4px; background: var(--surface-3); }
+.pay-box .form-grid { margin-top: 12px; }
+.kv-sub { padding: 3px 0 3px 18px; font-size: 13px; color: var(--muted); }
+.inv-start { align-items: flex-start; margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.inv-start input { margin-top: 3px; }
+@media (max-width: 700px) {
+  .reminder-row, .classify-row { flex-direction: column; align-items: stretch; }
+  .classify-choice { flex-wrap: wrap; }
+  .classify-choice select { flex: 1 1 100%; }
+  .type-row { flex-wrap: wrap; }
+  .type-row > input { flex: 1 1 100%; }
+  .period-picker { width: 100%; justify-content: space-between; }
+}

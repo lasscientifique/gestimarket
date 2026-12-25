@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useApp } from "../context/AppContext";
-import { currencySymbol, money, paymentLabel, toMinor } from "../lib/format";
-import type { CashSession } from "../types";
+import { PURPOSES, purposeLabel, typeName } from "../lib/expenses";
+import { currencySymbol, money, parseNumber, paymentLabel, toMinor } from "../lib/format";
+import type { CashOutOptions, CashPurpose, CashSession } from "../types";
 import { Field, Modal } from "./ui";
 import { tl } from "../lib/i18n";
 
@@ -55,13 +56,43 @@ export function CashMovementModal({ onClose, onDone }: { onClose: () => void; on
   const [kind, setKind] = useState<"in" | "out">("out");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
+  const [purpose, setPurpose] = useState<CashPurpose | null>(null);
+  const [typeId, setTypeId] = useState<number | null>(null);
+  const [supplierId, setSupplierId] = useState<number | null>(null);
+  const [months, setMonths] = useState("1");
+  // Serveur pas encore à jour (avant la 0.48) : pas de choix, seulement le motif.
+  const [options, setOptions] = useState<CashOutOptions | null>(null);
   const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.cashOutOptions().then(setOptions).catch(() => setOptions(null));
+  }, []);
+
+  const asks = kind === "out" && !!options;
+  const type = options?.types.find((t) => t.id === typeId);
+  const supplier = options?.suppliers.find((s) => s.id === supplierId);
+  const count = Math.max(1, Math.round(parseNumber(months) || 1));
+  const minor = toMinor(amount || "0");
+  const ready =
+    minor > 0 &&
+    (asks ? (purpose === "expense" ? !!type : purpose === "supplier" ? !!supplier : purpose !== null) : !!reason.trim());
+
   const submit = async () => {
     setBusy(true);
     try {
-      const pin = await askPin({ title: kind === "in" ? tl("Entrée d'espèces") : tl("Sortie d'espèces"), message: <>{money(toMinor(amount))} — {reason}{tl(". Confirmez avec votre code PIN.")}</> });
+      const what = !asks ? reason : purpose === "expense" && type ? typeName(type.name, type.code) : purpose === "supplier" && supplier ? supplier.name : purposeLabel(purpose);
+      const pin = await askPin({ title: kind === "in" ? tl("Entrée d'espèces") : tl("Sortie d'espèces"), message: <>{money(minor)} — {what}{tl(". Confirmez avec votre code PIN.")}</> });
       if (!pin) return;
-      const s = await api.addCashMovement({ kind, amount: toMinor(amount), reason }, pin);
+      const s = await api.addCashMovement(
+        {
+          kind,
+          amount: minor,
+          reason,
+          ...(asks && purpose ? { purpose } : {}),
+          ...(asks && purpose === "expense" && type ? { type_id: type.id, months: count } : {}),
+          ...(asks && purpose === "supplier" && supplier ? { supplier_id: supplier.id } : {}),
+        },
+        pin,
+      );
       toast.success(kind === "in" ? tl("Entrée d'espèces enregistrée.") : tl("Sortie d'espèces enregistrée."));
       onDone(s);
     } catch (e) {
@@ -74,11 +105,11 @@ export function CashMovementModal({ onClose, onDone }: { onClose: () => void; on
     <Modal
       title={tl("Entrée / sortie d'espèces")}
       onClose={onClose}
-      width={460}
+      width={480}
       footer={
         <>
           <button className="btn" onClick={onClose}>{tl("Annuler")}</button>
-          <button className="btn btn-primary" disabled={busy || !amount || !reason.trim()} onClick={submit}>{tl("Enregistrer")}</button>
+          <button className="btn btn-primary" disabled={busy || !ready} onClick={submit}>{tl("Enregistrer")}</button>
         </>
       }
     >
@@ -90,8 +121,39 @@ export function CashMovementModal({ onClose, onDone }: { onClose: () => void; on
         <Field label={tl("Montant ({0})", [currencySymbol()])}>
           <input inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} autoFocus />
         </Field>
-        <Field label={tl("Motif")}>
-          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={tl("Ex. Versement banque, achat sachets…")} />
+        {asks && (
+          <div className="field">
+            <span className="field-label">{tl("À quoi sert cette sortie ?")}</span>
+            <div className="chips" role="radiogroup" aria-label={tl("À quoi sert cette sortie ?")}>
+              {PURPOSES.map((p) => (
+                <button key={p.id} type="button" role="radio" aria-checked={purpose === p.id} className={`chip ${purpose === p.id ? "active" : ""}`} onClick={() => setPurpose(p.id)}>{p.label}</button>
+              ))}
+            </div>
+          </div>
+        )}
+        {asks && purpose === "expense" && (
+          <>
+            <Field label={tl("Type de dépense")}>
+              <select value={typeId ?? ""} onChange={(e) => setTypeId(e.target.value ? Number(e.target.value) : null)}>
+                <option value="">{tl("— Choisir —")}</option>
+                {options.types.map((t) => <option key={t.id} value={t.id}>{typeName(t.name, t.code)}</option>)}
+              </select>
+            </Field>
+            <Field label={tl("Pour combien de mois ?")} hint={tl("1 le plus souvent ; 3 pour un loyer payé trois mois d'avance.")}>
+              <input inputMode="numeric" value={months} onChange={(e) => setMonths(e.target.value)} />
+            </Field>
+          </>
+        )}
+        {asks && purpose === "supplier" && (
+          <Field label={tl("Fournisseur")} hint={options.suppliers.length === 0 ? tl("Aucun fournisseur : créez-le d'abord dans Fournisseurs.") : tl("Ce que la boutique lui doit diminue d'autant.")}>
+            <select value={supplierId ?? ""} onChange={(e) => setSupplierId(e.target.value ? Number(e.target.value) : null)}>
+              <option value="">{tl("— Choisir —")}</option>
+              {options.suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </Field>
+        )}
+        <Field label={asks ? tl("Note (facultatif)") : tl("Motif")}>
+          <input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={asks ? tl("Ex. facture de novembre") : tl("Ex. Versement banque, achat sachets…")} />
         </Field>
       </div>
     </Modal>

@@ -1,4 +1,4 @@
-import type { CreditNote, Order, Sale, SaleReturn, Settings, ZData } from "../types";
+import type { CashPurpose, CreditNote, Order, Sale, SaleReturn, Settings, ZData } from "../types";
 import { barcodeSvg } from "../components/LabelsModal";
 import { customerLines, dateTime, money, paymentLabelShop, qty } from "./format";
 import { inAppWebView, notify } from "./device";
@@ -232,11 +232,20 @@ export function zReportHtml(d: ZData, kind: "X" | "Z", settings: Settings): stri
     ${d.cash.customer_payments ? row(ts("Règlements clients"), money(d.cash.customer_payments)) : ""}
     ${d.cash.cash_in ? row(ts("Entrées"), money(d.cash.cash_in)) : ""}
     ${d.cash.cash_out ? row(ts("Sorties"), "-" + money(d.cash.cash_out)) : ""}
+    ${(d.cash.cash_out_detail ?? []).map((o) => row(`&nbsp;&nbsp;${outLabel(o.purpose)}`, "-" + money(o.amount))).join("")}
     ${d.cash.refunds ? row(ts("Remboursements"), "-" + money(d.cash.refunds)) : ""}
     ${row(ts("Attendu"), money(d.cash.expected), true)}
     ${d.cash.counted != null ? row(ts("Compté"), money(d.cash.counted)) : ""}
     ${d.cash.difference != null ? row(ts("Écart"), money(d.cash.difference), true) : ""}
   </div>`;
+}
+
+/** Usage des sorties d'espèces, sur le rapport X ou Z. */
+function outLabel(p: CashPurpose | null): string {
+  if (p === "expense") return ts("dont dépenses");
+  if (p === "supplier") return ts("dont fournisseurs");
+  if (p === "bank") return ts("dont banque ou coffre");
+  return p === "owner" ? ts("dont retraits du propriétaire") : ts("dont autres sorties");
 }
 
 export function printZReport(d: ZData, kind: "X" | "Z", settings: Settings, a4 = false) {

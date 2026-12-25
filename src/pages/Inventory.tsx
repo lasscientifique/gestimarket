@@ -497,10 +497,11 @@ function CountModal({ inventory, row, packaging, elsewhere, canNext, onClose, on
 // ───────────── Écarts et validation ─────────────
 
 function Review({ id, onBack }: { id: number; onBack: (open: boolean) => void }) {
-  const { toast, askPin, confirm, settings } = useApp();
+  const { toast, askPin, confirm, settings, user } = useApp();
   const [r, setR] = useState<InventoryReview | null>(null);
   const [recount, setRecount] = useState<InventoryRow[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [starting, setStarting] = useState(false);
   const load = useCallback(() => {
     api.inventoryReview(id).then(setR).catch((e) => { toast.error(e); onBack(false); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -540,10 +541,11 @@ function Review({ id, onBack }: { id: number; onBack: (open: boolean) => void })
         <>
           {tl("{0} article(s) à corriger. Le stock change tout de suite et l'inventaire ne pourra plus être modifié.", [diffs.length])}
           {left > 0 && <> <strong>{tl("{0} article(s) pas entièrement comptés ne changeront pas.", [left])}</strong></>}
+          {starting && <> {tl("Stock de départ : les écarts ne seront pas comptés dans le bénéfice.")}</>}
         </>
       ),
     });
-    if (pin) act(() => api.inventoryApply(id, pin), tl("Inventaire validé : le stock est corrigé."));
+    if (pin) act(() => api.inventoryApply(id, pin, starting), tl("Inventaire validé : le stock est corrigé."));
   };
   const cancel = async () => {
     if (!(await confirm({ title: tl("Abandonner l'inventaire"), message: tl("Le stock ne changera pas, et ce qui a été compté ne servira pas."), danger: true, confirmLabel: tl("Abandonner") }))) return;
@@ -631,6 +633,23 @@ function Review({ id, onBack }: { id: number; onBack: (open: boolean) => void })
         <StatCard label={tl("Surplus")} value={money(r.surplus_value)} icon={<TrendingUp size={18} />} hint={tl("au prix d'achat")} />
         <StatCard label={tl("Écart total")} value={money(r.surplus_value - r.missing_value)} icon={<Coins size={18} />} tone="accent" />
       </div>
+
+      {open && r.counted > 0 && (
+        <label className="check inv-start">
+          <input type="checkbox" checked={starting} onChange={(e) => setStarting(e.target.checked)} />
+          <span>{tl("C'est mon stock de départ (premier inventaire)")}<br /><span className="muted small">{tl("À cocher si vous saisissez votre stock pour la première fois : les écarts ne sont pas des pertes, ils ne changeront pas le bénéfice.")}</span></span>
+        </label>
+      )}
+      {inv.status === "applied" && inv.in_profit !== undefined && (
+        <p className="muted small">
+          {inv.in_profit ? tl("Les écarts de cet inventaire comptent dans le bénéfice.") : tl("Stock de départ : les écarts de cet inventaire ne comptent pas dans le bénéfice.")}{" "}
+          {user?.role === "admin" && (
+            <button className="link-btn" disabled={busy} onClick={() => act(() => api.inventorySetInProfit(id, !inv.in_profit), tl("Bénéfice mis à jour."))}>
+              {inv.in_profit ? tl("C'était mon stock de départ") : tl("Les compter")}
+            </button>
+          )}
+        </p>
+      )}
 
       <div className="card no-pad">
         <div className="card-header inv-section"><h3>{tl("Écarts")} ({diffs.length})</h3></div>

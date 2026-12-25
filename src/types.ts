@@ -1264,6 +1264,8 @@ export interface Dashboard {
   month_revenue: number;
   month_margin: number;
   month_count: number;
+  /** TVA du mois, déjà retirée de la marge (absente avant la 0.48). */
+  month_tax?: number;
   /** Retours déjà déduits des chiffres ci-dessus (absents d'un serveur avant la 0.46). */
   today_returns?: number;
   month_returns?: number;

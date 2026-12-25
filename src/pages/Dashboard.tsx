@@ -1,16 +1,23 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { TrendingUp, TrendingDown, ShoppingBag, Wallet, Boxes, AlertTriangle, HandCoins, MessageCircle, RefreshCw } from "lucide-react";
+import { TrendingUp, TrendingDown, ShoppingBag, Wallet, Boxes, AlertTriangle, Factory, HandCoins, MessageCircle, RefreshCw } from "lucide-react";
 import { api } from "../api";
 import { useApp } from "../context/AppContext";
 import { Badge, Empty, Loading, PageHeader, RefundLines, StatCard } from "../components/ui";
-import { dateTime, fromMinor, money, paymentLabel, percent, qty, shortDay } from "../lib/format";
-import type { BackupStatus, Dashboard } from "../types";
+import { dateOnly, dateTime, fromMinor, money, paymentLabel, percent, qty, shortDay } from "../lib/format";
+import { typeName } from "../lib/expenses";
+import type { BackupStatus, Dashboard, SuppliersDue } from "../types";
 import { locale, tl } from "../lib/i18n";
 import { every } from "../lib/visibility";
 import { OrdersBanner } from "./Orders";
 import { DaySummaryModal } from "../components/WhatsAppSend";
+
+/** Fournisseurs à payer (en retard ou bientôt), les trois premiers. */
+function dueNames(due: SuppliersDue, late: boolean): string {
+  const items = due.items.filter((i) => i.late === late);
+  return items.slice(0, 3).map((i) => `${i.supplier_name} (${dateOnly(i.due_on)})`).join(", ") + (items.length > 3 ? "…" : "");
+}
 
 export default function DashboardPage() {
   const { toast, user } = useApp();
@@ -33,7 +40,10 @@ export default function DashboardPage() {
   const evolution = data.yesterday_revenue > 0 ? ((data.today_revenue - data.yesterday_revenue) / data.yesterday_revenue) * 100 : null;
   const returned = data.today_returns ?? 0;
   const basket = data.today_count > 0 ? Math.round((data.today_revenue + returned) / data.today_count) : 0;
-  const marginRate = data.month_revenue > 0 ? (data.month_margin / data.month_revenue) * 100 : 0;
+  const monthNet = data.month_revenue - (data.month_tax ?? 0);
+  const marginRate = monthNet > 0 ? (data.month_margin / monthNet) * 100 : 0;
+  const due = data.suppliers_due;
+  const reminders = data.expense_reminders ?? [];
   const chart = data.daily.map((d) => ({ ...d, label: shortDay(d.date), ca: fromMinor(d.revenue), marge: fromMinor(d.margin) }));
 
   return (
@@ -66,6 +76,22 @@ export default function DashboardPage() {
         </div>
       )}
 
+      {!!due?.late_count && (
+        <div className="alert alert-danger">
+          {tl("{0} paiement(s) fournisseur en retard, {1} : {2}.", [due.late_count, money(due.late_total), dueNames(due, true)])} <Link to="/suppliers">{tl("Voir les fournisseurs")}</Link>
+        </div>
+      )}
+      {!!due?.soon_count && (
+        <div className="alert alert-warning">
+          {tl("À payer dans les 7 jours, {0} : {1}.", [money(due.soon_total), dueNames(due, false)])} <Link to="/suppliers">{tl("Voir les fournisseurs")}</Link>
+        </div>
+      )}
+      {reminders.length > 0 && (
+        <div className="alert alert-info">
+          {tl("Dépenses habituelles à enregistrer ce mois-ci : {0}.", [reminders.map((r) => typeName(r.type_name, r.type_code)).join(", ")])} <Link to="/expenses">{tl("Ouvrir les dépenses")}</Link>
+        </div>
+      )}
+
       <div className="stats">
         <StatCard
           label={tl("Chiffre d'affaires du jour")}
@@ -86,7 +112,7 @@ export default function DashboardPage() {
           }
         />
         <StatCard label={tl("Ventes du jour")} value={data.today_count} icon={<ShoppingBag size={18} />} hint={tl("Panier moyen : {0}", [money(basket)])} />
-        <StatCard label={tl("Marge brute du jour")} value={money(data.today_margin)} icon={<Wallet size={18} />} tone="success" hint={tl("Mois : {0} ({1})", [money(data.month_margin), percent(marginRate)])} />
+        <StatCard label={tl("Marge brute du jour")} value={money(data.today_margin)} icon={<Wallet size={18} />} tone="success" hint={<>{tl("Mois : {0} ({1})", [money(data.month_margin), percent(marginRate)])}{data.month_tax ? ` · ${tl("hors TVA")}` : ""}</>} />
         <StatCard label={tl("CA du mois")} value={money(data.month_revenue)} icon={<TrendingUp size={18} />} hint={data.month_returns ? tl("{0} vente(s) · retours déduits : {1}", [data.month_count, money(data.month_returns)]) : tl("{0} vente(s)", [data.month_count])} />
         <StatCard
           label={tl("Valeur du stock (achat)")}
@@ -102,6 +128,7 @@ export default function DashboardPage() {
           hint={tl("{0} en rupture · {1} sous le seuil", [data.stock.out_of_stock_count, data.stock.low_stock_count])}
         />
         <StatCard label={tl("Créances clients")} value={money(data.customers_debt)} icon={<HandCoins size={18} />} tone={data.customers_debt > 0 ? "warning" : "default"} hint={<Link to="/customers">{tl("Voir les clients")}</Link>} />
+        {!!due?.owed && <StatCard label={tl("Dû aux fournisseurs")} value={money(due.owed)} icon={<Factory size={18} />} tone={due.late_count ? "danger" : "warning"} hint={<Link to="/suppliers">{tl("Voir les fournisseurs")}</Link>} />}
         {data.customers_funds > 0 && (
           <StatCard label={tl("Fonds des clients")} value={money(data.customers_funds)} icon={<Wallet size={18} />} hint={tl("Argent déposé par les clients, à dépenser en boutique")} />
         )}

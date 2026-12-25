@@ -5,6 +5,7 @@ import { useApp } from "../context/AppContext";
 import { HelpTip } from "../components/Help";
 import { Badge, Empty, Modal, PageHeader } from "../components/ui";
 import { CashMovementModal, CloseSessionModal, OpenSessionModal, SessionSummary } from "../components/CashModals";
+import { purposeLabel } from "../lib/expenses";
 import { addDays, dateTime, isoDate, money } from "../lib/format";
 import { printZReport } from "../lib/receipt";
 import { WhatsAppButton, ZWhatsApp } from "../components/WhatsAppSend";
@@ -86,7 +87,7 @@ export default function CashSessionsPage() {
                     <tr key={m.id}>
                       <td className="nowrap">{dateTime(m.created_at)}</td>
                       <td><Badge tone={m.kind === "in" ? "success" : "danger"}>{m.kind === "in" ? tl("Entrée") : tl("Sortie")}</Badge></td>
-                      <td>{m.reason}</td>
+                      <td>{m.reason}{m.purpose && m.purpose !== "expense" && <div className="muted small">{purposeLabel(m.purpose)}</div>}</td>
                       <td className="num">{money(m.amount)}</td>
                     </tr>
                   ))}

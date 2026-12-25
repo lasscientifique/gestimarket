@@ -67,7 +67,7 @@ export const PAGE_HELP: Record<string, PageHelp> = {
     purpose: tl("Contrôler l'argent du tiroir : fond de caisse, entrées et sorties d'espèces, clôture avec comptage et calcul de l'écart. Chacun a sa propre caisse, le patron aussi ; l'administrateur peut clôturer la caisse d'une personne absente."),
     steps: [
       tl("Ouvrir : déclarez les espèces présentes dans le tiroir."),
-      tl("Pendant la journée : enregistrez chaque sortie (dépense, versement banque) ou entrée (appoint de monnaie)."),
+      tl("Pendant la journée : enregistrez chaque sortie (dépense, fournisseur, banque, retrait du propriétaire) ou entrée (appoint de monnaie)."),
       tl("Clôturer : comptez les billets et pièces ; le logiciel calcule l'excédent ou le manquant."),
     ],
     tips: [
@@ -194,13 +194,60 @@ export const PAGE_HELP: Record<string, PageHelp> = {
   purchases: {
     title: tl("Achats / réceptions"),
     purpose: tl("Enregistrer les livraisons des fournisseurs : le stock augmente et les coûts d'achat se mettent à jour."),
-    steps: [tl("Choisissez le fournisseur."), tl("Scannez les produits reçus ; indiquez quantités, coûts, date de péremption."), tl("Validez la réception.")],
-    tips: [tl("Le coût d'achat est recalculé au coût moyen pondéré (CMUP) pour une marge juste.")],
+    steps: [
+      tl("Choisissez le fournisseur."),
+      tl("Scannez les produits reçus ; indiquez quantités, coûts, date de péremption."),
+      tl("Dites si la marchandise est payée : en entier, en partie ou pas encore. Le reste s'ajoute à ce que vous devez au fournisseur."),
+      tl("Validez la réception."),
+    ],
+    tips: [
+      tl("Le coût d'achat est recalculé au coût moyen pondéré (CMUP) pour une marge juste."),
+      tl("Produits abîmés ou erreur de saisie : ouvrez la réception puis « Rendre au fournisseur ». Le stock et la dette diminuent."),
+      tl("Payé avec l'argent du tiroir ? Choisissez « Pas encore », puis enregistrez la sortie en caisse : « Paiement d'un fournisseur »."),
+    ],
   },
   suppliers: {
     title: tl("Fournisseurs"),
-    purpose: tl("Carnet d'adresses des fournisseurs et total des achats réalisés chez chacun."),
-    steps: [tl("Créez le fournisseur."), tl("Associez-le aux produits (fiche produit) et aux réceptions.")],
+    purpose: tl("Carnet d'adresses des fournisseurs, total des achats et ce que vous devez à chacun."),
+    steps: [
+      tl("Créez le fournisseur."),
+      tl("Associez-le aux produits (fiche produit) et aux réceptions."),
+      tl("Touchez son nom pour voir son compte : réceptions, paiements, reste à payer. « Payer » enregistre un paiement."),
+    ],
+    tips: [
+      tl("Vous lui deviez déjà de l'argent avant ? « Dette de départ » dans son compte."),
+      tl("Un paiement règle d'abord la dette la plus ancienne. Payé en trop, l'argent devient une avance pour la prochaine réception."),
+      tl("Une dette avec une date apparaît sur le tableau de bord 7 jours avant, puis en rouge si elle est en retard."),
+    ],
+  },
+  expenses: {
+    title: tl("Dépenses"),
+    purpose: tl("Tout ce que coûte la boutique en dehors des marchandises : loyer, salaires, électricité, transport, impôts… C'est ce qui permet de connaître le vrai bénéfice."),
+    steps: [
+      tl("« Nouvelle dépense » : choisissez le type, le montant, et avec quel argent c'est payé."),
+      tl("Loyer payé 3 mois d'avance ? Tapez 3 dans « Pour combien de mois ? » : chaque mois ne compte que sa part."),
+      tl("Cochez « Me le rappeler chaque mois » pour le loyer ou les salaires : GestiMarket vous les rappelle tant qu'ils ne sont pas enregistrés."),
+    ],
+    tips: [
+      tl("Payé avec l'argent du tiroir : la personne en caisse l'enregistre avec « Entrée / sortie ». La dépense apparaît ici toute seule."),
+      tl("Les salaires sont privés : seul l'administrateur les voit. Il choisit les types privés avec le bouton « Types »."),
+      tl("Une erreur ? Annulez la dépense puis refaites-la : elle reste visible, barrée, avec le motif."),
+      tl("N'enregistrez pas ici les achats de marchandises : ils passent par Achats / réceptions."),
+    ],
+  },
+  profit: {
+    title: tl("Bénéfice"),
+    purpose: tl("Ce qu'il reste une fois tout payé : ventes, moins le coût des marchandises vendues, moins les pertes, moins les dépenses."),
+    steps: [
+      tl("Choisissez un mois ou une année."),
+      tl("Lisez d'abord l'encadré orange : il dit ce qui manque pour que le chiffre soit juste."),
+      tl("« Le calcul » montre chaque étape, du chiffre d'affaires au bénéfice net."),
+    ],
+    tips: [
+      tl("Un produit sans prix d'achat fausse le bénéfice : complétez-le dans Produits."),
+      tl("Payer un fournisseur, verser à la banque ou retirer de l'argent pour vous ne change pas le bénéfice."),
+      tl("Ce chiffre aide à gérer la boutique. Il ne remplace pas la comptabilité demandée par les impôts."),
+    ],
   },
   reports: {
     title: tl("Rapports"),
@@ -333,7 +380,7 @@ export const TIPS: Record<string, string> = {
   inventory_count: tl("Scannez l'article (douchette ou caméra) ou tapez son nom. Un article scanné ailleurs qu'à sa place s'ouvre quand même, avec l'endroit prévu par le plan. « Ajouter » additionne à ce qui est déjà compté, « Recompter » le remplace."),
   whatsapp_messages: tl("GestiMarket écrit le message et ouvre WhatsApp ; c'est vous qui appuyez sur Envoyer. Le message part du WhatsApp de cet appareil, sans frais de GestiMarket."),
   cash_close: tl("Comptez les espèces du tiroir et saisissez le total : le logiciel compare au montant attendu et enregistre l'écart."),
-  cash_movement: tl("Enregistrez toute sortie d'espèces (dépense, versement à la banque) ou entrée (appoint de monnaie) pour que la caisse reste juste."),
+  cash_movement: tl("Enregistrez toute sortie d'espèces (dépense, fournisseur, banque, retrait du propriétaire) ou entrée (appoint de monnaie) pour que la caisse reste juste."),
   credit_limit: tl("Montant maximum de dette autorisé pour ce client. 0 = vente à crédit interdite. Seul un gérant peut le modifier."),
   cmup: tl("Coût moyen unitaire pondéré : le nouveau coût d'achat tient compte de l'ancien stock et du prix du nouveau lot."),
   expiry: tl("Date de péremption du lot le plus proche. Une alerte apparaît au tableau de bord quand elle approche."),
