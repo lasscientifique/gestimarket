@@ -188,7 +188,7 @@ function SalesReportTab({ tabs }: { tabs: ReactNode }) {
         ))}
         <div className="spacer" />
         <label className="inline">{tl("Du")} <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="inline">au <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <label className="inline">{tl("au")} <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
       </div>
 
       <div className="stats">

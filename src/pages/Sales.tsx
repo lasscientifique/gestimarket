@@ -57,7 +57,7 @@ export default function SalesPage() {
       />
       <div className="toolbar">
         <label className="inline">{tl("Du")} <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="inline">au <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <label className="inline">{tl("au")} <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
         <div className="search-box"><Search size={16} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={tl("N° de ticket ou client…")} /></div>
         <select value={method} onChange={(e) => setMethod(e.target.value)}>
           <option value="">{tl("Tous les paiements")}</option>

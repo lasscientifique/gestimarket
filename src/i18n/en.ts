@@ -186,6 +186,7 @@ export const EN: Record<string, string> = {
   "Attendu": "Expected",
   "Attente": "Hold",
   "Au départ : un administrateur, un gestionnaire et une caissière. Ajoutez-en avec « + Gestionnaire » et « + Caissière » : l'identifiant et le PIN sont proposés, imprimez la fiche d'accès.": "At the start: an administrator, a manager and a cashier. Add more with “+ Manager” and “+ Cashier”: the username and PIN are suggested; print the access sheet.",
+  "au": "to",
   "au lieu de": "instead of",
   "Au magasin, aucun téléphone n'a besoin d'être autorisé. Depuis Internet, un téléphone l'est une fois : par le compte boutique (votre téléphone) ou par un code d'accès que vous donnez à une personne (icône téléphone ci-dessus).": "In the shop, no phone needs authorising. From the Internet, a phone is authorised once: with the shop account (your phone) or with an access code you give to a person (phone icon above).",
   "Au magasin, aucun téléphone n'a besoin d'être autorisé. Retirez un téléphone perdu dans la liste « Téléphones autorisés ».": "In the shop, no phone needs authorising. Remove a lost phone from the “Authorised phones” list.",

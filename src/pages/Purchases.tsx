@@ -45,7 +45,7 @@ export default function PurchasesPage() {
       />
       <div className="toolbar">
         <label className="inline">{tl("Du")} <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="inline">au <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <label className="inline">{tl("au")} <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
         <select value={supplierId ?? ""} onChange={(e) => setSupplierId(e.target.value ? Number(e.target.value) : null)}>
           <option value="">{tl("Tous les fournisseurs")}</option>
           {suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}

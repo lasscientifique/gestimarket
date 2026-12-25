@@ -107,7 +107,7 @@ export default function CashSessionsPage() {
         <h3>{isManager ? tl("Historique des sessions (tout le personnel)") : tl("Mes sessions")}</h3>
         <div className="toolbar" style={{ margin: 0 }}>
           <label className="inline">{tl("Du")} <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-          <label className="inline">au <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+          <label className="inline">{tl("au")} <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
         </div>
       </div>
       <div className="card no-pad">

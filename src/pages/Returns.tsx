@@ -54,7 +54,7 @@ export default function ReturnsPage() {
         <>
           <div className="toolbar">
             <label className="inline">{tl("Du")} <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-            <label className="inline">au <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+            <label className="inline">{tl("au")} <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
             <span className="muted">{tl("{0} retour(s) · {1} rendus", [returns.length, money(total)])}</span>
           </div>
           <div className="card no-pad">

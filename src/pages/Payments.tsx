@@ -52,7 +52,7 @@ export default function PaymentsPage() {
       />
       <div className="toolbar">
         <label className="inline">{tl("Du")} <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label className="inline">au <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <label className="inline">{tl("au")} <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
         <select value={method} onChange={(e) => setMethod(e.target.value)}>
           <option value="orange_money">{paymentLabel("orange_money")}</option>
           {paymentMethods()

@@ -138,7 +138,7 @@ export default function StockPage() {
         <>
           <div className="toolbar">
             <label className="inline">{tl("Du")} <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-            <label className="inline">au <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+            <label className="inline">{tl("au")} <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
             <select value={kind} onChange={(e) => setKind(e.target.value)}>
               <option value="">{tl("Tous les types")}</option>
               {Object.entries(MOVEMENT_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
