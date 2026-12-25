@@ -526,7 +526,7 @@ fn process(state: &AppState, job: &Job, send: &dyn Fn(&Value) -> Result<Value, S
         let token = device_token(&state.conn());
         let messages = store(|s| s.conversations.get(&job.conversation).map(|c| c.messages.clone())).unwrap_or_default();
         let mut body = base(&token, "ask");
-        body["can"] = json!(["shelf"]);
+        body["can"] = json!(["shelf", "parts"]);
         body["role"] = json!(user.role);
         body["conversation"] = json!(job.conversation);
         body["messages"] = Value::Array(messages);

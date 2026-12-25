@@ -149,9 +149,10 @@ Beaucoup de produits à la fois ? Utilisez **Importer** (fichier Excel enregistr
 
 1. Ouvrez **Plan de la boutique**, touchez **Modifier le plan**, puis **D'après une photo** (il faut Internet et 4 crédits).
 2. Photographiez l'étagère entière, bien en face, avec ses deux bords.
-3. Tapez sa largeur en mètres, puis vérifiez les étages, les cases et la couleur.
-4. Vous en avez plusieurs pareilles ? Tapez leur nombre : une seule photo suffit.
-5. Touchez **Poser sur le plan**, puis glissez le meuble à sa vraie place. Il reste dans **Mes meubles** pour la prochaine fois.
+3. Tapez sa largeur en mètres, puis comparez le dessin à votre photo : étages, cases, couleur.
+4. Une pièce est différente (paniers, tablettes, fond, panneau du haut, roulettes) ? Ouvrez **Le dessin n'est pas tout à fait pareil ?** et corrigez-la.
+5. Vous en avez plusieurs pareilles ? Tapez leur nombre : une seule photo suffit.
+6. Touchez **Poser sur le plan**, puis glissez le meuble à sa vraie place. Il reste dans **Mes meubles** pour la prochaine fois.
 
 ## Imprimer des étiquettes de prix
 

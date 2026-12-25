@@ -5,7 +5,7 @@
 //   - "status" : état, solde, tarif, recharges et moyens de paiement.
 //   - "ask"    : { kind, role, conversation, images, request?, messages: [{ role, raw }] } — un appel à l'IA. « raw » est
 //                le contenu du message en JSON, renvoyé tel que reçu (l'historique ne doit jamais changer).
-//                « can » : ce que la boutique sait montrer en plus (["shelf"] : étagère en photo, 0.45).
+//                « can » : ce que la boutique sait montrer en plus (["shelf"] : étagère en photo, 0.45 ; "parts" : dessinée pièce par pièce, 0.47).
 //                Sans « request » : nouvelle demande, débitée avant l'appel et rendue si elle rate.
 //                Réponse : state "tools" (la boutique exécute calls et rappelle avec request), "done" (réponse et
 //                proposition), "free" (sans crédit ; mode : autre mode à proposer) ou "refused" (code, message).
@@ -95,7 +95,7 @@ async function ask(pc: string, token: string, b: Record<string, unknown>): Promi
   const stop = AbortSignal.timeout(MAX_CALL_MS);
   const role = (["cashier", "manager", "admin"].includes(String(b.role)) ? b.role : "cashier") as Role;
   const messages = messagesOf(b.messages);
-  const shelf = Array.isArray(b.can) && b.can.includes("shelf");
+  const shelf = Array.isArray(b.can) && b.can.includes("shelf") && (b.can.includes("parts") ? "parts" : true);
   if (!KEY) return json({ status: "ok", state: "refused", code: "off", message: "L'assistant n'est pas encore ouvert. L'aide gratuite reste disponible." });
 
   let id = typeof b.request === "string" ? b.request : "";

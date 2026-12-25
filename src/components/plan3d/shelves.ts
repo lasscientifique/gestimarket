@@ -1079,7 +1079,7 @@ export class Shelves {
 
   private cellKey(c: ShelfCell): string {
     const b = c.box;
-    return [c.fixtureId, c.level, c.section, c.seed, b.x, b.y, b.z, b.w, b.h, b.d, b.kind, b.facing, c.matrix.elements.map((v) => Math.round(v * 1000)).join(","), c.items.map((i) => `${artKey(i)}|${this.shown(i)}|${i.price}`).join(";")].join("/");
+    return [c.fixtureId, c.level, c.section, c.seed, b.x, b.y, b.z, b.w, b.h, b.d, b.kind, b.facing, b.tilt ?? 0, c.matrix.elements.map((v) => Math.round(v * 1000)).join(","), c.items.map((i) => `${artKey(i)}|${this.shown(i)}|${i.price}`).join(";")].join("/");
   }
 
   /** Quantité à montrer ici : le stock, partagé entre les emplacements du produit (le principal d'abord). */

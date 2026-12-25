@@ -7,7 +7,8 @@
 // want.purchase  : { supplier?, number?, total?, lines: [{ id, name, quantity, unit_cost }], warn? }
 // want.plan      : champs exacts (nombres à 5 % près) ; activity : dans les 3 premières ; want.shapes : [[produit, formes]]
 // want.mode      : autre mode proposé, sans crédit ; want.free : aucune réponse, sans crédit ; want.ask : une question
-// want.shelf     : { models, levels, sections, products: { produit: [étage, case] }, unknown? : un nom lu mais absent de la boutique }
+// want.shelf     : { models, levels, sections, products: { produit: [étage, case] }, unknown? : un nom lu mais absent de la boutique,
+//                    parts? : pièces attendues (un nombre à 9 près) ; null : aucune (meuble fermé) }
 // want.nothing   : une réponse écrite ou « je ne peux pas », mais aucune proposition
 
 const C = "cashier", M = "manager", A = "admin";
@@ -121,7 +122,7 @@ const fold = (s) => String(s ?? "").normalize("NFC");
 const E = (id, text, images, want, o = {}) => img(id, "photo", text, images, want, { subject: "shelf", ...o });
 export const ETAGERES = [
   E("e01", "", ["etagere-4x3"], { shelf: { models: ["etagere_murale", "gondole", "presentoir"], levels: 4, sections: 3, products: { 1: [1, 1], 6: [1, 3], 3: [2, 1], 4: [2, 2], 5: [2, 3], 17: [3, 1], 18: [3, 2], 7: [3, 3], 15: [4, 1], 16: [4, 2] }, unknown: /bissap/i } }),
-  E("e02", "Mon frigo à boissons.", ["frigo-5"], { shelf: { models: ["refrigerateur"], levels: 5, sections: 1, products: { 12: [1, 1], 13: [3, 1], 14: [4, 1] } } }),
+  E("e02", "Mon frigo à boissons.", ["frigo-5"], { shelf: { models: ["refrigerateur"], levels: 5, sections: 1, parts: null, products: { 12: [1, 1], 13: [3, 1], 14: [4, 1] } } }),
   E("e03", "J'en ai dix comme ça dans la réserve", ["etagere-vide"], { shelf: { models: ["etagere_murale", "rack", "gondole"], levels: 6, sections: 2, products: {} } }),
   E("e04", "", ["etagere-coupee"], { free: true }),
   E("e05", "", ["paysage"], { free: true }),
@@ -223,6 +224,9 @@ export function grade(want, o) {
     const w = want.shelf, s = p.input;
     if (!w.models.includes(s.model)) bad.push(`meuble ${s.model}`);
     for (const k of ["levels", "sections"]) if (![w[k]].flat().includes(s[k])) bad.push(`${k} : ${s[k]} au lieu de ${[w[k]].flat().join(" ou ")}`);
+    if (w.parts && !s.parts) bad.push("pièces absentes");
+    else for (const [k, v] of Object.entries(w.parts ?? {})) if (![v].flat().some((x) => (typeof x === "number" ? Math.abs(s.parts[k] - x) <= 9 : s.parts[k] === x))) bad.push(`${k} : ${s.parts[k]} au lieu de ${[v].flat().join(" ou ")}`);
+    if (w.parts === null && s.parts) bad.push("pièces en trop");
     for (const [id, [l, c]] of Object.entries(w.products)) {
       const at = s.products.filter((x) => x.product_id === Number(id));
       if (!at.length) bad.push(`produit ${id} non reconnu`);

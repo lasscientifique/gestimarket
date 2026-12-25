@@ -7,7 +7,7 @@
 //             --nouvelles           les demandes jamais utilisées pour régler les consignes, au lieu des 60
 //             --etageres            les demandes d'étagère en photo (0.45), au lieu des 60
 //             --photos <dossier>    de vraies photos d'étagères, gardées hors du dépôt : <dossier>/attendu.json, une liste de
-//                                   { id, photo, text?, levels, sections, models } (plusieurs réponses justes : une liste)
+//                                   { id, photo, text?, levels, sections, models, parts? } (plusieurs réponses justes : une liste)
 //             --complet             joue les 3 modèles partout (environ deux fois plus cher)
 //
 // Sans --complet, un modèle plus cher ne joue que les types de demandes où aucun moins cher ne réussit 95 % : au-dessus,
@@ -19,6 +19,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { check, costMicro, read, request, toolsFor } from "../../supabase/functions/gm-ai/assistant.ts";
 import { PRODUCTS, run, search } from "./boutique.mjs";
+import { CHOICES, DEFAULT_PARTS, cleanParts, decodeParts, encodeParts } from "../../src/components/plan3d/compose.ts";
 import { DEMANDES as SOIXANTE, ETAGERES, NOUVELLES, grade } from "./demandes.mjs";
 
 const arg = (n) => {
@@ -32,8 +33,8 @@ const reelles = (dir) => JSON.parse(readFileSync(path.join(dir, "attendu.json"),
   id, kind: "photo", subject: "shelf", role: "manager", text: text ?? "", files: [path.resolve(dir, photo)], want: { shelf: { products: {}, ...shelf } },
 }));
 const DEMANDES = PHOTOS ? reelles(PHOTOS) : has("etageres") ? ETAGERES : has("nouvelles") ? NOUVELLES : SOIXANTE;
-/** La boutique sait montrer une étagère proposée (GestiMarket 0.45), comme `can` dans la fonction. */
-const shelf = (d) => !!d.shelf || d.subject === "shelf";
+/** La boutique sait montrer une étagère proposée, pièce par pièce (GestiMarket 0.47), comme `can` dans la fonction. */
+const shelf = (d) => (!!d.shelf || d.subject === "shelf") && "parts";
 // Du moins cher au plus cher : l'ordre de l'essai.
 const MODELS = {
   haiku: { id: "claude-haiku-5-5", effort: { question: "medium", photo: "medium", invoice: "high", plan: "medium" } },
@@ -133,6 +134,7 @@ function ideal(d) {
   if (w.shelf)
     return use("propose_shelf", {
       message, photo: 1, model: w.shelf.models[0], name: "Étagère", levels: [w.shelf.levels].flat()[0], sections: [w.shelf.sections].flat()[0], color: "#96693c", width: 1.2, height: 2, depth: 0.4, doubts: [],
+      ...(w.shelf.parts ? { parts: { ...DEFAULT_PARTS, ...Object.fromEntries(Object.entries(w.shelf.parts).map(([k, v]) => [k, [v].flat()[0]])) } } : {}),
       products: [...Object.entries(w.shelf.products).map(([id, [level, section]]) => ({ product_id: Number(id), name: name(Number(id)), level, section, doubt: "" })), ...(w.shelf.unknown ? [{ product_id: 0, name: word(w.shelf.unknown), level: 4, section: 3, doubt: "" }] : [])],
     });
   return use("propose_shapes", { message, products: w.shapes.map(([id, s]) => ({ product_id: id, name: name(id), shape: s[0], height_cm: 25 })) });
@@ -170,9 +172,22 @@ function verify() {
       if (!grade(d.want, { state: "done", text: "", proposal: { name: call.name, input: wrong } }).length) bad.push(`${d.id} : un étage de trop passe`);
       // Une boutique en 0.44 n'a pas cet outil : jamais de proposition qu'elle ne saurait pas montrer.
       if (read(a.content, a.stop, d.role, d.kind).state !== "retry") bad.push(`${d.id} : étagère permise à une ancienne boutique`);
-      if (read(a.content, a.stop, "cashier", d.kind, true).state !== "retry") bad.push(`${d.id} : étagère permise à une caissière`);
+      if (read(a.content, a.stop, "cashier", d.kind, "parts").state !== "retry") bad.push(`${d.id} : étagère permise à une caissière`);
+      // Une boutique en 0.45 ne sait pas dessiner les pièces : elle reçoit le meuble de base.
+      if (d.want.shelf.parts && read(a.content, a.stop, d.role, d.kind, true).state !== "retry") bad.push(`${d.id} : pièces envoyées à une boutique en 0.45`);
+      for (const [k, v] of Object.entries(d.want.shelf.parts ?? {})) {
+        const other = { ...wrong, levels: wrong.levels - 1, parts: { ...wrong.parts, [k]: typeof [v].flat()[0] === "number" ? [v].flat()[0] + 40 : "autre" } };
+        if (!grade(d.want, { state: "done", text: "", proposal: { name: call.name, input: other } }).length) bad.push(`${d.id} : ${k} faux passe`);
+      }
     }
   }
+  // Pièces : les mêmes choix pour l'IA et pour le dessin ; écrites puis relues sans changement, une valeur folle est ramenée.
+  const parts = toolsFor("admin", "photo", "parts").find((t) => t.name === "propose_shelf").input_schema.properties.parts;
+  for (const [k, values] of Object.entries(CHOICES)) if (JSON.stringify(parts.properties[k]?.enum) !== JSON.stringify(values)) bad.push(`pièce ${k} : choix différents`);
+  if (Object.keys(parts.properties).sort().join() !== Object.keys(DEFAULT_PARTS).sort().join()) bad.push("pièces : noms différents");
+  for (const p of [DEFAULT_PARTS, { ...DEFAULT_PARTS, frame: "back", support: "crate", tilt: 20, support_color: "#d9b88f", rail_color: "#c2410c" }]) if (JSON.stringify(decodeParts(encodeParts(p))) !== JSON.stringify(p)) bad.push("pièces mal relues");
+  const mad = cleanParts({ frame: "hamac", tilt: 900, low: 70, high: 10, back_color: "noir", upper: "x", support: "basket" });
+  if (mad.frame !== "legs" || mad.tilt !== 35 || mad.high !== 75 || mad.back_color !== "" || mad.upper !== 100 || mad.support !== "basket" || decodeParts("gondole") !== null) bad.push("pièces folles gardées");
   for (const [text, id] of [["sucre poudre", 3], ["savon marseille", 9], ["riz 5 kg", 1], ["huile 1 L", 5], ["lait poudre", 7], ["eau", 12]]) if (!search(text).some((p) => p.id === id)) bad.push(`recherche « ${text} »`);
   if (new Set(DEMANDES.map((d) => d.id)).size !== DEMANDES.length) bad.push("numéro en double");
   console.log(count, bad.length ? bad.join("\n") : `${DEMANDES.length} demandes contrôlées : tout est bon.`);

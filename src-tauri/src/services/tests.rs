@@ -1200,6 +1200,20 @@ fn plan_3d_heights_models_and_layout_wizard() {
         name: "X".into(), category: "rayon".into(), prefix: "X".into(), color: "#000000".into(),
         width: 1.0, depth: 1.0, levels: 1, sections: 1, model: Some("soucoupe".into()), height: None, seats: None,
     }).is_err());
+    // Meuble construit pièce par pièce : gardé tel quel et suivi par le meuble posé ; pièce inconnue, absente ou en double refusée.
+    let basket = "compose:frame=legs;support=basket;back=none;sides=none;header=perforated;base=wheels;dividers=no;tilt=0;upper=100;low=7;high=70;cs=#1c1e21;cb=;ch=;cr=";
+    let composed = |category: &str, model: String| plan::save_type(&conn, &admin, None, plan::TypeInput {
+        name: "Étagère à paniers".into(), category: category.into(), prefix: "EP".into(), color: "#1c1e21".into(),
+        width: 0.62, depth: 0.36, levels: 5, sections: 1, model: Some(model), height: Some(1.72), seats: None,
+    });
+    let own = composed("rayon", basket.into()).unwrap();
+    let placed = plan::create_fixture(&conn, None, plan::FixtureInput { type_id: Some(own), ..Default::default() }).unwrap();
+    assert_eq!((placed.model.as_str(), placed.levels, placed.storage), (basket, 5, true));
+    for (from, to) in [("support=basket", "support=hamac"), ("tilt=0", "tilt=90"), ("cs=#1c1e21", "cs=#1c1eé"), ("cs=#1c1e21", "cs=noir"), (";cr=", ""), (";cr=", ";cs="), ("high=70", "high=70;x=1")] {
+        assert!(composed("rayon", basket.replace(from, to)).is_err(), "{from} -> {to}");
+    }
+    assert!(composed("batiment", basket.into()).is_err());
+    plan::delete_fixture(&mut conn, &admin, placed.id).unwrap();
     // Murs et sol d'un niveau.
     let first = plan0.floors[0].id;
     plan::save_floor(&conn, &admin, Some(first), plan::FloorInput {
@@ -3240,7 +3254,7 @@ fn assistant_boutique_propose_sans_rien_enregistrer() {
         Ok(json!({ "status": "ok", "state": "done", "text": "Voici.", "charged": 4, "raw": raw(json!([{ "type": "tool_use", "id": "t5", "name": "propose_shelf", "input": input }])),
                    "proposal": { "id": "t5", "name": "propose_shelf", "input": input } }))
     });
-    assert_eq!((last.borrow()["kind"].as_str(), &last.borrow()["can"]), (Some("photo"), &json!(["shelf"])));
+    assert_eq!((last.borrow()["kind"].as_str(), &last.borrow()["can"]), (Some("photo"), &json!(["shelf", "parts"])));
     let blocks: Value = serde_json::from_str(last.borrow()["messages"][0]["raw"].as_str().unwrap()).unwrap();
     assert!(blocks[2]["text"].as_str().unwrap().starts_with("[mode photo-shelf · rôle propriétaire"), "{blocks}");
     assert_eq!(shop_ai::poll(&state, &boss, job.task()).unwrap()["result"]["proposal"]["input"]["levels"], 5);

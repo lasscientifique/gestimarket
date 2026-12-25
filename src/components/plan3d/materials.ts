@@ -8,8 +8,8 @@ let lightMode = false;
 
 function std(params: THREE.MeshStandardMaterialParameters): THREE.Material {
   if (lightMode) {
-    const { color, emissive, emissiveIntensity, transparent, opacity, depthWrite, map } = params;
-    return new THREE.MeshLambertMaterial({ color, emissive, emissiveIntensity, transparent, opacity, depthWrite, map });
+    const { color, emissive, emissiveIntensity, transparent, opacity, depthWrite, map, alphaTest, side } = params;
+    return new THREE.MeshLambertMaterial({ color, emissive, emissiveIntensity, transparent, opacity, depthWrite, map, alphaTest, side });
   }
   return new THREE.MeshStandardMaterial(params);
 }
@@ -47,9 +47,31 @@ const BASE: Record<string, () => THREE.Material> = {
   insulated: () => std({ color: "#f8fafc", roughness: 0.5, metalness: 0.1 }),
 };
 
+let holeTexture: THREE.CanvasTexture | null = null;
+/** Tôle perforée : 4 × 4 trous ronds, vus au travers ; de loin, le panneau paraît plein. */
+function holeMap(): THREE.CanvasTexture {
+  if (holeTexture) return holeTexture;
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#ffffff";
+  g.fillRect(0, 0, 128, 128);
+  g.globalCompositeOperation = "destination-out";
+  for (let i = 0; i < 16; i++) {
+    g.beginPath();
+    g.arc(16 + 32 * (i % 4), 16 + 32 * Math.floor(i / 4), 6.5, 0, Math.PI * 2);
+    g.fill();
+  }
+  holeTexture = new THREE.CanvasTexture(c);
+  holeTexture.wrapS = holeTexture.wrapT = THREE.RepeatWrapping;
+  holeTexture.colorSpace = THREE.SRGBColorSpace;
+  holeTexture.anisotropy = 4;
+  return holeTexture;
+}
+
 /**
  * Matériau par clé : « metal », « glass »… ou « paint:#3b82f6 » (peinture de la couleur du meuble),
- * « sign:#3b82f6 » (enseigne lumineuse), « zone:#dbeafe » (sol d'une pièce).
+ * « sign:#3b82f6 » (enseigne lumineuse), « zone:#dbeafe » (sol d'une pièce), « holes:#1c1e21 » (tôle perforée).
  */
 export function material(key: string, light = false): THREE.Material {
   const store = light ? lightCache : cache;
@@ -60,6 +82,7 @@ export function material(key: string, light = false): THREE.Material {
   if (kind === "paint") m = std({ color, roughness: 0.55, metalness: 0.1 });
   else if (kind === "sign") m = std({ color, emissive: color, emissiveIntensity: 0.55, roughness: 0.4 });
   else if (kind === "zone") m = std({ color, transparent: true, opacity: 0.45, roughness: 0.9, depthWrite: false });
+  else if (kind === "holes") m = std({ color, roughness: 0.5, metalness: 0.1, map: holeMap(), alphaTest: 0.5, side: THREE.DoubleSide });
   else if (kind === "solid") m = std({ color, roughness: 0.7 });
   else m = (BASE[kind] ?? BASE.white)();
   lightMode = false;
