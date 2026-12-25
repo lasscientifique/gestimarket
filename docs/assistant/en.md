@@ -87,6 +87,13 @@ The till, the stock and receipts work without Internet: the data is in the shop.
 2. During the day, record money added or taken with **Cash in / out**.
 3. In the evening: **Close my till**, count the cash and type the total. The difference is worked out.
 
+## Sell with the owner's or manager's account
+
+1. The owner and the manager sell with their own account: no cashier account is needed.
+2. Open the **Till** menu, then **Open the till** and type the opening float.
+3. Take payments. The till, the difference and the Z report are in your name, separate from the cashiers'.
+4. Before leaving the device to someone else, log out: your account shows your figures.
+
 ## There is a till difference
 
 1. Count the notes and coins again.

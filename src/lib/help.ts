@@ -64,7 +64,7 @@ export const PAGE_HELP: Record<string, PageHelp> = {
   },
   cash: {
     title: tl("Sessions de caisse"),
-    purpose: tl("Contrôler l'argent du tiroir : fond de caisse, entrées et sorties d'espèces, clôture avec comptage et calcul de l'écart. Seuls les caissiers ont une caisse ; l'administrateur peut clôturer la caisse d'un caissier absent."),
+    purpose: tl("Contrôler l'argent du tiroir : fond de caisse, entrées et sorties d'espèces, clôture avec comptage et calcul de l'écart. Chacun a sa propre caisse, le patron aussi ; l'administrateur peut clôturer la caisse d'une personne absente."),
     steps: [
       tl("Ouvrir : déclarez les espèces présentes dans le tiroir."),
       tl("Pendant la journée : enregistrez chaque sortie (dépense, versement banque) ou entrée (appoint de monnaie)."),
@@ -80,7 +80,7 @@ export const PAGE_HELP: Record<string, PageHelp> = {
     title: tl("Retours & avoirs"),
     purpose: tl("Reprendre tout ou partie d'une vente : l'article revient en rayon ou part en perte s'il est abîmé, et le client est remboursé en espèces, par le moyen de paiement de la vente, ou en avoir."),
     steps: [
-      tl("La caissière ouvre la vente (Historique des ventes) et choisit « Retour d'articles »."),
+      tl("Caisse ouverte, ouvrez la vente (Historique des ventes) et choisissez « Retour d'articles »."),
       tl("Elle indique les quantités rendues, l'état de chaque article et le motif."),
       tl("Un gestionnaire ou l'administrateur valide avec son code PIN ; le ticket de retour (et le bon d'avoir) s'impriment."),
     ],
@@ -116,7 +116,7 @@ export const PAGE_HELP: Record<string, PageHelp> = {
       tl("« Nouvelle commande » : choisissez le client, la date et l'heure de retrait, puis les produits ou un article sur mesure avec son prix. Ajoutez la description, une photo du modèle et l'acompte reçu."),
       tl("En caisse, le bouton « Mettre en commande » (calendrier, à côté de « Attente ») transforme le panier en commande."),
       tl("Imprimez le bon pour le client et la fiche de préparation (sans les prix) pour le laboratoire ou la cuisine. Marquez la commande « Prête » quand elle est faite ; « Prévenir » ouvre WhatsApp avec un message prêt à envoyer."),
-      tl("Au retrait, le caissier ouvre « Commandes » en caisse, choisit « Retrait » et encaisse le reste : la vente reprend les prix de la commande et l'acompte déjà payé."),
+      tl("Au retrait, ouvrez « Commandes » en caisse, choisissez « Retrait » et encaissez le reste : la vente reprend les prix de la commande et l'acompte déjà payé."),
     ],
     tips: [
       tl("L'acompte entre dans la caisse et le rapport Z du jour où il est reçu ; il reste réservé à la commande et ne rembourse aucune dette."),
@@ -222,13 +222,14 @@ export const PAGE_HELP: Record<string, PageHelp> = {
     purpose: tl("Les postes de la boutique : chacun a un identifiant et un code PIN (pas de mot de passe, pas de compte en ligne ; seule la boutique a un compte chez Eden Dev)."),
     steps: [
       tl("Au départ : un administrateur, un gestionnaire et une caissière. Ajoutez-en avec « + Gestionnaire » et « + Caissière » : l'identifiant et le PIN sont proposés, imprimez la fiche d'accès."),
-      tl("Caissier / caissière : le SEUL rôle qui vend (caisse, clients, ses ventes, sa session de caisse, son tableau de bord)."),
-      tl("Gestionnaire : les produits (ajout, modification, suppression), catégories, plan de la boutique, stock, achats, fournisseurs."),
-      tl("Administrateur : contrôle total — tableau de bord, rapports, personnel, paramètres, annulations ; il valide les actions des autres avec son PIN."),
+      tl("Caissier / caissière : vend (caisse, clients, ses ventes, sa session de caisse, son tableau de bord)."),
+      tl("Gestionnaire : vend aussi, et s'occupe des produits (ajout, modification, suppression), catégories, plan de la boutique, stock, achats, fournisseurs."),
+      tl("Administrateur : contrôle total — vente, tableau de bord, rapports, personnel, paramètres, annulations ; il valide les actions des autres avec son PIN."),
       tl("Pour chaque personne : nouveau code PIN (clé), code d'accès téléphone (téléphone), blocage (cadenas), ses actions (horloge), suppression (corbeille)."),
       tl("Accès depuis Internet : générez un code d'accès de 8 lettres et chiffres et transmettez-le ; sur son téléphone, la personne tape son identifiant, son PIN et ce code, une seule fois."),
     ],
     tips: [
+      tl("Un patron ou un gestionnaire peut tenir la caisse. Avant de la laisser à quelqu'un, déconnectez-vous : votre compte montre vos chiffres et vos réglages."),
       tl("Chacun peut changer son propre PIN (menu Mon code PIN) ; l'administrateur en donne un nouveau en cas d'oubli."),
       tl("PIN administrateur oublié : lien sur l'écran de connexion, avec l'e-mail et le mot de passe du compte boutique."),
       tl("Un compte qui a travaillé reste dans l'historique après sa suppression ; bloquez-le plutôt s'il doit revenir."),

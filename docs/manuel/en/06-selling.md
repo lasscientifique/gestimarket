@@ -1,10 +1,12 @@
 # Selling at the till
 
-## The cashier's day
+## The day at the till
 
 1. **Open the till**: Till sessions → Open, declaring the opening float.
 2. **Serve** each customer (below).
 3. **Close the till** in the evening: count the cash, GestiMarket computes the difference. The day's Z report is numbered and can no longer be changed. The WhatsApp button on the Z report line prepares the **till summary** for the owner (without the margin).
+
+**Who can sell?** Everyone: cashier, manager and administrator. An owner working alone sells with their own account: **Till** menu, then **Open the till**. Everyone has their own till: the float, the difference and the Z report are in their name. The administrator account also shows margins and settings: log out before leaving the device to someone else.
 
 ## Serving a customer
 

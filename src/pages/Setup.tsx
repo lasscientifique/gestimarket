@@ -267,6 +267,7 @@ export default function SetupPage({ onDone }: { onDone: () => void }) {
           <p className="muted">
             {tl("Chaque poste a un identifiant et un code PIN, sans mot de passe. Les codes sont proposés au hasard : gardez-les ou changez-les ; chacun pourra ensuite changer le sien. Vous ajouterez d'autres gestionnaires et caissières plus tard (menu Personnel).")}
           </p>
+          <p className="muted">{tl("Vous travaillez seul ? Retirez ces postes avec la croix : votre compte suffit pour vendre.")}</p>
           <table className="table team-table">
             <thead><tr><th>{tl("Poste")}</th><th>{tl("Nom")}</th><th>{tl("Identifiant")}</th><th>{tl("Code PIN")}</th><th></th></tr></thead>
             <tbody>

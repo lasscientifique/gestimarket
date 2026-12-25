@@ -323,7 +323,7 @@ pub fn record_payment(conn: &mut Connection, user: &SessionUser, input: Customer
     }
     let session_id = cash::open_session_id(&tx, user.id)?;
     if input.method == "cash" && session_id.is_none() {
-        return invalid("Un versement en espèces s'encaisse par un caissier, depuis sa caisse ouverte (l'argent entre dans son tiroir).");
+        return invalid("Ouvrez votre caisse avant d'encaisser un versement en espèces (l'argent entre dans son tiroir).");
     }
     tx.execute(
         "INSERT INTO customer_payments (customer_id, amount, method, reference, phone, note, user_id, session_id, created_at)
@@ -381,7 +381,7 @@ pub fn refund_funds(conn: &mut Connection, user: &SessionUser, approver: &Sessio
     let session_id = cash::open_session_id(&tx, user.id)?;
     if input.method == "cash" {
         let Some(sid) = session_id else {
-            return invalid("Des fonds rendus en espèces sortent de la caisse ouverte d'un caissier.");
+            return invalid("Ouvrez votre caisse avant de rendre des fonds en espèces (l'argent sort de son tiroir).");
         };
         if input.amount > cash::get_session(&tx, sid)?.expected_now {
             return invalid("Pas assez d'espèces dans la caisse pour rendre ces fonds.");

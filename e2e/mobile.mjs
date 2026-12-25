@@ -15,7 +15,7 @@ const WEBVIEW = "Mozilla/5.0 (Linux; Android 14; SM-A155F Build/UP1A; wv) AppleW
 
 // Pages de l'administrateur (tout le menu) et de la caissière (celle qui se sert le plus du téléphone).
 const ADMIN_PAGES = [
-  "dashboard", "poste", "finder", "locations", "sales", "cash", "returns", "customers", "promotions", "products",
+  "dashboard", "pos", "poste", "finder", "locations", "sales", "cash", "returns", "customers", "promotions", "products",
   "categories", "stock", "inventory", "purchases", "suppliers", "payments", "reports", "users", "audit", "settings", "licence",
 ];
 const CASHIER_PAGES = ["pos", "my-dashboard", "sales", "cash", "returns", "customers", "inventory", "finder", "poste"];

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Undo2 } from "lucide-react";
 import { api } from "../api";
 import { useApp } from "../context/AppContext";
@@ -10,7 +10,12 @@ import { Field, Modal } from "./ui";
 
 /** Retour de tout ou partie d'une vente : quantités, article remis en rayon ou abîmé, remboursement. */
 export function ReturnModal({ sale, onClose, onDone }: { sale: Sale; onClose: () => void; onDone: (r: SaleReturn) => void }) {
-  const { settings, toast, askPin, user } = useApp();
+  const { settings, toast, askPin } = useApp();
+  // Le remboursement passe par la caisse de la personne connectée : prévenir avant de remplir la fiche.
+  const [closed, setClosed] = useState(false);
+  useEffect(() => {
+    api.currentCashSession().then((s) => setClosed(!s)).catch(() => undefined);
+  }, []);
   const [lines, setLines] = useState(() =>
     sale.items.map((i) => ({ id: i.id, name: i.product_name, unit: i.unit, left: i.quantity - i.returned_quantity, sold: i.quantity, total: i.total, quantity: 0, restock: true })),
   );
@@ -76,8 +81,8 @@ export function ReturnModal({ sale, onClose, onDone }: { sale: Sale; onClose: ()
         </>
       }
     >
-      {user?.role !== "cashier" && (
-        <div className="alert alert-warning small">{tl("Le retour se fait à la caisse : connectez-vous avec le compte de la caissière (caisse ouverte). Vous validerez ensuite avec votre PIN.")}</div>
+      {closed && (
+        <div className="alert alert-warning small">{tl("Votre caisse est fermée. Ouvrez-la dans « Caisse » avant d'enregistrer ce retour.")}</div>
       )}
       <table className="table compact">
         <thead><tr><th>{tl("Article")}</th><th className="num">{tl("Vendu")}</th><th className="num">{tl("À retourner")}</th><th>{tl("État")}</th></tr></thead>

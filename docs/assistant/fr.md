@@ -87,6 +87,13 @@ La caisse, le stock et les tickets marchent sans Internet : les données sont da
 2. Pendant la journée, notez l'argent ajouté ou retiré avec **Entrée / sortie**.
 3. Le soir : **Clôturer ma caisse**, comptez les espèces et tapez le total. L'écart est calculé.
 
+## Vendre avec le compte du patron ou du gestionnaire
+
+1. Le patron et le gestionnaire vendent avec leur propre compte : aucun compte caissier n'est nécessaire.
+2. Ouvrez le menu **Caisse**, puis **Ouvrir la caisse** et tapez le fond de caisse.
+3. Encaissez. La caisse, l'écart et le rapport Z sont à votre nom, séparés de ceux des caissières.
+4. Avant de laisser l'appareil à quelqu'un, déconnectez-vous : votre compte montre vos chiffres.
+
 ## Il y a un écart de caisse
 
 1. Recomptez les billets et les pièces.

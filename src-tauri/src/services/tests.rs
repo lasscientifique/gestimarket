@@ -34,7 +34,7 @@ fn setup() -> (Connection, SessionUser) {
     (conn, admin)
 }
 
-/// Compte caissier : seul rôle autorisé à ouvrir une caisse et à vendre.
+/// Compte caissier : il ouvre sa caisse et vend.
 fn cashier(conn: &Connection, admin: &SessionUser) -> SessionUser {
     let id = users::create(conn, admin, users::UserInput {
         username: Some("caisse".into()), full_name: "Caissière Test".into(), role: "cashier".into(), active: Some(true), pin: Some("4826".into()), internet_access: None,
@@ -204,7 +204,7 @@ fn credit_sale_respects_limit_and_payments_reduce_debt() {
     // Dépassement du plafond (2000 + 3600 > 5000).
     assert!(sales::create_sale(&mut conn, &caisse, sale_input(vec![(p, 6.0)], "credit", 0, Some(client.id))).is_err());
 
-    // Espèces : réservé au caissier (l'argent entre dans son tiroir)
+    // Espèces : refusées sans caisse ouverte (l'argent entre dans son tiroir)
     let pay = |m: &str| partners::CustomerPaymentInput { customer_id: client.id, amount: 1500, method: m.into(), reference: None, phone: None, note: None };
     assert!(partners::record_payment(&mut conn, &admin, pay("cash")).is_err());
     let c = partners::record_payment(
@@ -858,12 +858,44 @@ fn catalogue_business_types_and_category_tree() {
 }
 
 #[test]
-fn only_cashiers_sell_and_cashier_dashboard() {
+fn owner_and_manager_sell_from_their_own_till() {
     let (mut conn, admin) = setup();
     let p = product(&mut conn, &admin, "Savon", 200, 350, 50.0);
-    // L'administrateur (et le gestionnaire) ne peuvent ni ouvrir une caisse ni vendre.
-    assert!(cash::open(&conn, &admin, 0).unwrap_err().to_string().contains("caissier"));
-    assert!(sales::create_sale(&mut conn, &admin, sale_input(vec![(p, 1.0)], "cash", 350, None)).is_err());
+    let id = users::create(&conn, &admin, users::UserInput {
+        username: Some("gerant".into()), full_name: "Gérant".into(), role: "manager".into(), active: Some(true), pin: Some("7391".into()), internet_access: None,
+    }).unwrap();
+    let gerant = SessionUser { id, username: "gerant".into(), full_name: "Gérant".into(), role: "manager".into(), has_pin: true, lang: None };
+    let caisse = cashier(&conn, &admin);
+    // Sans caisse ouverte, personne n'encaisse : même règle pour tous.
+    for u in [&admin, &gerant, &caisse] {
+        assert!(sales::create_sale(&mut conn, u, sale_input(vec![(p, 1.0)], "cash", 350, None)).unwrap_err().to_string().contains("Aucune session de caisse ouverte"));
+    }
+    // Chacun a sa caisse : fond et ventes ne se mélangent pas.
+    for (u, float, n) in [(&admin, 1000, 1.0), (&gerant, 2000, 2.0), (&caisse, 3000, 3.0)] {
+        cash::open(&conn, u, float).unwrap();
+        sales::create_sale(&mut conn, u, sale_input(vec![(p, n)], "cash", 5000, None)).unwrap();
+    }
+    for (u, expected) in [(&admin, 1350), (&gerant, 2700), (&caisse, 4050)] {
+        let s = cash::current_session(&conn, u).unwrap().unwrap();
+        assert_eq!((s.sales_count, s.expected_now), (1, expected), "{}", u.username);
+    }
+    assert!(cash::open(&conn, &admin, 0).unwrap_err().to_string().contains("déjà"));
+    // Le patron rend un article depuis sa propre caisse, puis la clôture : écart et rapport Z à son nom.
+    let sale = sales::list_sales(&conn, &sales::SaleFilter { user_id: Some(admin.id), ..Default::default() }).unwrap()[0].id;
+    let item = sales::get_sale(&conn, sale).unwrap().items[0].id;
+    returns::create_return(&mut conn, &admin, &admin, returns::ReturnInput {
+        sale_id: sale, items: vec![returns::ReturnItemInput { sale_item_id: item, quantity: 1.0, restock: true }], refund_method: "cash".into(), refund_reference: None, reason: "Défaut".into(),
+    }).unwrap();
+    let closed = cash::close(&conn, &admin, cash::CloseInput { counted_amount: 1000, note: None }).unwrap();
+    assert_eq!(closed.difference, Some(0));
+    assert_eq!(closed.user_name, admin.full_name);
+    assert!(closed.z_number.is_some());
+}
+
+#[test]
+fn cashier_dashboard_and_forced_close() {
+    let (mut conn, admin) = setup();
+    let p = product(&mut conn, &admin, "Savon", 200, 350, 50.0);
     let caisse = cashier(&conn, &admin);
     let stats = cash::cashier_stats(&conn, &caisse).unwrap();
     assert!(stats.session.is_none());
@@ -931,10 +963,12 @@ fn live_cart_take_over_between_cashiers() {
     assert_eq!(taken["total"], 1300);
     let r = rpc(&mariam, "live_cart_update", json!({"poste_id": "p-m", "poste": "Caisse 1", "cart": cart, "status": "payment"})).unwrap();
     assert_eq!(r["taken_by"], "Fatou");
-    // L'administrateur ne vend pas : il ne peut pas reprendre un ticket
+    // L'administrateur vend aussi : il reprend un ticket avec son PIN (jamais avec un mauvais code).
     let t = rpc(&anon, "login", json!({"username": "admin", "pin": ADMIN_PIN})).unwrap()["token"].as_str().unwrap().to_string();
     rpc(&mariam, "live_cart_update", json!({"poste_id": "p-m", "poste": "Caisse 1", "cart": cart, "status": "cart"})).unwrap();
-    assert!(rpc(&Origin::Remote(Some(t)), "live_cart_take", json!({"poste_id": "p-m", "pin": "0000"})).unwrap_err().to_string().contains("caissier"));
+    let owner = Origin::Remote(Some(t));
+    assert!(rpc(&owner, "live_cart_take", json!({"poste_id": "p-m", "pin": "0000"})).is_err());
+    assert_eq!(rpc(&owner, "live_cart_take", json!({"poste_id": "p-m", "pin": ADMIN_PIN})).unwrap()["total"], 1300);
 }
 
 #[test]

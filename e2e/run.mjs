@@ -447,6 +447,30 @@ try {
     await pc.waitForTimeout(3000);
     await shot(pc, "14-assistant-boutique-3d.png");
   }
+  // 0.47 : étagère construite pièce par pièce, dessinée en 3D sur un niveau à part (retiré ensuite).
+  try {
+    const parts = "compose:frame=legs;support=basket;back=none;sides=none;header=perforated;base=wheels;dividers=no;tilt=0;upper=100;low=7;high=70;cs=#1c1e21;cb=;ch=;cr=";
+    const rack = (model) => rpc("plan_save_type", { id: null, input: { name: "Étagère à paniers", category: "rayon", prefix: "EP", color: "#1c1e21", width: 0.6, depth: 0.4, levels: 5, sections: 1, model, height: 1.7 } }, admin);
+    const wrong = await rack(parts.replace("support=basket", "support=fusee")).then(() => "accepté", (e) => e.message);
+    check("étagère pièce par pièce : pièce inconnue refusée", wrong !== "accepté", wrong);
+    const typeId = await rack(parts);
+    const level = await rpc("plan_save_floor", { id: null, input: { name: "Essai étagères", width: 4, depth: 4, wall_height: 3 } }, admin);
+    const placed = await rpc("plan_save_fixture", { id: null, input: { type_id: typeId, floor_id: level, x: 1.5, y: 1.5 } }, admin);
+    check("étagère pièce par pièce : posée sur le plan, pièces gardées", placed.model === parts && placed.levels === 5, `${placed.code} ${placed.model}`);
+    if (has3d) {
+      await pc.goto(`${SRV}/#/finder`);
+      await pc.goto(`${SRV}/#/locations`);
+      await pc.getByRole("button", { name: "Essai étagères" }).click({ timeout: 45_000 });
+      await pc.getByRole("button", { name: "3D", exact: true }).click();
+      await pc.waitForTimeout(3000);
+      await shot(pc, "47-etagere-piece-par-piece.png");
+    }
+    await rpc("plan_delete_fixture", { id: placed.id, pin: PIN }, admin);
+    await rpc("plan_delete_floor", { id: level, pin: PIN }, admin);
+    await rpc("plan_delete_type", { id: typeId }, admin);
+  } catch (e) {
+    check("0.47 : étagère construite pièce par pièce", false, e.message);
+  }
 
   // ── 0.15 : prix de gros à partir d'une quantité, promotion du jour, rapports Z
   const now = new Date();
@@ -1029,6 +1053,33 @@ try {
   } catch (e) {
     await shot(pc, "46-echec.png").catch(() => undefined);
     check("0.46 : inventaire guidé, retours et messages WhatsApp", false, e.message);
+  }
+
+  // ── 0.47 : le patron vend avec son propre compte, depuis sa propre caisse (article libre : le stock ne bouge pas).
+  try {
+    const owner = await login();
+    const sell = () => rpc("create_sale", {
+      input: {
+        items: [{ product_id: 0, quantity: 1, discount: 0, packaging_id: null, free_name: "Savon noir", free_price: 500 }],
+        customer_id: null, discount: 0, payments: [{ method: "cash", amount: 1000, reference: null, phone: null }], note: null,
+      },
+    }, owner);
+    const early = await sell().then(() => "acceptée", (e) => e.message);
+    check("patron : pas de vente sans caisse ouverte", /session de caisse/i.test(early), early);
+    await pc.goto(`${SRV}/#/pos`);
+    await pc.getByRole("button", { name: "Ouvrir la caisse" }).first().click({ timeout: 45_000 });
+    await pc.locator(".modal input").first().fill("1000");
+    await pc.locator(".modal").getByRole("button", { name: "Ouvrir la caisse" }).click();
+    await pc.locator(".modal").waitFor({ state: "detached", timeout: 20_000 });
+    await sell();
+    const till = await rpc("current_cash_session", {}, owner);
+    check("patron : caisse ouverte à l'écran, puis vente encaissée", till?.sales_count === 1 && till.expected_now === 1500, JSON.stringify({ ventes: till?.sales_count, attendu: till?.expected_now }));
+    await pc.goto(`${SRV}/#/cash`);
+    await seen(pc, "patron : sa caisse dans « Sessions de caisse »", "Ma session en cours");
+    await shot(pc, "47-caisse-du-patron.png");
+  } catch (e) {
+    await shot(pc, "47-echec.png").catch(() => undefined);
+    check("0.47 : le patron vend avec son compte", false, e.message);
   }
 
   // ── Version mobile : toutes les pages sur un téléphone de 360 px, par Internet (administrateur et caissière).

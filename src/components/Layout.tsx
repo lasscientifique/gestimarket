@@ -68,8 +68,8 @@ interface NavItem {
 /** Onglets du bas sur téléphone, selon le rôle. */
 const MOBILE_TABS: Record<string, string[]> = {
   cashier: ["/pos", "/my-dashboard", "/finder", "/sales"],
-  manager: ["/products", "/categories", "/stock", "/finder"],
-  admin: ["/dashboard", "/products", "/reports", "/sales"],
+  manager: ["/pos", "/products", "/stock", "/finder"],
+  admin: ["/dashboard", "/pos", "/products", "/reports"],
 };
 
 const M: Role[] = ["admin", "manager"];
@@ -81,7 +81,7 @@ const NAV: { title: string; items: NavItem[] }[] = [
     items: [
       { to: "/dashboard", label: tl("Tableau de bord"), short: tl("Accueil"), icon: <LayoutDashboard size={18} />, roles: ["admin"] },
       { to: "/my-dashboard", label: tl("Mon tableau de bord"), short: tl("Mes stats"), icon: <LayoutDashboard size={18} />, roles: ["cashier"] },
-      { to: "/pos", label: tl("Caisse"), icon: <ShoppingCart size={18} />, roles: ["cashier"] },
+      { to: "/pos", label: tl("Caisse"), icon: <ShoppingCart size={18} />, roles: A },
       { to: "/finder", label: tl("Localiser un produit"), short: tl("Localiser"), icon: <ScanSearch size={18} />, roles: A },
       { to: "/sales", label: tl("Historique des ventes"), short: tl("Ventes"), icon: <Receipt size={18} />, roles: A },
       { to: "/orders", label: tl("Commandes à l'avance"), short: tl("Commandes"), icon: <CalendarClock size={18} />, roles: A },
@@ -170,7 +170,11 @@ export function Layout({ children }: { children: ReactNode }) {
     mq.addEventListener("change", on);
     return () => mq.removeEventListener("change", on);
   }, []);
-  const toggleDrawer = () =>
+  // À la caisse, le menu se replie aussi pour le patron et le gestionnaire ; ils peuvent le déplier.
+  const atTill = user?.role !== "cashier" && location.pathname === "/pos";
+  const [tillMenu, setTillMenu] = useState(false);
+  const toggleDrawer = () => {
+    if (atTill) return setTillMenu((o) => !o);
     setCollapsed((c) => {
       try {
         localStorage.setItem("gm-drawer", c ? "0" : "1");
@@ -179,6 +183,7 @@ export function Layout({ children }: { children: ReactNode }) {
       }
       return !c;
     });
+  };
 
   // Ctrl+K (ou Ctrl+F hors champ de saisie) : recherche rapide d'un produit et de son emplacement.
   useEffect(() => {
@@ -201,7 +206,7 @@ export function Layout({ children }: { children: ReactNode }) {
     .join("")
     .toUpperCase();
 
-  const collapsed = collapsedPref && !isMobile;
+  const collapsed = (atTill ? !tillMenu : collapsedPref) && !isMobile;
   const shown = (i: NavItem) => i.roles.includes(user.role) && (i.to !== "/inventory" || counting);
   const allowed = NAV.flatMap((g) => g.items).filter(shown);
   const tabs = (MOBILE_TABS[user.role] ?? []).map((to) => allowed.find((i) => i.to === to)).filter((i): i is NavItem => !!i);
@@ -282,7 +287,7 @@ export function Layout({ children }: { children: ReactNode }) {
             </button>
             <button
               className="icon-btn light"
-              title={tl("Se déconnecter (changer de caissier)")}
+              title={tl("Se déconnecter (changer de personne)")}
               onClick={async () => {
                 if (await confirm({ title: tl("Déconnexion"), message: tl("Voulez-vous vous déconnecter ?"), confirmLabel: tl("Se déconnecter") })) await logout();
               }}

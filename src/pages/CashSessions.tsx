@@ -12,8 +12,7 @@ import type { CashMovement, CashSession, ZData, ZReport } from "../types";
 import { tl } from "../lib/i18n";
 
 export default function CashSessionsPage() {
-  const { toast, isAdmin: isManager, user } = useApp();
-  const isCashier = user?.role === "cashier";
+  const { toast, isAdmin: isManager } = useApp();
   const [forcing, setForcing] = useState<CashSession | null>(null);
   const [current, setCurrent] = useState<CashSession | null | undefined>(undefined);
   const [movements, setMovements] = useState<CashMovement[]>([]);
@@ -37,7 +36,7 @@ export default function CashSessionsPage() {
 
   const load = useCallback(async () => {
     try {
-      const s = isCashier ? await api.currentCashSession() : null;
+      const s = await api.currentCashSession();
       setCurrent(s);
       setMovements(s ? await api.listCashMovements(s.id) : []);
       setHistory(await api.listCashSessions({ from, to }));
@@ -45,7 +44,7 @@ export default function CashSessionsPage() {
     } catch (e) {
       toast.error(e);
     }
-  }, [from, to, toast, isCashier]);
+  }, [from, to, toast]);
   useEffect(() => {
     load();
   }, [load]);
@@ -57,7 +56,7 @@ export default function CashSessionsPage() {
         title={tl("Sessions de caisse")}
         subtitle={tl("Ouverture, mouvements d'espèces et clôture avec contrôle des écarts.")}
         actions={
-          !isCashier ? undefined : current ? (
+          current ? (
             <>
               <button className="btn" onClick={() => xReport()} title={tl("Chiffres de la caisse en cours, sans la clôturer")}><FileText size={16} />  {tl("Rapport X")}</button>
               <button className="btn" onClick={() => setModal("move")}><ArrowDownUp size={16} />  {tl("Entrée / sortie")}</button>
@@ -97,19 +96,14 @@ export default function CashSessionsPage() {
           )}
         </div>
       )}
-      {!isCashier && (
-        <div className="alert alert-info">
-          {tl("Par sécurité, seuls les comptes")} <strong>caissier</strong>  {tl("ouvrent une caisse et encaissent. Les gestionnaires et administrateurs supervisent : historique, écarts")}{isManager && <>{tl(", et clôture d'une caisse restée ouverte (caissier absent)")}</>}.
-        </div>
-      )}
-      {isCashier && current === null && (
+      {current === null && (
         <div className="card">
           <Empty title={tl("Aucune session ouverte")}>{tl("Ouvrez votre caisse en début de journée en déclarant le fond de caisse.")}</Empty>
         </div>
       )}
 
       <div className="card-header" style={{ marginTop: 20 }}>
-        <h3>{isManager ? tl("Historique des sessions (tous les caissiers)") : tl("Mes sessions")}</h3>
+        <h3>{isManager ? tl("Historique des sessions (tout le personnel)") : tl("Mes sessions")}</h3>
         <div className="toolbar" style={{ margin: 0 }}>
           <label className="inline">{tl("Du")} <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
           <label className="inline">au <input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></label>
@@ -141,7 +135,7 @@ export default function CashSessionsPage() {
                     {isManager && s.status === "open" && (
                       <>
                         <button className="btn btn-sm" onClick={() => xReport(s.id)} title={tl("Rapport X de cette caisse")}><FileText size={13} />  X</button>
-                        <button className="btn btn-sm btn-danger" onClick={() => setForcing(s)} title={tl("Clôturer la caisse de ce caissier")}><Lock size={13} />  {tl("Clôturer")}</button>
+                        <button className="btn btn-sm btn-danger" onClick={() => setForcing(s)} title={tl("Clôturer la caisse de cette personne")}><Lock size={13} />  {tl("Clôturer")}</button>
                       </>
                     )}
                     <button className="icon-btn" onClick={() => setViewing(s)}><Eye size={16} /></button>

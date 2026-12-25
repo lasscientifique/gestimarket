@@ -155,7 +155,7 @@ function MainApp() {
       <Routes>
         <Route path="/" element={<Navigate to={user.role === "admin" ? "/dashboard" : user.role === "manager" ? "/products" : "/pos"} replace />} />
         <Route path="/dashboard" element={<Guard roles={ADMIN}><DashboardPage /></Guard>} />
-        <Route path="/pos" element={<Guard roles={CASHIER}><PosPage /></Guard>} />
+        <Route path="/pos" element={<Guard roles={ALL}><PosPage /></Guard>} />
         <Route path="/poste" element={<Guard roles={ALL}><PostePage /></Guard>} />
         <Route path="/my-dashboard" element={<Guard roles={CASHIER}><CashierDashboardPage /></Guard>} />
         <Route path="/finder" element={<Guard roles={ALL}><FinderPage /></Guard>} />

@@ -164,7 +164,7 @@ struct Line {
     restock: bool,
 }
 
-/// Enregistre un retour : la caissière (caisse ouverte) rend, le responsable valide par son PIN.
+/// Enregistre un retour : la personne qui tient la caisse (ouverte) rend, un responsable valide par son PIN.
 pub fn create_return(conn: &mut Connection, user: &SessionUser, approver: &SessionUser, input: ReturnInput) -> AppResult<SaleReturn> {
     let reason = input.reason.trim().to_string();
     if reason.is_empty() {
@@ -173,7 +173,6 @@ pub fn create_return(conn: &mut Connection, user: &SessionUser, approver: &Sessi
     if input.items.is_empty() {
         return invalid("Choisissez au moins un article à retourner.");
     }
-    cash::ensure_cashier(user)?;
     let Some(session_id) = cash::open_session_id(conn, user.id)? else {
         return invalid("Ouvrez votre caisse avant d'enregistrer un retour.");
     };

@@ -733,7 +733,7 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
         }),
         "order_add_deposit" => run(Any, &|c, u| out(orders::add_deposit(c, u, arg(&a, "id")?, arg(&a, "input")?)?)),
         "order_set_ready" => run(Any, &|c, u| out(orders::set_ready(c, u, arg(&a, "id")?, arg(&a, "ready")?)?)),
-        // Retrait : une vente (caissier, caisse ouverte selon les réglages), payée d'abord par l'acompte.
+        // Retrait : une vente (caisse ouverte selon les réglages), payée d'abord par l'acompte.
         "order_collect" => run(Any, &|c, u| out(orders::collect(c, u, arg(&a, "id")?, arg(&a, "input")?)?)),
         // Acompte rendu ou gardé par la boutique : PIN d'un gestionnaire ou de l'administrateur.
         "order_cancel" => run(Any, &|c, u| {
@@ -1057,7 +1057,6 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
             out(state.live.carts(except.as_deref()))
         }
         "live_cart_take" => run(Any, &|c, u| {
-            cash::ensure_cashier(u)?;
             let poste_id: String = arg(&a, "poste_id")?;
             confirm_pin(state, c, u, &a, 1, "Reprise du ticket d'une autre caisse")?;
             let Some(cart) = state.live.take_cart(&poste_id, &u.full_name) else {

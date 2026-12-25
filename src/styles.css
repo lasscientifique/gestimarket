@@ -1297,6 +1297,8 @@ a.auth-hero-foot:hover { opacity: 1; text-decoration: underline; }
   .pos-ticket { position: fixed; inset: 0; z-index: 45; border: none; transform: translateY(102%); transition: transform .24s ease; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
   .pos.ticket-open .pos-ticket, .pos.session-missing .pos-ticket { transform: none; }
   .pos.session-missing .ticket-close { display: none; }
+  /* Caisse fermée : la barre du haut et les onglets restent visibles, pour repartir sans ouvrir la caisse. */
+  .pos.session-missing .pos-ticket { top: calc(56px + env(safe-area-inset-top)); bottom: calc(62px + env(safe-area-inset-bottom)); z-index: 29; padding: 0; }
   .ticket-close { display: inline-flex; }
   .ticket-head { gap: 6px; }
   .line { grid-template-columns: minmax(0, 1fr) auto 64px auto; gap: 6px; }

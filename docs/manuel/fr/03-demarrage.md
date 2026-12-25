@@ -16,7 +16,7 @@ Sur un PC neuf, le premier écran propose aussi **« Restaurer la sauvegarde »*
 0. **Conditions d'utilisation** : lisez les conditions générales d'utilisation, le contrat de licence et la politique de données personnelles, puis acceptez-les au nom de la boutique (voir le chapitre « Conditions d'utilisation, licence et aide »).
 1. **Compte de la boutique chez Eden Dev** : e-mail, mot de passe, nom de la boutique, propriétaire, pays, ville, type de commerce. Internet est nécessaire pour cette étape seulement. Sans Internet, « Continuer sans compte » : **14 jours d'essai gratuit** avec toutes les fonctions de la formule PRO. Créez le compte dès que vous avez Internet (Abonnement & licence) ; après 14 jours sans compte, GestiMarket passe en lecture seule. L'essai n'a lieu qu'une fois par boutique.
 2. **La boutique** : devise, adresse, téléphone.
-3. **L'équipe** : chaque personne a un **identifiant** et un **code PIN** (pas de mot de passe). Des codes sont proposés au hasard : notez-les ou changez-les. Un administrateur, un gestionnaire et une caissière sont créés par défaut.
+3. **L'équipe** : chaque personne a un **identifiant** et un **code PIN** (pas de mot de passe). Des codes sont proposés au hasard : notez-les ou changez-les. Un administrateur, un gestionnaire et une caissière sont créés par défaut. Vous travaillez seul ? Retirez les deux autres : le compte administrateur suffit pour vendre.
 
 ## Se connecter
 
@@ -28,6 +28,6 @@ Code PIN de l'administrateur oublié : « Code PIN administrateur oublié ? » s
 
 | Rôle | Peut |
 |---|---|
-| **Administrateur** | Tout : paramètres, personnel, rapports, abonnement |
-| **Gestionnaire** | Produits, stock, achats, plan, clients, valider les remises et les retours |
+| **Administrateur** | Tout : caisse, paramètres, personnel, rapports, abonnement |
+| **Gestionnaire** | Caisse, produits, stock, achats, plan, clients, valider les remises et les retours |
 | **Caissier** | Caisse, ses ventes, clients, retours (selon les réglages) |
