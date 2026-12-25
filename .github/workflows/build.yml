@@ -5,7 +5,7 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: [main, essai-047]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -157,7 +157,7 @@ jobs:
   # (PC et tablette sur le réseau local, téléphone 390 px par un faux tunnel Cloudflare).
   # Les captures sont publiées dans une pré-release « e2e-N » (dépôt public : lisibles sans connexion).
   e2e:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/essai-047'
     needs: test
     runs-on: ubuntu-22.04
     permissions:
@@ -238,7 +238,7 @@ jobs:
             || { echo "::error title=Publication des captures::$(tail -6 /tmp/gh.txt | tr '\n' ' ')"; exit 1; }
       # Manuel PDF à jour dans la pré-release « aide » (adresse fixe ouverte par l'application).
       - name: Manuel d'utilisation dans la pré-release « aide »
-        if: success()
+        if: success() && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
