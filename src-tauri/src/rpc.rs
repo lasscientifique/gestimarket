@@ -820,7 +820,7 @@ pub fn dispatch(state: &AppState, origin: &Origin, cmd: &str, a: Value) -> AppRe
             confirm_pin(state, c, u, &a, 1, "Mouvement d'espèces")?;
             out(cash::add_movement(c, u, arg(&a, "input")?)?)
         }),
-        "cash_out_options" => run(Any, &|c, u| out(cash::out_options(c, u)?)),
+        "cash_out_options" => run(Any, &|c, _| out(cash::out_options(c)?)),
         "list_cash_movements" => run(Any, &|c, u| {
             let id: i64 = arg(&a, "id")?;
             let session = cash::get_session(c, id)?;

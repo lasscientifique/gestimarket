@@ -3475,10 +3475,11 @@ fn expense_rights_reminders_and_cancellation() {
     assert_eq!((0..3).map(|k| expenses::share(100, 3, k)).sum::<i64>(), 100);
     assert_eq!((expenses::share(100, 3, 3), expenses::share(100, 3, -1)), (0, 0));
 
-    // Types : privés cachés au gestionnaire, connus en caisse ; gérés par l'administrateur.
+    // Types : privés montrés au seul administrateur ; tous proposés pour une sortie de son propre tiroir.
     let codes = |u: &SessionUser| expenses::list_types(&conn, u, false).unwrap().into_iter().filter_map(|t| t.code).collect::<Vec<_>>();
-    assert!(codes(&admin).contains(&"salaries".to_string()) && codes(&awa).contains(&"salaries".to_string()));
-    assert!(!codes(&boss).contains(&"salaries".to_string()));
+    assert!(codes(&admin).contains(&"salaries".to_string()));
+    assert!([&boss, &awa].iter().all(|u| !codes(u).contains(&"salaries".to_string())));
+    assert!(cash::out_options(&conn).unwrap().types.iter().any(|t| t.code.as_deref() == Some("salaries")));
     let mine = expenses::save_type(&conn, &admin, None, expenses::TypeInput { name: "Gardien".into(), private: true, active: None }).unwrap();
     assert!(expenses::save_type(&conn, &admin, None, expenses::TypeInput { name: "gardien".into(), private: false, active: None }).is_err(), "nom déjà pris");
     expenses::save_type(&conn, &admin, Some(mine), expenses::TypeInput { name: "Gardien".into(), private: true, active: Some(false) }).unwrap();
@@ -3522,6 +3523,14 @@ fn expense_rights_reminders_and_cancellation() {
     assert!(e.has_photo && media::get(&conn, id).unwrap().is_none());
     media::cleanup(&conn, Some(id)).unwrap();
     assert_eq!(expenses::photo(&conn, &boss, e.id).unwrap().as_deref(), Some("data:image/png;base64,iVBORw0KGgo="));
+
+    // Un gestionnaire paie un salaire avec son propre tiroir : enregistré, mais pas montré dans ses dépenses.
+    let hidden = |conn: &Connection| expenses::month(conn, &boss, &month(0)).unwrap().items.iter().filter(|e| e.type_id == salaries).count();
+    cash::open(&conn, &boss, 2000).unwrap();
+    cash::add_movement(&conn, &boss, cash::CashMovementInput { type_id: Some(salaries), ..till_out("expense", 700) }).unwrap();
+    assert_eq!(cash::current_session(&conn, &boss).unwrap().unwrap().expected_now, 1300);
+    assert_eq!(hidden(&conn), 0);
+    assert!(expenses::month(&conn, &admin, &month(0)).unwrap().items.iter().any(|e| e.type_id == salaries && e.amount == 700));
 
     // Payée avec le tiroir : l'argent revient si la caisse est ouverte ; clôturée, elle ne s'annule plus.
     cash::open(&conn, &awa, 5000).unwrap();

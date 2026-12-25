@@ -84,13 +84,22 @@ fn type_from_row(r: &Row) -> rusqlite::Result<ExpenseType> {
 
 const TYPE_SELECT: &str = "SELECT id, code, name, private, in_profit, active FROM expense_types";
 
-/// Types proposés à cette personne : un gestionnaire ne voit pas les types privés. En caisse, tous les types
-/// servent (on sait ce qu'on paie avec son propre tiroir).
-pub fn list_types(conn: &Connection, user: &SessionUser, all: bool) -> AppResult<Vec<ExpenseType>> {
+fn all_types(conn: &Connection) -> AppResult<Vec<ExpenseType>> {
     let mut stmt = conn.prepare(&format!("{TYPE_SELECT} ORDER BY sort, name COLLATE NOCASE, id"))?;
     let list = stmt.query_map([], type_from_row)?.collect::<Result<Vec<_>, _>>()?;
-    let manager = user.is_manager() && !user.is_admin();
-    Ok(list.into_iter().filter(|t| (t.active || (all && user.is_admin())) && !(manager && t.private)).collect())
+    Ok(list)
+}
+
+/// Types de la page Dépenses : les types privés ne sont montrés qu'à l'administrateur.
+pub fn list_types(conn: &Connection, user: &SessionUser, all: bool) -> AppResult<Vec<ExpenseType>> {
+    let admin = user.is_admin();
+    Ok(all_types(conn)?.into_iter().filter(|t| (t.active || (all && admin)) && (admin || !t.private)).collect())
+}
+
+/// Types d'une sortie de caisse : tous, pour tout le monde. Chacun sait ce qu'il paie avec son propre tiroir ;
+/// les montants des dépenses privées restent réservés à l'administrateur.
+pub fn till_types(conn: &Connection) -> AppResult<Vec<ExpenseType>> {
+    Ok(all_types(conn)?.into_iter().filter(|t| t.active).collect())
 }
 
 /// Type choisi pour une dépense. `till` : payée avec le tiroir-caisse par la personne qui le tient.

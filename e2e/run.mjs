@@ -1182,8 +1182,13 @@ try {
     await rpc("create_expense", { input: { type_id: typeId("salaries"), amount: 50000, spent_on: today, first_month: null, months: 1, source: "safe", note: null, photo: null, model_id: null, remind: true } }, boss);
     const forChief = await rpc("expenses_month", { month }, chiefToken);
     check("gestionnaire : salaires cachés", !JSON.stringify(forChief).includes("salaries") && forChief.items.length >= 2, `${forChief.items.length} dépense(s) visibles`);
-    const outTypes = (await rpc("cash_out_options", {}, counterToken)).types;
-    check("caissière : types privés absents de la sortie de caisse", outTypes.length > 0 && outTypes.every((t) => !t.private), `${outTypes.length} types`);
+    // En caisse, chacun choisit parmi tous les types (il sait ce qu'il paie avec son tiroir), sans jamais voir un montant.
+    const forTill = [await rpc("cash_out_options", {}, counterToken), await rpc("cash_out_options", {}, chiefToken)];
+    check(
+      "sortie de caisse : tous les types proposés, aucun montant ni dette donnés",
+      forTill.every((o) => o.types.some((t) => t.code === "salaries") && !/amount|owed|counted/.test(JSON.stringify(o))),
+      forTill.map((o) => `${o.types.length} types`).join(", "),
+    );
   } catch (e) {
     await shot(pc, "48-echec.png").catch(() => undefined);
     check("0.48 : dépenses, fournisseurs et bénéfice", false, e.message);

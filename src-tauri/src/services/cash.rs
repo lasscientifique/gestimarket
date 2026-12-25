@@ -217,10 +217,10 @@ pub struct SupplierName {
     pub name: String,
 }
 
-pub fn out_options(conn: &Connection, user: &SessionUser) -> AppResult<OutOptions> {
+pub fn out_options(conn: &Connection) -> AppResult<OutOptions> {
     let mut stmt = conn.prepare("SELECT id, name FROM suppliers WHERE active = 1 ORDER BY name COLLATE NOCASE")?;
     let suppliers = stmt.query_map([], |r| Ok(SupplierName { id: r.get(0)?, name: r.get(1)? }))?.collect::<Result<Vec<_>, _>>()?;
-    Ok(OutOptions { types: expenses::list_types(conn, user, false)?, suppliers })
+    Ok(OutOptions { types: expenses::till_types(conn)?, suppliers })
 }
 
 pub fn add_movement(conn: &Connection, user: &SessionUser, input: CashMovementInput) -> AppResult<CashSession> {
