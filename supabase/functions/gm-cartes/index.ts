@@ -7,7 +7,7 @@
 //      le prochain message du client (gm-whatsapp-webhook rappelle cette fonction).
 //   2. Messages aux clients (Console 1.1) : carte annulée (avec la raison), lien de paiement CinetPay. Même règle :
 //      envoyés dès que le destinataire a écrit dans les 24 heures (gm_wa_notices).
-//      Messages automatiques (demande d'essai reçue, carte prête, fin d'abonnement) : hors des 24 heures, ils partent
+//      Messages automatiques (demande d'essai reçue, carte prête) : hors des 24 heures, ils partent
 //      avec un modèle approuvé par Meta et payant ; la base choisit et tient le plafond du mois
 //      (gestimarket_whatsapp_modeles.sql).
 //   3. Cartes vendues par WhatsApp et utilisées : « Abonnement PRO actif jusqu'au … » (appel de la base, pg_net).

@@ -33,18 +33,18 @@ const flush = async (phone) => (await cartes(new Request("http://f.test", { meth
 clear();
 answers = { gm_card_sales_claim: [], gm_card_confirm_claim: [], gm_wa_notices_claim: [
   { id: "a", phone: "22370000001", body: "Carte annulée", template: "" },
-  { id: "b", phone: "22370000002", body: "", template: "gm_carte_prete", lang: "fr", params: ["PRO 3 mois"] }] };
+  { id: "b", phone: "22370000002", body: "", template: "gm_carte_prete", lang: "fr", params: ["25/12/2026", "PRO 3 mois"] }] };
 assert.deepEqual(await flush("+223 70 00 00 02"), { ok: true, sent: [], notices: 2, templates: 1, confirmed: 0 });
 assert.deepEqual(meta, [
   { messaging_product: "whatsapp", recipient_type: "individual", to: "22370000001", type: "text", text: { preview_url: false, body: "Carte annulée" } },
   { messaging_product: "whatsapp", recipient_type: "individual", to: "22370000002", type: "template", template: { name: "gm_carte_prete", language: { code: "fr" },
-    components: [{ type: "body", parameters: [{ type: "text", text: "PRO 3 mois" }] }] } }]);
+    components: [{ type: "body", parameters: [{ type: "text", text: "25/12/2026" }, { type: "text", text: "PRO 3 mois" }] }] } }]);
 assert.deepEqual(called("gm_wa_notice_sent").map((x) => x.p_id), ["a", "b"]);
 assert.equal(called("gm_wa_notices_claim")[0].p_phone, "22370000002");
 
 // Modèle inconnu de Meta : refus définitif, avec son code (la base éteint le message).
 clear();
-answers = { gm_wa_notices_claim: [{ id: "b", phone: "22370000002", body: "", template: "gm_carte_prete", lang: "fr", params: ["PRO 3 mois"] }] };
+answers = { gm_wa_notices_claim: [{ id: "b", phone: "22370000002", body: "", template: "gm_carte_prete", lang: "fr", params: ["25/12/2026", "PRO 3 mois"] }] };
 metaReply = () => ({ status: 404, body: { error: { code: 132001, message: "Template name does not exist" } } });
 assert.equal((await flush()).templates, 0);
 assert.deepEqual(called("gm_wa_notice_failed"), [{ p_id: "b", p_code: 132001, p_error: "Template name does not exist", p_retry: false }]);
@@ -66,29 +66,23 @@ async function notify(value, field = "messages") {
 }
 const from = "22370000002", ts = String(Math.floor(Date.now() / 1000));
 
-// Bouton « Recevoir ma carte » : fenêtre ouverte, carte envoyée, le robot se tait même au milieu d'un questionnaire.
+// Bouton « Recevoir ma commande » : fenêtre ouverte, carte envoyée, le robot se tait même au milieu d'un questionnaire.
 clear();
 answers = { gm_essai_wa_begin: { state: { lang: "fr", step: "nom", answers: {}, history: [] }, v: 1 } };
-await notify({ messages: [{ id: "m1", from, timestamp: ts, type: "button", button: { payload: "Recevoir ma carte", text: "Recevoir ma carte" } }] });
+await notify({ messages: [{ id: "m1", from, timestamp: ts, type: "button", button: { payload: "Recevoir ma commande", text: "Recevoir ma commande" } }] });
 assert.equal(called("gm_whatsapp_inbound")[0].p_phone, from);
 assert.deepEqual(others.map(([u, b]) => [u.split("/").pop(), b]), [["gm-cartes", { action: "flush", phone: from }]]);
 assert.equal(called("gm_essai_wa_begin").length, 0);
 assert.equal(meta.length, 0);
 
-// STOP et RAPPELS hors du robot ; un autre mot ne fait rien.
-for (const [text, stop] of [["STOP", true], ["Rappels", false], ["OK", null]]) {
+// « OK » tapé au lieu du bouton : la carte part aussi. STOP ou un autre mot, hors du robot : aucune réponse automatique.
+for (const text of ["OK", "STOP"]) {
   clear();
   answers = { gm_essai_wa_begin: { state: null, v: 0 } };
   await notify({ messages: [{ id: "m2", from, timestamp: ts, type: "text", text: { body: text } }] });
-  assert.deepEqual(called("gm_wa_auto_stop"), stop === null ? [] : [{ p_phone: from, p_stop: stop }], text);
-  assert.equal(meta.length, stop === null ? 0 : 1, text);
+  assert.deepEqual(others.map(([u, b]) => [u.split("/").pop(), b]), [["gm-cartes", { action: "flush", phone: from }]], text);
+  assert.equal(meta.length, 0, text);
 }
-// STOP pendant un questionnaire : arrête le questionnaire, pas les rappels.
-clear();
-answers = { gm_essai_wa_begin: { state: { lang: "fr", step: "nom", answers: {}, history: [] }, v: 1 }, gm_essai_wa_save: { ok: true } };
-await notify({ messages: [{ id: "m3", from, timestamp: ts, type: "text", text: { body: "STOP" } }] });
-assert.equal(called("gm_wa_auto_stop").length, 0);
-assert.equal(called("gm_essai_wa_save").length, 1);
 
 // Prix : seulement pour les modèles.
 clear();

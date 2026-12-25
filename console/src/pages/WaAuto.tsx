@@ -1,4 +1,4 @@
-// Réglages → Messages WhatsApp automatiques : trois messages qui partent même si le client n'a pas écrit depuis 24 heures.
+// Réglages → Messages WhatsApp automatiques : deux messages qui partent même si le client n'a pas écrit depuis 24 heures.
 // Base : supabase/gestimarket_whatsapp_modeles.sql (gm_console_wa_auto, gm_console_wa_auto_set).
 import { useState } from "react";
 import { Pencil } from "lucide-react";
@@ -10,7 +10,7 @@ type Model = {
   active: boolean; category: "utility" | "marketing"; stop_reason: string;
   sent: number; delivered: number; failed: number; waiting: number;
 };
-type Data = { budget: number; spent: number; rate_utility: number; rate_marketing: number; stops: number; models: Model[] };
+type Data = { budget: number; spent: number; rate_utility: number; rate_marketing: number; models: Model[] };
 
 const usd = (n: number, digits = 2) => `${Number(n).toLocaleString("fr-FR", { minimumFractionDigits: digits, maximumFractionDigits: 4 })} $`;
 
@@ -18,7 +18,6 @@ const usd = (n: number, digits = 2) => `${Number(n).toLocaleString("fr-FR", { mi
 const WHEN: Record<string, string> = {
   essai_recu: "Demande d'essai faite sur le site : dans les 5 minutes.",
   carte_prete: "Carte vendue à un client qui n'a pas écrit : tout de suite. Le code de la carte part seulement après sa réponse.",
-  fin_abonnement: "3 jours avant la fin de l'essai ou de l'abonnement, entre 8 h et 18 h. Le client peut répondre STOP.",
 };
 
 export function WaAuto({ isDir }: { isDir: boolean }) {
@@ -57,12 +56,6 @@ export function WaAuto({ isDir }: { isDir: boolean }) {
             {usd(data.spent, 3)} {data.budget > 0 && left === 0 ? <Badge tone="warning">plafond atteint</Badge> : <span className="muted small">encore {left} message(s)</span>}
           </dd>
         </div>
-        {data.stops > 0 && (
-          <div>
-            <dt>Clients qui ont répondu STOP</dt>
-            <dd>{data.stops}</dd>
-          </div>
-        )}
       </dl>
       {data.models.map((m) => (
         <div key={m.name} className="stack">

@@ -1,27 +1,26 @@
--- GestiMarket : messages WhatsApp automatiques, même si le client n'a pas écrit depuis 24 heures (2026-12-24).
+-- GestiMarket : messages WhatsApp automatiques, même si le client n'a pas écrit depuis 24 heures (2026-12-25).
 -- À appliquer après gestimarket_essai_whatsapp.sql et console_eden_dev_1_4.sql. Fichier rejouable.
 -- Les Edge Functions « gm-cartes » et « gm-whatsapp-webhook » de la même version vont avec ce fichier ; dans l'ordre :
 -- ce fichier, puis les deux fonctions, puis la Console.
 --
--- 1. Trois messages, chacun avec son modèle à faire approuver par Meta (catégorie « utility ») :
+-- 1. Deux messages, chacun avec son modèle approuvé par Meta le 2026-12-25 (catégorie « utility », en français seulement).
+--    Le texte et le bouton d'ici doivent rester exactement ceux de Meta :
 --      gm_demande_essai_recue  demande d'essai faite sur le site : bien enregistrée, avec son numéro ;
 --      gm_carte_prete          carte de bon vendue à un client qui n'a pas écrit : un bouton pour la recevoir. Le code
---                              n'est jamais dans ce message : il part après la réponse du client, comme avant ;
---      gm_fin_abonnement       essai ou abonnement qui se termine dans 3 jours : information seulement. Meta classe en
---                              « marketing » (5 fois plus cher) tout texte qui pousse à renouveler ou à acheter.
+--                              n'est jamais dans ce message : il part après la réponse du client, comme avant.
+--    Le rappel de fin d'abonnement est laissé de côté : Meta l'a refusé deux fois en « utility ».
 -- 2. Tout est ÉTEINT au départ : la Direction allume chaque message dans la Console, une fois son modèle approuvé.
 -- 3. Une seule file, gm_wa_notices. Le client a écrit dans les 24 heures : texte simple. Sinon : modèle payant.
 -- 4. Plafond de dépense par mois (gm_config.wa_auto_budget_usd, 5 $ au départ, 0 = aucun modèle). Plafond atteint : les
 --    modèles s'arrêtent, une alerte le dit dans la Console, et les messages encore utiles repartent le mois suivant.
 --    Le plafond ne compte que ces modèles : ni les codes de connexion, ni le robot, ni les réponses simples.
 -- 5. Meta compte un message en « marketing », suspend un modèle ou refuse le paiement : ce message s'éteint tout seul.
--- 6. STOP coupe les rappels de fin d'abonnement pour ce numéro ; RAPPELS les remet.
 
 -- ───────────────────────────── Tables et réglages ─────────────────────────────
 
 create table if not exists public.gm_wa_modeles (
   name         text primary key,                      -- nom du modèle chez Meta
-  kind         text not null unique check (kind in ('essai_recu', 'carte_prete', 'fin_abonnement')),
+  kind         text not null unique check (kind in ('essai_recu', 'carte_prete')),
   title        text not null,
   sort         smallint not null default 0,
   body_fr      text not null,                         -- texte exact du modèle, {{1}}, {{2}}… à la place des valeurs
@@ -41,29 +40,14 @@ insert into public.gm_wa_modeles (name, kind, title, sort, body_fr, body_en, but
    'Bonjour, votre demande d''essai de GestiMarket est bien enregistrée sous le numéro {{1}}. Eden Dev vous contacte pour '
    || 'préparer l''installation avec vous. Une question ? Répondez à ce message. Si cette demande ne vient pas de vous, '
    || 'ne tenez pas compte de ce message.',
-   'Hello, your GestiMarket trial request is registered under number {{1}}. Eden Dev will contact you to prepare the '
-   || 'installation with you. Any question? Reply to this message. If you did not make this request, please ignore this message.',
-   ''),
+   '', ''),
   ('gm_carte_prete', 'carte_prete', 'Carte de bon prête', 2,
-   'Bonjour, votre carte de bon GestiMarket {{1}} est prête. Pour la recevoir ici, touchez le bouton « Recevoir ma carte » '
+   'Bonjour, votre commande du {{1}} est prête : carte GestiMarket {{2}}. Pour la recevoir ici, touchez le bouton ci-dessous '
    || 'ou répondez OK à ce message. Eden Dev ne vous demandera jamais le code de votre carte.',
-   '', 'Recevoir ma carte'),
-  ('gm_fin_abonnement', 'fin_abonnement', 'Essai ou abonnement bientôt fini', 3,
-   'Bonjour, {{1}} de la boutique {{2}} ({{3}}) se termine le {{4}}. Après cette date, GestiMarket passe en lecture seule : '
-   || 'vos données sont gardées, mais les nouvelles ventes ne sont plus possibles. Une question ? Répondez à ce message. '
-   || 'Pour ne plus recevoir ce rappel, répondez STOP.',
-   '', '')
+   '', 'Recevoir ma commande')
 on conflict (name) do update
   set kind = excluded.kind, title = excluded.title, sort = excluded.sort, body_fr = excluded.body_fr, body_en = excluded.body_en,
       button_fr = excluded.button_fr;
-
--- Numéros qui ne veulent plus des rappels de fin d'abonnement.
-create table if not exists public.gm_wa_stop (
-  phone text primary key check (phone ~ '^[0-9]{8,15}$'),
-  at    timestamptz not null default now()
-);
-alter table public.gm_wa_stop enable row level security;
-revoke all on table public.gm_wa_stop from public, anon, authenticated;
 
 -- Prix de Meta par message remis, zone « Rest of Africa », en vigueur depuis le 1er octobre 2026 (à revoir si Meta les change).
 insert into public.gm_config (key, value) values
@@ -72,7 +56,7 @@ on conflict (key) do nothing;
 
 alter table public.gm_wa_notices drop constraint if exists gm_wa_notices_kind_check;
 alter table public.gm_wa_notices add constraint gm_wa_notices_kind_check
-  check (kind in ('annulation', 'lien_paiement', 'telechargement', 'essai_recu', 'carte_prete', 'fin_abonnement'));
+  check (kind in ('annulation', 'lien_paiement', 'telechargement', 'essai_recu', 'carte_prete'));
 alter table public.gm_wa_notices add column if not exists template text not null default '';      -- modèle permis hors des 24 heures
 alter table public.gm_wa_notices add column if not exists lang text not null default 'fr';
 alter table public.gm_wa_notices add column if not exists params jsonb not null default '[]'::jsonb;
@@ -178,38 +162,6 @@ begin
 end;
 $$;
 
--- Fin réelle de l'accès payant ou de l'essai : toutes les périodes qui se suivent, quelle que soit la formule.
-create or replace function public.gm_wa_auto_end(p_store_id uuid)
-returns timestamptz
-language plpgsql
-stable
-security definer
-set search_path = public
-as $$
-declare
-  v_end  timestamptz := now();
-  v_next timestamptz;
-begin
-  loop
-    select max(ends_at) into v_next from public.gm_subscriptions
-    where store_id = p_store_id and status = 'active' and plan_code <> 'free' and starts_at <= v_end and ends_at > v_end;
-    exit when v_next is null;
-    v_end := v_next;
-  end loop;
-  return case when v_end > now() then v_end end;
-end;
-$$;
-
--- Rappels entre 8 h et 18 h seulement (Bamako est à l'heure UTC).
-create or replace function public.gm_wa_auto_day()
-returns boolean
-language sql
-stable
-set search_path = public
-as $$
-  select extract(hour from now() at time zone 'UTC') between 8 and 17
-$$;
-
 -- ───────────────────────────── Messages à préparer ─────────────────────────────
 
 create or replace function public.gm_wa_auto_prepare(p_phone text default null)
@@ -248,37 +200,11 @@ begin
            x.created_at + interval '7 days'
     from (
       select s.id, s.phone, s.store_id, s.created_at,
-             jsonb_build_array(public.gm_wa_auto_clean(p.label, 30) || ' ' || public.gm_months_label(s.months)) as params
+             jsonb_build_array(to_char(s.created_at at time zone 'UTC', 'DD/MM/YYYY'),
+                               public.gm_wa_auto_clean(p.label, 30) || ' ' || public.gm_months_label(s.months)) as params
       from public.gm_card_sales s join public.gm_plans p on p.code = s.plan_code
       where s.status = 'waiting' and s.created_at >= m.active_since and s.created_at > now() - interval '7 days'
         and (p_phone is null or s.phone = p_phone) and not public.gm_whatsapp_window_open(s.phone)) x
-    on conflict (dedup) where dedup is not null do nothing;
-  end if;
-
-  -- 3. Essai ou abonnement qui se termine dans 3 jours : un rappel par date de fin, entre 8 h et 18 h (Bamako).
-  --    Rien si un paiement attend la validation d'Eden Dev, ou si la période a été donnée aujourd'hui.
-  select * into m from public.gm_wa_modeles where kind = 'fin_abonnement' and active;
-  if found and public.gm_wa_auto_day() then
-    insert into public.gm_wa_notices (kind, phone, body, template, params, store_id, dedup, expires_at)
-    select 'fin_abonnement', x.phone, public.gm_wa_auto_render(m.body_fr, x.params), m.name, x.params, x.id,
-           'fin:' || x.id || ':' || to_char(x.fin at time zone 'UTC', 'YYYYMMDD'), x.fin
-    from (
-      select s.id, t.phone, e.fin,
-             jsonb_build_array(
-               case when c.source = 'trial' then 'l''essai ' else 'l''abonnement ' end || public.gm_wa_auto_clean(p.label, 30),
-               public.gm_wa_auto_clean(s.name, 40), s.code, to_char(e.fin at time zone 'UTC', 'DD/MM/YYYY')) as params
-      from public.gm_stores s
-      cross join lateral (select public.gm_wa_auto_end(s.id) as fin) e
-      cross join lateral (select * from public.gm_subscriptions b
-                          where b.store_id = s.id and b.status = 'active' and b.plan_code <> 'free' and b.ends_at = e.fin
-                          order by b.starts_at desc limit 1) c
-      join public.gm_plans p on p.code = c.plan_code
-      cross join lateral (select public.gm_wa_auto_phone(
-                            coalesce(nullif(s.phone, ''), (select u.phone from auth.users u where u.id = s.owner_id)), s.country) as phone) t
-      where s.status = 'active' and e.fin <= now() + interval '3 days' and c.created_at < now() - interval '1 day'
-        and t.phone is not null and (p_phone is null or t.phone = p_phone)
-        and not exists (select 1 from public.gm_payments y where y.store_id = s.id and y.status = 'declared')
-        and not exists (select 1 from public.gm_wa_stop z where z.phone = t.phone)) x
     on conflict (dedup) where dedup is not null do nothing;
   end if;
 end;
@@ -317,15 +243,10 @@ begin
   update public.gm_wa_notices set status = case when attempts >= 3 then 'failed' else 'waiting' end,
          last_error = 'Envoi non confirmé'
    where status = 'sending' and sending_at < now() - interval '10 minutes';
-  -- Devenus inutiles : carte déjà partie ou annulée ; abonnement prolongé, payé, ou rappels refusés (STOP).
+  -- Devenu inutile : carte déjà partie ou annulée.
   update public.gm_wa_notices n set status = 'cancelled'
    where n.status = 'waiting' and n.kind = 'carte_prete'
      and not exists (select 1 from public.gm_card_sales s where s.id = n.sale_id and s.status = 'waiting');
-  update public.gm_wa_notices n set status = 'cancelled'
-   where n.status = 'waiting' and n.kind = 'fin_abonnement'
-     and (public.gm_wa_auto_end(n.store_id) is distinct from n.expires_at
-          or exists (select 1 from public.gm_payments y where y.store_id = n.store_id and y.status = 'declared')
-          or exists (select 1 from public.gm_wa_stop z where z.phone = n.phone));
 
   -- Le client a écrit dans les 24 heures : texte simple. (Carte prête : c'est la carte elle-même qui part.)
   with c as (
@@ -532,22 +453,6 @@ begin
 end;
 $$;
 
--- STOP (p_stop) coupe les rappels de fin d'abonnement pour ce numéro, RAPPELS les remet.
-create or replace function public.gm_wa_auto_stop(p_phone text, p_stop boolean)
-returns void
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  if p_stop then
-    insert into public.gm_wa_stop (phone) values (p_phone) on conflict (phone) do nothing;
-  else
-    delete from public.gm_wa_stop where phone = p_phone;
-  end if;
-end;
-$$;
-
 -- Toutes les 5 minutes : préparer, puis réveiller « gm-cartes » s'il y a quelque chose à envoyer.
 create or replace function public.gm_wa_auto_tick()
 returns void
@@ -588,7 +493,6 @@ begin
     'spent', public.gm_wa_auto_spent(),
     'rate_utility', public.gm_wa_auto_rate('utility'),
     'rate_marketing', public.gm_wa_auto_rate('marketing'),
-    'stops', (select count(*) from public.gm_wa_stop),
     'models', (
       select jsonb_agg(jsonb_build_object(
                'name', m.name, 'kind', m.kind, 'title', m.title, 'body_fr', m.body_fr, 'body_en', m.body_en, 'button', m.button_fr,
@@ -658,16 +562,16 @@ declare
 begin
   foreach f in array array[
     'gm_wa_auto_num(text, numeric)', 'gm_wa_auto_rate(text)', 'gm_wa_auto_spent()', 'gm_wa_auto_phone(text, text)', 'gm_wa_auto_zone(text)',
-    'gm_wa_auto_clean(text, integer)', 'gm_wa_auto_render(text, jsonb)', 'gm_wa_auto_end(uuid)', 'gm_wa_auto_day()', 'gm_wa_auto_prepare(text)',
+    'gm_wa_auto_clean(text, integer)', 'gm_wa_auto_render(text, jsonb)', 'gm_wa_auto_prepare(text)',
     'gm_wa_auto_error(text, integer, text)', 'gm_wa_auto_tick()',
     'gm_wa_notices_claim(text)', 'gm_wa_notice_failed(uuid, integer, text, boolean)', 'gm_card_sale_wa_status(text, text, integer, text)',
-    'gm_wa_notice_price(text, text, text)', 'gm_wa_auto_stop(text, boolean)']
+    'gm_wa_notice_price(text, text, text)']
   loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
   foreach f in array array[
     'gm_wa_notices_claim(text)', 'gm_wa_notice_failed(uuid, integer, text, boolean)', 'gm_card_sale_wa_status(text, text, integer, text)',
-    'gm_wa_notice_price(text, text, text)', 'gm_wa_auto_stop(text, boolean)']
+    'gm_wa_notice_price(text, text, text)']
   loop
     execute format('grant execute on function public.%s to service_role', f);
   end loop;

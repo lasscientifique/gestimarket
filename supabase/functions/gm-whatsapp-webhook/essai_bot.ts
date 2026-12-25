@@ -335,13 +335,6 @@ export function trigger(text: string | undefined): Lang | null {
 }
 const IGNORED = ["reaction", "system", "unsupported", "request_welcome", "ephemeral", "errors"];
 const isStop = (w: string) => ["stop", "arret", "arreter", "annuler", "quitter", "cancel", "quit"].includes(w);
-
-/** Hors d'une conversation avec le robot : STOP (vrai) coupe les rappels de fin d'abonnement, RAPPELS (faux) les remet.
- *  Le message entier doit être le mot. */
-export function stopWord(text: string | undefined): boolean | null {
-  const w = words(text ?? "");
-  return w === "stop" ? true : w === "rappel" || w === "rappels" ? false : null;
-}
 const isBack = (w: string) => ["retour", "back", "precedent", "previous"].includes(w);
 
 // ───────────────────────────── Messages ─────────────────────────────

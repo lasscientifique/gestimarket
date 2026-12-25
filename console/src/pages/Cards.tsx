@@ -253,7 +253,7 @@ function SellResult({ result, onSales }: { result: SellDone; onSales: () => void
           <h3 className="card-title">En attente du client (+{result.phone})</h3>
           <p className="muted">
             Il n'a pas écrit à Eden Dev depuis 24 heures{result.error ? ` (${result.error})` : ""}. La carte partira toute seule dès qu'il écrira.
-            {result.invited && " Un message WhatsApp vient de lui être envoyé : il touche « Recevoir ma carte » et elle part."}
+            {result.invited && " Un message WhatsApp vient de lui être envoyé : il touche « Recevoir ma commande » et elle part."}
           </p>
           <button className="btn" onClick={() => openUrl(waLink(result.phone, ask))}>
             <MessageCircle size={16} /> Lui demander d'écrire (WhatsApp)

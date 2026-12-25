@@ -71,8 +71,8 @@ const inbound = (phone) => q("select public.gm_whatsapp_inbound($1, now(), '')",
 const notice = async (id) => (await q("select * from public.gm_wa_notices where id = $1", [id]))[0];
 const spent = async () => Number(await one("select public.gm_wa_auto_spent()"));
 const calls = async () => Number(await one("select count(*) from net.calls"));
-const reset = () => db.exec(`delete from public.gm_wa_notices; delete from public.gm_card_sales; delete from public.gm_demandes_essai; delete from public.gm_stores;
-  delete from public.gm_whatsapp_contacts; delete from public.gm_wa_stop; delete from public.gm_alertes; delete from net.calls;
+const reset = () => db.exec(`delete from public.gm_wa_notices; delete from public.gm_card_sales; delete from public.gm_demandes_essai;
+  delete from public.gm_whatsapp_contacts; delete from public.gm_alertes; delete from net.calls;
   update public.gm_wa_modeles set active = true, active_since = now() - interval '1 hour', category = 'utility', stop_reason = '';
   update public.gm_config set value = '5' where key = 'wa_auto_budget_usd';`);
 let n = 0;
@@ -81,20 +81,9 @@ const essai = (o = {}) => one(`insert into public.gm_demandes_essai (numero, lan
   [`ESS-2026-${String(++n).padStart(4, "0")}`, o.lang ?? "fr", o.phone ?? "70000001", o.pays ?? "Mali", o.source ?? "site", o.age ?? "0 min"]);
 const vente = (o = {}) => one(`insert into public.gm_card_sales (phone, client_name, plan_code, months, method, status) values ($1, 'Moussa', 'pro', $2, 'especes', $3) returning id`,
   [o.phone ?? "22370000002", o.months ?? 3, o.status ?? "waiting"]);
-const owner = await one("insert into auth.users (email) values ('patron@example.test') returning id");
-async function boutique(o = {}) {
-  const id = await one(`insert into public.gm_stores (code, owner_id, name, owner_name, email, city, address, shop_type, phone, country, status) values ($1, $2, $3, 'Awa', 'patron@example.test', 'Bamako', '', (select code from public.gm_shop_types limit 1), $4, $5, 'active') returning id`,
-    [`GM-9${String(++n).padStart(5, "0")}`, owner, o.name ?? "Alimentation Sotuba", o.phone ?? "+223 70 00 00 03", o.country ?? "ML"]);
-  await abonne(id, o.source ?? "trial", o.plan ?? "pro", "-10 days", o.fin ?? "2 days", o.cree ?? "10 days");
-  return id;
-}
-const abonne = (id, source, plan, debut, fin, cree = "2 days") => q(`insert into public.gm_subscriptions (store_id, plan_code, status, source, starts_at, ends_at, created_at)
-  values ($1, $2, 'active', $3, date_trunc('minute', now()) + $4::interval, date_trunc('minute', now()) + $5::interval, now() - $6::interval)`, [id, plan, source, debut, fin, cree]);
-const jour = (v) => db.exec(`create or replace function public.gm_wa_auto_day() returns boolean language sql stable as $$ select ${v} $$`);
 let ok = 0;
 async function test(name, f) {
   await reset();
-  await jour(true);
   try {
     await f();
     ok++;
@@ -104,10 +93,15 @@ async function test(name, f) {
   }
 }
 
-// ── Textes des modèles (règles de Meta) ──
+// ── Textes des modèles : exactement ceux que Meta a approuvés le 2026-12-25 (un seul mot changé : les envois sont refusés) ──
 const MODELES = await q("select * from public.gm_wa_modeles order by sort");
+const META = {
+  gm_demande_essai_recue: ["Bonjour, votre demande d'essai de GestiMarket est bien enregistrée sous le numéro {{1}}. Eden Dev vous contacte pour préparer l'installation avec vous. Une question ? Répondez à ce message. Si cette demande ne vient pas de vous, ne tenez pas compte de ce message.", ""],
+  gm_carte_prete: ["Bonjour, votre commande du {{1}} est prête : carte GestiMarket {{2}}. Pour la recevoir ici, touchez le bouton ci-dessous ou répondez OK à ce message. Eden Dev ne vous demandera jamais le code de votre carte.", "Recevoir ma commande"],
+};
 await test("textes des modèles", async () => {
-  assert.equal(MODELES.length, 3);
+  assert.deepEqual(Object.fromEntries(MODELES.map((m) => [m.name, [m.body_fr, m.button_fr]])), META);
+  assert.deepEqual(MODELES.map((m) => m.body_en), ["", ""], "aucun texte anglais approuvé");
   for (const m of MODELES) {
     assert.match(m.name, /^[a-z0-9_]{1,60}$/);
     assert.ok(m.button_fr.length <= 20, "bouton : 20 caractères au plus");
@@ -126,7 +120,6 @@ await test("éteint au départ : rien ne change", async () => {
   await db.exec("update public.gm_wa_modeles set active = false, active_since = null");
   await essai();
   await vente();
-  await boutique();
   assert.deepEqual(await claim(), []);
   await q("select public.gm_wa_auto_tick()");
   assert.equal(await calls(), 0);
@@ -163,8 +156,8 @@ await test("demande d'essai du site", async () => {
   assert.deepEqual(await claim(), [], "une réponse par numéro et par semaine");
   await essai({ phone: "70000012", lang: "en" });
   const [e] = await claim();
-  assert.equal(e.lang, "en");
-  assert.match((await notice(e.id)).body, /^Hello/);
+  assert.equal(e.lang, "fr", "demande faite en anglais : modèle français, le seul approuvé");
+  assert.match((await notice(e.id)).body, /^Bonjour/);
 });
 
 await test("demande d'essai : le client a déjà écrit, ou vit ailleurs", async () => {
@@ -185,7 +178,11 @@ await test("carte de bon prête", async () => {
   const [m, ...rest] = await claim("22370000002");
   assert.equal(rest.length, 0);
   assert.equal(m.template, "gm_carte_prete");
-  assert.deepEqual(m.params, ["PRO 3 mois"]);
+  const jour = new Date().toISOString().slice(0, 10).split("-").reverse().join("/");
+  assert.deepEqual(m.params, [jour, "PRO 3 mois"]);
+  assert.deepEqual(templateMessage(m).template.components[0].parameters.map((x) => x.text), [jour, "PRO 3 mois"]);
+  assert.match((await notice(m.id)).body, new RegExp(`^Bonjour, votre commande du ${jour} est prête : carte GestiMarket PRO 3 mois\\. Pour`));
+  assert.doesNotMatch(JSON.stringify(m), /GM-?[A-Z0-9]{4}-/, "jamais le code de la carte");
   await sent(m.id, "w2");
   assert.deepEqual(await claim(), [], "une seule invitation par vente");
   assert.deepEqual(await one("select public.gm_card_sales_claim(null)"), [], "la carte attend la réponse du client");
@@ -202,47 +199,6 @@ await test("carte prête : inutile si le client écrit avant l'invitation", asyn
   await q("update public.gm_card_sales set status = 'sent'");
   await claim();
   assert.equal(await one("select status from public.gm_wa_notices"), "cancelled");
-});
-
-await test("fin de l'essai ou de l'abonnement", async () => {
-  await boutique({ name: "Boutique *A* http://mal.example/{{4}}\n\nCliquez" });
-  await boutique({ phone: "70000004", source: "payment", plan: "starter" });
-  await boutique({ phone: "70000005", fin: "5 days" });               // trop tôt
-  await boutique({ phone: "70000006", cree: "1 hour" });              // jours offerts aujourd'hui
-  const paye = await boutique({ phone: "70000007" });                 // a déclaré un paiement
-  const sub = await one("insert into public.gm_subscriptions (store_id, plan_code, months, status) values ($1, 'pro', 1, 'pending') returning id", [paye]);
-  await q("insert into public.gm_payments (store_id, subscription_id, amount, method, status) values ($1, $2, 1, 'orange_money', 'declared')", [paye, sub]);
-  const suite = await boutique({ phone: "70000008" });                // autre formule à la suite
-  await abonne(suite, "voucher", "business", "2 days", "32 days");
-  const r = await claim();
-  assert.deepEqual(r.map((x) => x.phone).sort(), ["22370000003", "22370000004"]);
-  const [a, b] = ["22370000003", "22370000004"].map((p) => r.find((x) => x.phone === p));
-  assert.equal(a.params[0], "l'essai PRO");
-  assert.equal(b.params[0], "l'abonnement STARTER");
-  assert.doesNotMatch(a.params[1], /[/:*{}\n]|\.\w/);
-  assert.match(a.params[2], /^GM-9/);
-  assert.match(a.params[3], /^\d\d\/\d\d\/20\d\d$/);
-  for (const m of r) await sent(m.id, `f${m.phone}`);
-  assert.deepEqual(await claim(), [], "un rappel par date de fin");
-});
-
-await test("fin d'abonnement : prolongé avant l'envoi, STOP, nuit", async () => {
-  await q("update public.gm_config set value = '0' where key = 'wa_auto_budget_usd'");
-  const id = await boutique();
-  await claim();
-  assert.equal(await one("select status from public.gm_wa_notices"), "waiting");
-  await abonne(id, "payment", "pro", "2 days", "32 days");
-  await q("update public.gm_config set value = '5' where key = 'wa_auto_budget_usd'");
-  assert.deepEqual(await claim(), []);
-  assert.equal(await one("select status from public.gm_wa_notices"), "cancelled");
-  await q("select public.gm_wa_auto_stop('22370000009', true)");
-  await boutique({ phone: "70000009" });
-  assert.deepEqual(await claim(), [], "STOP");
-  await jour(false);
-  await q("select public.gm_wa_auto_stop('22370000009', false)");
-  assert.deepEqual(await claim(), [], "pas la nuit");
-  await jour(true);
-  assert.equal((await claim()).length, 1, "RAPPELS");
 });
 
 await test("plafond du mois", async () => {
@@ -286,11 +242,11 @@ await test("modèle pas encore approuvé, ou paiement refusé par Meta", async (
   assert.deepEqual((await q("select active, stop_reason <> '' as why from public.gm_wa_modeles where kind = 'essai_recu'"))[0], { active: false, why: true });
   assert.equal((await notice(e.id)).status, "waiting");
   assert.equal(Number((await notice(e.id)).cost_usd), 0);
-  assert.equal(Number(await one("select count(*) from public.gm_wa_modeles where active")), 2, "les autres continuent");
+  assert.equal(Number(await one("select count(*) from public.gm_wa_modeles where active")), 1, "l'autre continue");
   assert.deepEqual(await claim(), []);
   await failed(c.id, 131042, false);
   assert.equal(Number(await one("select count(*) from public.gm_wa_modeles where active")), 0, "paiement refusé : tout s'arrête");
-  assert.equal(Number(await one("select count(*) from public.gm_alertes where rule = 'whatsapp_modele'")), 3);
+  assert.equal(Number(await one("select count(*) from public.gm_alertes where rule = 'whatsapp_modele'")), 2);
 });
 
 await test("Meta ne répond pas : 3 essais, tous comptés", async () => {
@@ -359,7 +315,7 @@ await test("Console : rôles, plafond, journal", async () => {
   await db.exec("update public.gm_wa_modeles set active = false, active_since = null");
   let d = await as("assistance");
   await assert.rejects(set(d, "budget", "10"), /rôle/);
-  assert.equal((await one("select public.gm_console_wa_auto($1)", [d])).models.length, 3);
+  assert.equal((await one("select public.gm_console_wa_auto($1)", [d])).models.length, 2);
   d = await as("direction");
   for (const bad of ["51", "-1", "abc", ""]) await assert.rejects(set(d, "budget", bad), /Plafond/);
   await set(d, "budget", "7,5");
@@ -372,7 +328,7 @@ await test("Console : rôles, plafond, journal", async () => {
   const v = await one("select public.gm_console_wa_auto($1)", [d]);
   assert.equal(Number(v.budget), 7.5);
   assert.equal(Number(v.spent), 0.004);
-  assert.deepEqual(v.models.map((m) => m.active), [false, true, false]);
+  assert.deepEqual(v.models.map((m) => m.active), [false, true]);
   assert.equal(Number(await one("select count(*) from public.gm_admin_journal where action = 'Réglage modifié'")), 2);
 });
 
@@ -381,7 +337,7 @@ await test("droits : rien d'ouvert au public", async () => {
     const open = await q(`select p.proname from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public'
       and (p.proname like 'gm_wa_%' or p.proname = 'gm_card_sale_wa_status') and has_function_privilege($1, p.oid, 'execute')`, [role]);
     assert.deepEqual(open, [], role);
-    for (const t of ["gm_wa_modeles", "gm_wa_stop", "gm_wa_notices"]) assert.equal(await one("select has_table_privilege($1, $2, 'select')", [role, `public.${t}`]), false, t);
+    for (const t of ["gm_wa_modeles", "gm_wa_notices"]) assert.equal(await one("select has_table_privilege($1, $2, 'select')", [role, `public.${t}`]), false, t);
   }
   assert.equal(await one("select has_function_privilege('anon', 'public.gm_console_wa_auto(text)', 'execute')"), false);
   assert.equal(await one("select has_function_privilege('service_role', 'public.gm_wa_notices_claim(text)', 'execute')"), true);
