@@ -117,11 +117,14 @@ function MainApp() {
   useEffect(() => {
     (async () => {
       try {
+        // Les deux questions partent ensemble : un aller-retour de moins à chaque ouverture (4G).
+        const me = api.currentUser().then((u) => ({ u }), () => null);
         if (await api.needsSetup()) {
           setState("setup");
           return;
         }
-        setUser(await api.currentUser());
+        const found = await me;
+        if (found) setUser(found.u);
       } catch {
         // Serveur injoignable (poste client) : l'écran de connexion propose de changer de serveur.
       }
