@@ -337,6 +337,7 @@ export const SHELF = `
 export const SHELF_PARTS = `
 - Meuble ouvert (étagère, rayon, présentoir, paniers, bacs à fruits et légumes, rack) : closed à false et parts toujours rempli, GestiMarket le dessine pièce par pièce d'après toi. Décris ce que tu vois, pas ce que ce genre de meuble est d'habitude : des paniers en fil noir ne sont pas un bac en bois. model reste le meuble de base le plus proche.
 - Regarde chaque pièce l'une après l'autre : montants, étages, fond, côtés, panneau du haut, bas du meuble, puis leurs couleurs. low et high se mesurent sur la photo, entre le sol et le haut du meuble, panneau et roulettes compris.
+- Étagère d'angle, en L : GestiMarket ne dessine que des meubles droits. Décris un seul côté, le plus long, avec sa largeur à lui, et dis dans message de taper 2 dans « Combien de meubles pareils ? », puis de tourner le deuxième contre l'autre mur.
 - Meuble fermé ou froid (réfrigérateur, congélateur, vitrine, armoire, tiroirs, comptoir), portant ou palette : closed à true, sans parts.`;
 
 /** Réponse maximale (réflexion comprise) par type de demande. */
