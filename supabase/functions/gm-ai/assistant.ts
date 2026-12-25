@@ -229,10 +229,10 @@ const proposeShelf: Tool = {
 const PARTS = obj({
   frame: one(["legs", "back", "none"], "Ce qui porte les étages : legs (quatre montants aux coins), back (montants seulement derrière, étages qui avancent sans pied devant : rayon de magasin), none (aucun montant : côtés pleins, paniers ou caisses empilés)."),
   support: one(["shelf", "wire", "basket", "crate", "glass"], "Où posent les produits : shelf (tablette pleine), wire (tablette en grille), basket (panier en fil à rebord), crate (caisse, cageot ou bac à rebords pleins), glass (verre)."),
-  back: one(["none", "panel", "grid", "perforated"], "Fond derrière les produits : none (on voit au travers), panel (plein), grid (grille), perforated (tôle à petits trous)."),
+  back: one(["none", "panel", "grid", "perforated"], "Fond derrière les produits : panel (plein, même caché en partie par les produits ou de la couleur du mur), perforated (tôle à petits trous), grid (grille), none (on voit au travers ce qu'il y a derrière)."),
   sides: one(["none", "panel", "grid"], "Côtés : none (ouverts), panel (pleins), grid (grille)."),
   header: one(["none", "panel", "perforated"], "Panneau au-dessus du dernier étage : none, panel (plein), perforated (à petits trous)."),
-  base: one(["feet", "wheels", "plinth"], "Bas du meuble : feet (pieds), wheels (roulettes), plinth (socle plein jusqu'au sol)."),
+  base: one(["feet", "wheels", "plinth"], "Bas du meuble : wheels (roulettes), plinth (bandeau ou socle plein sous l'étage du bas, au ras du sol ou presque : la plupart des rayons de magasin), feet (seulement des pieds, on voit le sol sous tout le meuble)."),
   dividers: one(["no", "yes"], "yes si des cloisons fixes séparent les cases d'une tablette."),
   tilt: int("Pente des étages vers le client, en degrés : 0 à plat, 15 à 25 pour des bacs inclinés, 35 au plus."),
   upper: int("Profondeur des étages du haut en % de l'étage du bas : 100 si pareille, environ 70 si l'étage du bas dépasse. De 30 à 100."),
@@ -243,7 +243,7 @@ const PARTS = obj({
   header_color: str("Couleur du panneau du haut, en #rrggbb ; vide sans panneau."),
   rail_color: str("Couleur de la bande au bord des tablettes quand elle tranche avec elles, en #rrggbb ; sinon vide."),
 });
-const { model: closest, name: shelfName, color: _color, ...shelfRest } = proposeShelf.input_schema.properties;
+const { model: closest, name: shelfName, color: _color, ...shelfRest } = proposeShelf.input_schema.properties as Record<string, Schema>;
 const { message: shelfMessage, photo: shelfPhoto, ...shelfSize } = shelfRest;
 /** Depuis la 0.47 : les pièces en plus, facultatives (un frigo ou une vitrine n'en a pas). */
 const proposeShelfParts: Tool = {
@@ -251,12 +251,13 @@ const proposeShelfParts: Tool = {
   input_schema: {
     ...obj({
       message: shelfMessage, photo: shelfPhoto, model: closest,
-      parts: { ...PARTS, description: "Pièces du meuble, pour le dessiner tel qu'il est. Obligatoire pour tout meuble ouvert ; à ne pas mettre pour un meuble fermé ou froid." },
+      closed: bool("true pour un meuble fermé ou froid (réfrigérateur, congélateur, vitrine, armoire, tiroirs, comptoir), un portant ou une palette : pas de parts. false pour tout meuble ouvert : parts obligatoire."),
+      parts: { ...PARTS, description: "Pièces du meuble ouvert, pour le dessiner tel qu'il est." },
       name: shelfName,
       color: str("Couleur des montants, ou du meuble s'il n'en a pas (jamais des produits), en #rrggbb."),
       ...shelfSize,
     }),
-    required: proposeShelf.input_schema.required,
+    required: ["closed", ...(proposeShelf.input_schema.required ?? [])],
   },
 };
 
@@ -334,9 +335,9 @@ export const SHELF = `
 
 /** Consignes de plus pour une boutique qui dessine le meuble pièce par pièce (0.47). */
 export const SHELF_PARTS = `
-- Meuble ouvert (étagère, rayon, présentoir, paniers, bacs à fruits et légumes, rack) : remplis toujours parts, GestiMarket le dessine pièce par pièce d'après toi. Décris ce que tu vois, pas ce que ce genre de meuble est d'habitude : des paniers en fil noir ne sont pas un bac en bois. model reste le meuble de base le plus proche.
+- Meuble ouvert (étagère, rayon, présentoir, paniers, bacs à fruits et légumes, rack) : closed à false et parts toujours rempli, GestiMarket le dessine pièce par pièce d'après toi. Décris ce que tu vois, pas ce que ce genre de meuble est d'habitude : des paniers en fil noir ne sont pas un bac en bois. model reste le meuble de base le plus proche.
 - Regarde chaque pièce l'une après l'autre : montants, étages, fond, côtés, panneau du haut, bas du meuble, puis leurs couleurs. low et high se mesurent sur la photo, entre le sol et le haut du meuble, panneau et roulettes compris.
-- Meuble fermé ou froid (réfrigérateur, congélateur, vitrine, armoire, tiroirs, comptoir), portant ou palette : pas de parts.`;
+- Meuble fermé ou froid (réfrigérateur, congélateur, vitrine, armoire, tiroirs, comptoir), portant ou palette : closed à true, sans parts.`;
 
 /** Réponse maximale (réflexion comprise) par type de demande. */
 export const MAX_TOKENS: Record<Kind, number> = { question: 6000, photo: 8000, invoice: 12000, plan: 6000 };
@@ -401,6 +402,9 @@ export function read(content: Block[], stop: string | null, role: Role, kind: Ki
     if (!t) return { state: "retry", reason: `outil ${c.name} non permis` };
     const e = check(c.input, t.input_schema);
     if (e) return { state: "retry", reason: `${c.name} : ${e}` };
+    // Meuble ouvert sans ses pièces : il serait dessiné avec une forme de base, comme en 0.45.
+    const furniture = c.name === "propose_shelf" && shelf === "parts" ? (c.input as { closed: boolean; parts?: unknown }) : null;
+    if (furniture && !furniture.closed && !furniture.parts) return { state: "retry", reason: "propose_shelf : parts manque pour un meuble ouvert" };
   }
   const end = calls.find((c) => FREE_ENDS.includes(c.name));
   if (end) {
@@ -434,6 +438,20 @@ export type Usage = { input_tokens: number; output_tokens: number; cache_creatio
 export function costMicro(model: string, u: Usage): number {
   const p = PRICES[model] ?? PRICES["claude-opus-5-6"];
   return Math.ceil(u.input_tokens * p[0] + (u.cache_creation_input_tokens ?? 0) * p[1] + (u.cache_read_input_tokens ?? 0) * p[2] + u.output_tokens * p[3]);
+}
+
+/**
+ * Modèle d'un appel : celui choisi dans la Console, sauf pour une étagère en photo à dessiner pièce par pièce, où Haiku
+ * laisse la place à Opus (essai du 2026-12-25 sur 7 vraies photos : Opus 7 justes, 36 F en moyenne ; Haiku 2, 1,2 F).
+ * Un autre modèle choisi pour les photos dans la Console est gardé.
+ */
+export function modelFor(turn: { model: string; effort: string }, kind: Kind, shelf: ShelfSkill, messages: { role: string; content: unknown }[]) {
+  const haiku = turn.model === "claude-haiku-5-5";
+  if (!haiku || kind !== "photo" || shelf !== "parts") return { model: turn.model, effort: turn.effort };
+  // Dernière demande de la personne : son en-tête est écrit par l'appareil serveur, avant ce qu'elle a tapé.
+  const texts = messages.filter((m) => m.role === "user" && Array.isArray(m.content)).flatMap((m) => (m.content as Block[]).map((b) => (b.type === "text" ? String(b.text ?? "") : "")));
+  const head = texts.filter((t) => t.startsWith("[mode ")).pop() ?? "";
+  return head.startsWith("[mode photo-shelf ·") ? { model: "claude-opus-5-6", effort: "low" } : { model: turn.model, effort: turn.effort };
 }
 
 /** Paramètres de l'appel, communs à la fonction et à l'essai. */

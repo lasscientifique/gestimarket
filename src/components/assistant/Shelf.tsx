@@ -60,7 +60,7 @@ function ShelfModal({ input, photos, onClose, onDone, onPlan }: Props & { onClos
   const [plan, setPlan] = useState<StorePlanData | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [lost, setLost] = useState<string[]>([]);
-  const [model, setModel] = useState(input.parts ? COMPOSED : input.model);
+  const [model, setModel] = useState(input.parts && !input.closed ? COMPOSED : input.model);
   const [parts, setParts] = useState<Parts>(() => cleanParts(input.parts));
   const [name, setName] = useState(input.name);
   const [width, setWidth] = useState("");

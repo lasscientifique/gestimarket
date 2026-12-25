@@ -17,7 +17,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { check, costMicro, read, request, toolsFor } from "../../supabase/functions/gm-ai/assistant.ts";
+import { check, costMicro, modelFor, read, request, toolsFor } from "../../supabase/functions/gm-ai/assistant.ts";
 import { PRODUCTS, run, search } from "./boutique.mjs";
 import { CHOICES, DEFAULT_PARTS, cleanParts, decodeParts, encodeParts } from "../../src/components/plan3d/compose.ts";
 import { DEMANDES as SOIXANTE, ETAGERES, NOUVELLES, grade } from "./demandes.mjs";
@@ -133,7 +133,7 @@ function ideal(d) {
   }
   if (w.shelf)
     return use("propose_shelf", {
-      message, photo: 1, model: w.shelf.models[0], name: "Étagère", levels: [w.shelf.levels].flat()[0], sections: [w.shelf.sections].flat()[0], color: "#96693c", width: 1.2, height: 2, depth: 0.4, doubts: [],
+      message, photo: 1, model: w.shelf.models[0], name: "Étagère", levels: [w.shelf.levels].flat()[0], sections: [w.shelf.sections].flat()[0], color: "#96693c", width: 1.2, height: 2, depth: 0.4, doubts: [], closed: !w.shelf.parts,
       ...(w.shelf.parts ? { parts: { ...DEFAULT_PARTS, ...Object.fromEntries(Object.entries(w.shelf.parts).map(([k, v]) => [k, [v].flat()[0]])) } } : {}),
       products: [...Object.entries(w.shelf.products).map(([id, [level, section]]) => ({ product_id: Number(id), name: name(Number(id)), level, section, doubt: "" })), ...(w.shelf.unknown ? [{ product_id: 0, name: word(w.shelf.unknown), level: 4, section: 3, doubt: "" }] : [])],
     });
@@ -175,12 +175,25 @@ function verify() {
       if (read(a.content, a.stop, "cashier", d.kind, "parts").state !== "retry") bad.push(`${d.id} : étagère permise à une caissière`);
       // Une boutique en 0.45 ne sait pas dessiner les pièces : elle reçoit le meuble de base.
       if (d.want.shelf.parts && read(a.content, a.stop, d.role, d.kind, true).state !== "retry") bad.push(`${d.id} : pièces envoyées à une boutique en 0.45`);
+      const bare = { ...call, input: { ...call.input, closed: false, parts: undefined } };
+      delete bare.input.parts;
+      if (read([bare], "tool_use", d.role, d.kind, "parts").state !== "retry") bad.push(`${d.id} : meuble ouvert accepté sans pièces`);
       for (const [k, v] of Object.entries(d.want.shelf.parts ?? {})) {
         const other = { ...wrong, levels: wrong.levels - 1, parts: { ...wrong.parts, [k]: typeof [v].flat()[0] === "number" ? [v].flat()[0] + 40 : "autre" } };
         if (!grade(d.want, { state: "done", text: "", proposal: { name: call.name, input: other } }).length) bad.push(`${d.id} : ${k} faux passe`);
       }
     }
   }
+  // Opus seulement pour une étagère en photo, dans une boutique qui dessine les pièces ; un autre modèle choisi est gardé.
+  const haiku = { model: MODELS.haiku.id, effort: "medium" };
+  const user = (text) => ({ role: "user", content: [{ type: "text", text: "Photo 1 :" }, { type: "text", text }] });
+  const rack = user("[mode photo-shelf · rôle propriétaire]\nMon rayon"), results = { role: "user", content: [{ type: "tool_result", tool_use_id: "s", content: "[mode photo · x" }] };
+  for (const [turn, kind, skill, msgs, want] of [
+    [haiku, "photo", "parts", [rack], "opus"], [haiku, "photo", "parts", [rack, { role: "assistant", content: [] }, results], "opus"],
+    [haiku, "photo", true, [rack], "haiku"], [haiku, "photo", false, [rack], "haiku"], [haiku, "question", "parts", [rack], "haiku"],
+    [haiku, "photo", "parts", [rack, user("[mode photo · rôle propriétaire]\n[mode photo-shelf · x")], "haiku"], [haiku, "photo", "parts", [user("mode photo-shelf")], "haiku"],
+    [{ model: MODELS.sonnet.id, effort: "low" }, "photo", "parts", [rack], "sonnet"],
+  ]) if (modelFor(turn, kind, skill, msgs).model !== MODELS[want].id) bad.push(`modèle : ${want} attendu`);
   // Pièces : les mêmes choix pour l'IA et pour le dessin ; écrites puis relues sans changement, une valeur folle est ramenée.
   const parts = toolsFor("admin", "photo", "parts").find((t) => t.name === "propose_shelf").input_schema.properties.parts;
   for (const [k, values] of Object.entries(CHOICES)) if (JSON.stringify(parts.properties[k]?.enum) !== JSON.stringify(values)) bad.push(`pièce ${k} : choix différents`);

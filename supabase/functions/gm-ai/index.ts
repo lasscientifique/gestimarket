@@ -17,7 +17,7 @@
 // Rien n'est gardé ici : ni question, ni photo, ni réponse. Le journal de la fonction ne contient que des codes d'erreur.
 import Anthropic from "npm:@anthropic-ai/sdk@1.25.0";
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { type Block, costMicro, type Kind, KINDS, read, request, type Role } from "./assistant.ts";
+import { type Block, costMicro, modelFor, type Kind, KINDS, read, request, type Role } from "./assistant.ts";
 
 const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const KEY = Deno.env.get("ANTHROPIC_API_KEY") ?? "";
@@ -118,13 +118,14 @@ async function ask(pc: string, token: string, b: Record<string, unknown>): Promi
       await db("gm_ai_end", { p_request: id, p_status: "failed" });
       return json({ status: "ok", state: "refused", ...turn });
     }
+    const use = modelFor(turn, turn.kind, shelf, messages);
     let res: Anthropic.Beta.BetaMessage;
     try {
-      res = await claude.beta.messages.stream({ ...request(turn.model, turn.effort, role, turn.kind, shelf), messages }, { signal: stop }).finalMessage();
+      res = await claude.beta.messages.stream({ ...request(use.model, use.effort, role, turn.kind, shelf), messages }, { signal: stop }).finalMessage();
     } catch (e) {
       // Panne ou clé refusée : crédits rendus. Seul le code d'erreur est écrit, jamais la demande.
       const status = e instanceof Anthropic.APIError ? e.status : undefined;
-      console.error("ia", status ?? (e instanceof Error ? e.name : "inconnue"), turn.model);
+      console.error("ia", status ?? (e instanceof Error ? e.name : "inconnue"), use.model);
       if (e instanceof Anthropic.APIUserAbortError || stop.aborted) {
         await db("gm_ai_end", { p_request: id, p_status: "failed" });
         return fail("Demande trop longue : envoyez moins de photos ou de lignes à la fois. Aucun crédit n'est compté.");
@@ -145,7 +146,7 @@ async function ask(pc: string, token: string, b: Record<string, unknown>): Promi
     };
     const o = read(res.content as unknown as Block[], res.stop_reason, role, turn.kind, shelf);
     if (o.state === "retry" && attempt === 0) {
-      console.error("reponse", o.reason.slice(0, 80), turn.model);
+      console.error("reponse", o.reason.slice(0, 80), use.model);
       await db("gm_ai_end", { p_request: id, p_status: null, p_usage: usage });
       continue;
     }
