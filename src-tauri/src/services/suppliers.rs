@@ -1,4 +1,4 @@
-//! Ce que la boutique doit à ses fournisseurs (0.47).
+//! Ce que la boutique doit à ses fournisseurs (0.48).
 //!
 //! Le solde n'est écrit nulle part, il se calcule : dette de départ + réceptions « à compter » − paiements −
 //! marchandises rendues + remboursements reçus. L'argent paie d'abord la dette la plus ancienne ; payé en trop, il

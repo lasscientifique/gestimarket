@@ -649,7 +649,7 @@ export interface StockSummary {
   product_count: number;
   value_cost: number;
   value_sale: number;
-  /** Marge si tout le stock est vendu, hors TVA (absente avant la 0.47). */
+  /** Marge si tout le stock est vendu, hors TVA (absente avant la 0.48). */
   margin?: number;
   low_stock_count: number;
   out_of_stock_count: number;
@@ -667,7 +667,7 @@ export interface Supplier {
   created_at: string;
   product_count: number;
   purchases_total: number;
-  /** Ce que la boutique lui doit, avance déjà payée, prochaine date prévue (absents avant la 0.47). */
+  /** Ce que la boutique lui doit, avance déjà payée, prochaine date prévue (absents avant la 0.48). */
   owed?: number;
   advance?: number;
   next_due?: string | null;
@@ -852,7 +852,7 @@ export interface ZData {
   cash: {
     opening: number; sales: number; customer_payments: number; cash_in: number; cash_out: number; refunds: number;
     expected: number; counted: number | null; difference: number | null;
-    /** Usage des sorties (absent des rapports d'avant la 0.47). */
+    /** Usage des sorties (absent des rapports d'avant la 0.48). */
     cash_out_detail?: { purpose: CashPurpose | null; amount: number }[];
   };
 }
@@ -998,7 +998,7 @@ export interface Purchase {
   items: PurchaseItem[];
   invoice_number?: string | null;
   due_on?: string | null;
-  /** Faux : réception considérée comme payée (avant la 0.47, ou sans fournisseur). */
+  /** Faux : réception considérée comme payée (avant la 0.48, ou sans fournisseur). */
   on_account?: boolean;
   returned_total?: number;
   /** Reste à payer au fournisseur. */
@@ -1053,7 +1053,7 @@ export interface CashMovement {
   purpose?: CashPurpose | null;
 }
 
-// ───────────── L'argent de la boutique (0.47) ─────────────
+// ───────────── L'argent de la boutique (0.48) ─────────────
 
 /** À quoi sert une sortie d'espèces ; seule une dépense diminue le bénéfice. */
 export type CashPurpose = "expense" | "supplier" | "bank" | "owner";
@@ -1281,7 +1281,7 @@ export interface Dashboard {
   /** Argent rendu aujourd'hui, par moyen (les encaissements restent bruts). */
   today_refunds?: Breakdown[];
   recent_sales: Sale[];
-  /** Absents d'un serveur avant la 0.47. */
+  /** Absents d'un serveur avant la 0.48. */
   suppliers_due?: SuppliersDue;
   expense_reminders?: ExpenseReminder[];
 }
@@ -1312,7 +1312,7 @@ export interface Inventory {
   counted: number;
   missing_value: number | null;
   surplus_value: number | null;
-  /** Faux : inventaire de départ, ses écarts ne comptent pas dans le bénéfice (absent avant la 0.47). */
+  /** Faux : inventaire de départ, ses écarts ne comptent pas dans le bénéfice (absent avant la 0.48). */
   in_profit?: boolean;
 }
 
@@ -1404,7 +1404,7 @@ export interface DaySummary {
   open_sessions: number;
   out_of_stock_count: number;
   out_of_stock: string[];
-  /** Dépenses payées ce jour et dettes fournisseurs (absents avant la 0.47). */
+  /** Dépenses payées ce jour et dettes fournisseurs (absents avant la 0.48). */
   expenses_count?: number;
   expenses_total?: number;
   suppliers_due?: SuppliersDue;

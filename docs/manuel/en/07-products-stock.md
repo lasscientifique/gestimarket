@@ -34,7 +34,7 @@ With the **PRO** and **BUSINESS** plans, the shop shows the products it chooses 
 
 - **Alerts**: products under the threshold or out of stock, and products expiring soon (Stock & inventory, dashboard).
 - **Adjust**: loss, breakage, correction of a single item. Each movement is recorded with its author.
-- **Purchases**: Purchases / deliveries → new supplier delivery. Stock goes up and the average purchase price (WAC) is recomputed.
+- **Purchases**: Purchases / deliveries → new supplier delivery. Stock goes up and the average purchase price (WAC) is recomputed. Say what is paid to the supplier too: see “Expenses, suppliers and profit”.
 
 ## Guided stocktake
 

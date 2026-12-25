@@ -14,7 +14,7 @@ The session stays open on the phone; “Sign out” erases it.
 
 ## The evening summary by WhatsApp
 
-On the dashboard, the administrator taps **Send the summary**: sales, returns, net, margin, payments by method, customer deposits, till difference and out-of-stock items, in a short message. Choose the day, then **Open WhatsApp** and press Send. The number that receives it is set in Settings → Sales → **WhatsApp messages**.
+On the dashboard, the administrator taps **Send the summary**: sales, returns, net, margin, payments by method, customer deposits, till difference, expenses paid, suppliers to pay and out-of-stock items, in a short message. Choose the day, then **Open WhatsApp** and press Send. The number that receives it is set in Settings → Sales → **WhatsApp messages**.
 
 A person at the till can send the summary of **their** till from their Z report, without the margin.
 

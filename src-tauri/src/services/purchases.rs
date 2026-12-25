@@ -72,7 +72,7 @@ pub struct Purchase {
     pub items: Vec<PurchaseItem>,
     pub invoice_number: Option<String>,
     pub due_on: Option<String>,
-    /// Faux : réception considérée comme payée (avant la 0.47, ou sans fournisseur).
+    /// Faux : réception considérée comme payée (avant la 0.48, ou sans fournisseur).
     pub on_account: bool,
     /// Valeur des marchandises rendues au fournisseur.
     pub returned_total: i64,

@@ -1,4 +1,4 @@
-// L'argent de la boutique (0.47) : noms des types de dépenses, usage des sorties de caisse, moyens et mois.
+// L'argent de la boutique (0.48) : noms des types de dépenses, usage des sorties de caisse, moyens et mois.
 import type { CashPurpose, MoneySource } from "../types";
 import { isoDate } from "./format";
 import { locale, tl } from "./i18n";

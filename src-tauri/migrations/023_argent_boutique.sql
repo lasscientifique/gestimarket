@@ -1,4 +1,4 @@
--- 0.47 « L'argent de la boutique » : dépenses, dettes aux fournisseurs, bénéfice net.
+-- 0.48 « L'argent de la boutique » : dépenses, dettes aux fournisseurs, bénéfice net.
 
 -- ───────────── Dépenses ─────────────
 CREATE TABLE expense_types (
@@ -62,7 +62,7 @@ CREATE INDEX idx_expenses_spent ON expenses(spent_on);
 CREATE INDEX idx_expenses_month ON expenses(first_month);
 CREATE INDEX idx_expenses_photo ON expenses(photo_id) WHERE photo_id IS NOT NULL;
 
--- À quoi sert une sortie d'espèces. Vide : à classer (sorties d'avant la 0.47).
+-- À quoi sert une sortie d'espèces. Vide : à classer (sorties d'avant la 0.48).
 ALTER TABLE cash_movements ADD COLUMN purpose TEXT CHECK (purpose IN ('expense', 'supplier', 'bank', 'owner'));
 CREATE INDEX idx_cash_movements_created ON cash_movements(created_at);
 

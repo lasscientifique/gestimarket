@@ -126,7 +126,30 @@ Beaucoup de produits à la fois ? Utilisez **Importer** (fichier Excel enregistr
 
 1. Ouvrez **Achats / réceptions**, puis **Nouvelle réception**.
 2. Choisissez le fournisseur et ajoutez chaque article avec sa quantité et son prix d'achat.
-3. Validez : le stock augmente et les prix d'achat sont mis à jour.
+3. Dites ce qui est payé : tout, une partie ou rien. Ajoutez la date à payer si vous devez encore de l'argent.
+4. Validez : le stock augmente et les prix d'achat sont mis à jour.
+
+## Payer un fournisseur, voir ce que je lui dois
+
+1. Ouvrez **Fournisseurs** et touchez son nom : vous voyez votre dette et toutes les lignes.
+2. Touchez **Payer**, tapez le montant et l'argent utilisé (coffre, mobile money ou banque).
+3. Payé avec l'argent du tiroir ? C'est la personne en caisse qui l'enregistre : **Sessions de caisse**, **Entrée / sortie**, puis **Paiement d'un fournisseur**.
+4. Une dette d'avant GestiMarket se note avec **Dette de départ**.
+
+## Enregistrer une dépense : loyer, salaire, électricité, transport
+
+1. Ouvrez **Dépenses**, puis **Nouvelle dépense**.
+2. Choisissez le type, tapez le montant et l'argent utilisé.
+3. Payée pour plusieurs mois ? Tapez leur nombre : chaque mois ne compte que sa part.
+4. Cochez **Me le rappeler** pour une dépense qui revient tous les mois.
+5. Payée avec l'argent du tiroir ? Passez par **Sessions de caisse**, **Entrée / sortie**, puis **Dépense de la boutique**.
+
+## Voir mon bénéfice : combien je gagne vraiment
+
+1. Avec le compte administrateur, ouvrez **Rapports**, puis **Bénéfice**.
+2. Choisissez le mois ou l'année.
+3. Lisez l'encadré orange : il dit ce qui manque pour que le chiffre soit juste.
+4. **Le calcul** montre chaque étape, des ventes au bénéfice net.
 
 ## Faire l'inventaire ou corriger un stock
 

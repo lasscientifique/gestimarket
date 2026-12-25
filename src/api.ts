@@ -446,7 +446,7 @@ export const api = {
   listCashSessions: (filter: { from?: string; to?: string; limit?: number } = {}) =>
     call<CashSession[]>("list_cash_sessions", { filter }),
 
-  // Dépenses et bénéfice (0.47)
+  // Dépenses et bénéfice (0.48)
   listExpenseTypes: (all = false) => call<ExpenseType[]>("list_expense_types", { all }),
   saveExpenseType: (id: number | null, input: { name: string; private: boolean; active: boolean }) => call<number>("save_expense_type", { id, input }),
   expensesMonth: (month: string) => call<ExpenseMonth>("expenses_month", { month }),

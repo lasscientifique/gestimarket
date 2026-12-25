@@ -1,4 +1,4 @@
-//! Bénéfice net d'un mois ou d'une année (0.47), réservé à l'administrateur.
+//! Bénéfice net d'un mois ou d'une année (0.48), réservé à l'administrateur.
 //!
 //! Ventes nettes hors TVA − coût des marchandises vendues = marge brute (la même que dans les rapports) ; puis on
 //! retire les produits perdus, les manquants d'inventaire, les écarts de caisse, les bonus fidélité utilisés et les
@@ -95,7 +95,7 @@ fn figures(conn: &Connection, from: i64, to: i64) -> AppResult<(Figures, Vec<exp
     let (start, end) = (month_bounds(from)?.0.to_string(), month_bounds(to)?.1.to_string());
     let sum = |sql: &str| -> AppResult<i64> { Ok(conn.query_row(sql, params![start, end], |r| r.get(0))?) };
     let net = reports::net_figures(conn, &start, &end)?;
-    // Le prix d'achat est noté sur chaque perte depuis la 0.47 ; avant, celui d'aujourd'hui.
+    // Le prix d'achat est noté sur chaque perte depuis la 0.48 ; avant, celui d'aujourd'hui.
     let losses = sum(
         "SELECT COALESCE(CAST(ROUND(SUM(-m.quantity * COALESCE(NULLIF(m.unit_cost, 0), p.purchase_price))) AS INTEGER), 0)
          FROM stock_movements m JOIN products p ON p.id = m.product_id

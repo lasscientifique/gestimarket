@@ -1,4 +1,4 @@
-// Éléments communs des écrans d'argent (0.47) : choix du mois, du moyen de paiement, annulation avec motif.
+// Éléments communs des écrans d'argent (0.48) : choix du mois, du moyen de paiement, annulation avec motif.
 import { useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { tl } from "../lib/i18n";

@@ -126,7 +126,30 @@ Many products at once? Use **Import** (an Excel file saved as CSV).
 
 1. Open **Purchases / deliveries**, then **New delivery**.
 2. Choose the supplier and add each item with its quantity and purchase price.
-3. Confirm: the stock goes up and purchase prices are updated.
+3. Say what is paid: everything, part of it or nothing. Add the date to pay by if you still owe money.
+4. Confirm: the stock goes up and purchase prices are updated.
+
+## Pay a supplier, see what I owe them
+
+1. Open **Suppliers** and tap the name: you see your debt and every line.
+2. Tap **Pay**, type the amount and the money used (safe, mobile money or bank).
+3. Paid with money from the drawer? The person at the till records it: **Till sessions**, **Cash in / out**, then **Supplier payment**.
+4. A debt from before GestiMarket is entered with **Starting debt**.
+
+## Record an expense: rent, salary, electricity, transport
+
+1. Open **Expenses**, then **New expense**.
+2. Choose the type, type the amount and the money used.
+3. Paid for several months? Type how many: each month only counts its share.
+4. Tick the reminder box for an expense that comes back every month.
+5. Paid with money from the drawer? Use **Till sessions**, **Cash in / out**, then **Shop expense**.
+
+## See my profit: how much I really earn
+
+1. With the administrator account, open **Reports**, then **Profit**.
+2. Choose the month or the year.
+3. Read the orange box: it says what is missing for the figure to be right.
+4. **The calculation** shows every step, from sales to net profit.
 
 ## Count the stock or correct it
 

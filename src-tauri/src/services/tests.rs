@@ -3331,16 +3331,20 @@ fn aide_gratuite_trouve_la_bonne_fiche() {
         ("dessiner le plan", "Dessiner"),
         ("rendre un article", "rapporte"),
         ("Paiement Orange Money", "Paiements mobiles"),
+        ("comment enregistrer le loyer", "dépense"),
+        ("payer un fournisseur", "Payer un fournisseur"),
+        ("quel est mon bénéfice ce mois-ci", "bénéfice"),
     ] {
         let t = first(q, "fr");
         assert!(t.contains(title), "{q} → {t}");
     }
     assert!(first("printer does not work", "en").contains("printer"));
     assert!(first("cancel a sale", "en").contains("Cancel"));
+    assert!(first("how much profit did I make", "en").contains("profit"));
     assert!(crate::shop_ai::guide("xyzxyz", "fr", 3).is_empty());
 }
 
-// ───────────────────────────── L'argent de la boutique (0.47) ─────────────────────────────
+// ───────────────────────────── L'argent de la boutique (0.48) ─────────────────────────────
 
 fn gerant(conn: &Connection, admin: &SessionUser) -> SessionUser {
     let id = users::create(conn, admin, users::UserInput {

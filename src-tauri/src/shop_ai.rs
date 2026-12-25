@@ -719,7 +719,7 @@ fn search_products(conn: &Connection, user: &SessionUser, a: &Value) -> Result<V
 
 // ───────────────────────────── Aide gratuite : recherche dans le mode d'emploi ─────────────────────────────
 
-const GUIDE_FR: [&str; 11] = [
+const GUIDE_FR: [&str; 12] = [
     include_str!("../../docs/assistant/fr.md"),
     include_str!("../../docs/manuel/fr/01-bienvenue.md"),
     include_str!("../../docs/manuel/fr/02-installer.md"),
@@ -729,10 +729,11 @@ const GUIDE_FR: [&str; 11] = [
     include_str!("../../docs/manuel/fr/06-vendre.md"),
     include_str!("../../docs/manuel/fr/07-produits-stock.md"),
     include_str!("../../docs/manuel/fr/08-clients.md"),
+    include_str!("../../docs/manuel/fr/08-depenses-fournisseurs-benefice.md"),
     include_str!("../../docs/manuel/fr/09-proprietaire-abonnement.md"),
     include_str!("../../docs/manuel/fr/10-securite-aide.md"),
 ];
-const GUIDE_EN: [&str; 11] = [
+const GUIDE_EN: [&str; 12] = [
     include_str!("../../docs/assistant/en.md"),
     include_str!("../../docs/manuel/en/01-welcome.md"),
     include_str!("../../docs/manuel/en/02-install.md"),
@@ -742,6 +743,7 @@ const GUIDE_EN: [&str; 11] = [
     include_str!("../../docs/manuel/en/06-selling.md"),
     include_str!("../../docs/manuel/en/07-products-stock.md"),
     include_str!("../../docs/manuel/en/08-customers.md"),
+    include_str!("../../docs/manuel/en/08-expenses-suppliers-profit.md"),
     include_str!("../../docs/manuel/en/09-owner-subscription.md"),
     include_str!("../../docs/manuel/en/10-security-help.md"),
 ];

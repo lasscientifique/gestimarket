@@ -14,7 +14,7 @@ La connexion reste ouverte sur le téléphone ; « Se déconnecter » l'efface.
 
 ## Le bilan du soir par WhatsApp
 
-Sur le tableau de bord, l'administrateur touche **Envoyer le bilan** : ventes, retours, net, marge, encaissements par moyen, versements des clients, écart de caisse et articles en rupture, dans un message court. Choisissez le jour, puis **Ouvrir WhatsApp** et appuyez sur Envoyer. Le numéro qui le reçoit se règle dans Paramètres → Ventes → **Messages WhatsApp**.
+Sur le tableau de bord, l'administrateur touche **Envoyer le bilan** : ventes, retours, net, marge, encaissements par moyen, versements des clients, écart de caisse, dépenses payées, fournisseurs à payer et articles en rupture, dans un message court. Choisissez le jour, puis **Ouvrir WhatsApp** et appuyez sur Envoyer. Le numéro qui le reçoit se règle dans Paramètres → Ventes → **Messages WhatsApp**.
 
 Une personne en caisse peut envoyer le bilan de **sa** caisse depuis son rapport Z, sans la marge.
 
