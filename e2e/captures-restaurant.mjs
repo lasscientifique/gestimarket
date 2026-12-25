@@ -8,6 +8,12 @@ import fs from "node:fs";
 import { chromium } from "playwright";
 import { PIN, testLicense } from "./boutique-exemple.mjs";
 
+// Étiquette « captures-argent-* » : captures des dépenses, des fournisseurs et du bénéfice à la place.
+if ((process.env.GITHUB_REF_NAME ?? "").startsWith("captures-argent")) {
+  await import("./captures-argent.mjs");
+  process.exit(0);
+}
+
 const SRV = "http://127.0.0.1:7878";
 const OUT = "pub/out";
 fs.mkdirSync(OUT, { recursive: true });
