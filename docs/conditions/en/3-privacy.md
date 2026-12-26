@@ -1,6 +1,6 @@
 # Personal data
 
-Version 2026-12-16, completed on 2026-12-21, 2026-12-22 (trial requests on the website or on WhatsApp, point 2), 2026-12-23 (Shop assistant, point 9) and 2026-12-25 (WhatsApp messages from Eden Dev, points 2 to 4) · Publisher: Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com · Translation: the French version prevails.
+Version 2026-12-16, completed on 2026-12-21, 2026-12-22 (trial requests on the website or on WhatsApp, point 2), 2026-12-23 (Shop assistant, point 9) and 2026-12-26 (WhatsApp messages from Eden Dev, points 2 to 4) · Publisher: Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com · Translation: the French version prevails.
 
 ## 1. Who is responsible for what
 

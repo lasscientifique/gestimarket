@@ -1,6 +1,6 @@
 # Données personnelles
 
-Version 2026-12-16, complétée le 2026-12-21, le 2026-12-22 (demandes d'essai sur le site ou par WhatsApp, point 2), le 2026-12-23 (Assistant boutique, point 9) et le 2026-12-25 (messages WhatsApp d'Eden Dev, points 2 à 4) · Éditeur : Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com
+Version 2026-12-16, complétée le 2026-12-21, le 2026-12-22 (demandes d'essai sur le site ou par WhatsApp, point 2), le 2026-12-23 (Assistant boutique, point 9) et le 2026-12-26 (messages WhatsApp d'Eden Dev, points 2 à 4) · Éditeur : Eden Dev, Bamako (Mali) · WhatsApp +223 97 12 62 02 · edendev.gestimarket@gmail.com
 
 ## 1. Qui est responsable de quoi
 
