@@ -266,6 +266,11 @@ export async function phoneTour({ browser, url, adminToken, cashierToken, out, s
       await bottom(page, label);
     };
     const modal = () => page.locator(".modal").last();
+    // Montants lisibles sans faire glisser le tableau (la mesure générale accepte une zone qui défile).
+    const amountsSeen = async (label) => {
+      const seen = await page.locator(".modal .ledger td.num").evaluateAll((l) => l.map((td) => td.getBoundingClientRect().right <= td.closest(".table-wrap").getBoundingClientRect().right + 1));
+      if (strict) check(`téléphone ${PHONE_WIDTH} px : ${label}, montants visibles`, seen.length > 0 && seen.every(Boolean), `${seen.filter((ok) => !ok).length} montant(s) hors de l'écran sur ${seen.length}`);
+    };
     await open48("#/expenses", () => page.getByRole("button", { name: "Nouvelle dépense" }), "fenêtre « Nouvelle dépense »", "m-admin-depense.png");
     await page.keyboard.press("Escape");
     await open48("#/cash", () => page.getByRole("button", { name: "Entrée / sortie" }), "fenêtre « Entrée / sortie »", "m-admin-sortie.png");
@@ -274,9 +279,11 @@ export async function phoneTour({ browser, url, adminToken, cashierToken, out, s
     await record(page, "sortie de caisse : type de dépense", "m-admin-sortie-depense.png");
     await page.keyboard.press("Escape");
     await open48("#/suppliers", () => page.locator("td .link-btn"), "compte d'un fournisseur", "m-admin-fournisseur.png");
-    // Montant et reste dû lisibles sans faire glisser le tableau (la mesure générale accepte une zone qui défile).
-    const amounts = await page.locator(".modal .ledger td.num").evaluateAll((l) => l.map((td) => td.getBoundingClientRect().right <= td.closest(".table-wrap").getBoundingClientRect().right + 1));
-    if (strict) check(`téléphone ${PHONE_WIDTH} px : compte d'un fournisseur, montants visibles`, amounts.length > 0 && amounts.every(Boolean), `${amounts.filter((ok) => !ok).length} montant(s) hors de l'écran sur ${amounts.length}`);
+    await amountsSeen("compte d'un fournisseur");
+    await page.keyboard.press("Escape");
+    // (Le client de l'essai du compte : versement, puis achat payé avec ses fonds.)
+    await open48("#/customers", () => page.locator("tr", { hasText: "Fatou Fidèle" }).locator('button[title="Relevé de compte"]'), "compte d'un client", "m-admin-compte-client.png");
+    await amountsSeen("compte d'un client");
     await page.keyboard.press("Escape");
     await open48("#/purchases", () => page.getByRole("button", { name: "Nouvelle réception" }), "fenêtre « Nouvelle réception »", "m-admin-reception.png");
     await page.keyboard.press("Escape");

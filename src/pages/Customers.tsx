@@ -231,28 +231,30 @@ function StatementModal({ customer, loyalty, onClose }: { customer: Customer; lo
       ) : lines.length === 0 ? (
         <Empty title={tl("Aucune opération")} />
       ) : (
-        <table className="table compact">
-          <thead><tr><th>{tl("Date")}</th><th>{tl("Opération")}</th><th>{tl("Paiement")}</th><th className="num">{tl("Montant")}</th><th className="num">{tl("Effet sur le compte")}</th></tr></thead>
-          <tbody>
-            {lines.map((l, i) => (
-              <tr key={i} onDoubleClick={() => open(l.sale_id)}>
-                <td className="nowrap">{dateTime(l.date)}</td>
-                <td>
-                  {l.kind === "sale" ? (
-                    <button className="link-btn" onClick={() => open(l.sale_id)}>{tl("Achat")} {l.reference}</button>
-                  ) : (
-                    <>{lineLabel(l.kind)}{(l.kind === "return" || l.kind.startsWith("deposit")) && l.reference && <span className="mono">  {l.reference}</span>}</>
-                  )}
-                </td>
-                <td>{paymentLabel(l.method)}</td>
-                <td className="num">{money(l.total)}</td>
-                <td className={`num ${l.debt_change > 0 ? "text-danger" : l.debt_change < 0 ? "text-success" : "muted"}`}>
-                  {l.debt_change === 0 ? "—" : `${l.debt_change > 0 ? "+" : ""}${money(l.debt_change)}`}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="table-wrap">
+          <table className="table compact ledger no-action">
+            <thead><tr><th>{tl("Date")}</th><th>{tl("Opération")}</th><th>{tl("Paiement")}</th><th className="num">{tl("Montant")}</th><th className="num">{tl("Effet sur le compte")}</th></tr></thead>
+            <tbody>
+              {lines.map((l, i) => (
+                <tr key={i} onDoubleClick={() => open(l.sale_id)}>
+                  <td className="nowrap l-date">{dateTime(l.date)}</td>
+                  <td className="l-op">
+                    {l.kind === "sale" ? (
+                      <button className="link-btn" onClick={() => open(l.sale_id)}>{tl("Achat")} {l.reference}</button>
+                    ) : (
+                      <>{lineLabel(l.kind)}{(l.kind === "return" || l.kind.startsWith("deposit")) && l.reference && <span className="mono">  {l.reference}</span>}</>
+                    )}
+                  </td>
+                  <td className={`l-more${l.method ? "" : " l-none"}`}>{paymentLabel(l.method)}</td>
+                  <td className="num l-amount">{money(l.total)}</td>
+                  <td data-label={tl("Effet sur le compte")} className={`num l-owed ${l.debt_change > 0 ? "text-danger" : l.debt_change < 0 ? "text-success" : "muted"}`}>
+                    {l.debt_change === 0 ? "—" : `${l.debt_change > 0 ? "+" : ""}${money(l.debt_change)}`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       <p className="muted small" style={{ marginTop: 8 }}>{tl("Effet sur le compte : + achat payé avec le compte ou mis en dette, − versement ou retour remis sur le compte.")}</p>
       {sale && <SaleDetailModal sale={sale} onClose={() => setSale(null)} />}
