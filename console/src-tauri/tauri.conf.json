@@ -40,7 +40,8 @@
     "windows": {
       "nsis": {
         "languages": ["French"],
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "installerHooks": "nsis/attente.nsh"
       }
     },
     "icon": [
