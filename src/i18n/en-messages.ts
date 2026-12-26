@@ -155,6 +155,8 @@ export const EN_MESSAGES: Record<string, string> = {
   "Format de licence non pris en charge : mettez GestiMarket à jour.": "Licence format not supported: update GestiMarket.",
   "Formule inconnue : starter, pro ou business.": "Unknown plan: starter, pro or business.",
   "Formule inconnue.": "Unknown plan.",
+  "Message automatique inconnu.": "Unknown automatic message.",
+  "Plafond par mois : de 0 à 50 dollars.": "Monthly limit: from 0 to 50 dollars.",
   "Formule {} : consultation uniquement (aucune vente ni modification).": "{} plan: read-only (no sales or changes).",
   "Formule {} active jusqu'au {}.": "{} plan active until {}.",
   "Le paiement par carte bancaire est en essai chez Eden Dev : utilisez un autre moyen de paiement.": "Card payment is being tested at Eden Dev: use another payment method.",
