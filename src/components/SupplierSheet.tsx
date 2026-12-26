@@ -68,13 +68,13 @@ export function SupplierSheet({ id, name, onClose }: { id: number; name: string;
             <Empty title={tl("Aucun mouvement")}>{tl("Les réceptions et les paiements de ce fournisseur apparaîtront ici. Vous lui deviez déjà de l'argent ? Touchez « Dette de départ ».")}</Empty>
           ) : (
             <div className="table-wrap">
-              <table className="table compact">
+              <table className="table compact ledger">
                 <thead><tr><th>{tl("Date")}</th><th>{tl("Opération")}</th><th className="num">{tl("Montant")}</th><th className="num">{tl("Vous devez")}</th><th></th></tr></thead>
                 <tbody>
                   {s.entries.map((e) => (
                     <tr key={`${e.kind}-${e.id}`} className={e.cancelled_at ? "row-cancelled" : ""}>
-                      <td className="nowrap">{dateTime(e.date)}<div className="muted small mono">{e.number}</div></td>
-                      <td>
+                      <td className="nowrap l-date">{dateTime(e.date)}<div className="muted small mono">{e.number}</div></td>
+                      <td className="l-op">
                         <Badge tone={KINDS[e.kind].tone}>{KINDS[e.kind].label}</Badge>
                         {e.source && <span className="muted small"> {sourceLabel(e.source)}</span>}
                         {e.note && <div className="muted small">{e.note}</div>}
@@ -85,8 +85,8 @@ export function SupplierSheet({ id, name, onClose }: { id: number; name: string;
                         )}
                         {e.cancelled_at && <div className="text-danger small">{tl("Annulée : {0}", [e.cancel_reason ?? ""])}</div>}
                       </td>
-                      <td className="num">{e.kind === "payment" || e.kind === "return" ? "-" : ""}{money(e.amount)}</td>
-                      <td className="num">{e.cancelled_at ? "—" : e.balance < 0 ? <span className="muted">{tl("avance {0}", [money(-e.balance)])}</span> : <strong>{money(e.balance)}</strong>}</td>
+                      <td className="num l-amount">{e.kind === "payment" || e.kind === "return" ? "-" : ""}{money(e.amount)}</td>
+                      <td className="num l-owed" data-label={tl("Vous devez")}>{e.cancelled_at ? "—" : e.balance < 0 ? <span className="muted">{tl("avance {0}", [money(-e.balance)])}</span> : <strong>{money(e.balance)}</strong>}</td>
                       <td className="actions">{e.can_cancel && <button className="icon-btn danger" title={tl("Annuler")} onClick={() => setCancelling(e)}><Ban size={16} /></button>}</td>
                     </tr>
                   ))}

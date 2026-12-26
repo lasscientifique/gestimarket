@@ -41,7 +41,7 @@ export function ConnChip({ compact }: { compact?: boolean }) {
     ? tl("Serveur actif · {0} poste(s)", [p.postesOnline])
     : isLocal
       ? tl("Poste unique")
-      : tl("Synchronisé{0}{1}", [via, compact || p.latency == null ? "" : ` · ${p.latency} ms`]);
+      : tl("Synchronisé{0}", [via]);
   return (
     <span
       className="conn-chip ok"

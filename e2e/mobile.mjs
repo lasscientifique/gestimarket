@@ -274,6 +274,9 @@ export async function phoneTour({ browser, url, adminToken, cashierToken, out, s
     await record(page, "sortie de caisse : type de dépense", "m-admin-sortie-depense.png");
     await page.keyboard.press("Escape");
     await open48("#/suppliers", () => page.locator("td .link-btn"), "compte d'un fournisseur", "m-admin-fournisseur.png");
+    // Montant et reste dû lisibles sans faire glisser le tableau (la mesure générale accepte une zone qui défile).
+    const amounts = await page.locator(".modal .ledger td.num").evaluateAll((l) => l.map((td) => td.getBoundingClientRect().right <= td.closest(".table-wrap").getBoundingClientRect().right + 1));
+    if (strict) check(`téléphone ${PHONE_WIDTH} px : compte d'un fournisseur, montants visibles`, amounts.length > 0 && amounts.every(Boolean), `${amounts.filter((ok) => !ok).length} montant(s) hors de l'écran sur ${amounts.length}`);
     await page.keyboard.press("Escape");
     await open48("#/purchases", () => page.getByRole("button", { name: "Nouvelle réception" }), "fenêtre « Nouvelle réception »", "m-admin-reception.png");
     await page.keyboard.press("Escape");

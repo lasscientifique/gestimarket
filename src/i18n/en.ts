@@ -1746,7 +1746,7 @@ export const EN: Record<string, string> = {
   "Surveiller les niveaux de stock, les dates de péremption et l'historique de tous les mouvements.": "Monitor stock levels, expiry dates and the history of all movements.",
   "Symbole de la devise": "Currency symbol",
   "Synchronisé": "Synchronised",
-  "Synchronisé{0}{1}": "Synchronised{0}{1}",
+  "Synchronisé{0}": "Synchronised{0}",
   "Synthèse": "Summary",
   "Sécurité & PIN": "Security & PIN",
   "Sécurité : gestionnaires et administrateurs n'ouvrent pas de caisse. Si leur mot de passe fuit, personne ne peut encaisser avec leurs droits élevés. Créez des comptes caissier pour vendre.": "Security: managers and administrators do not open a till. If their password leaks, nobody can take payments with their high-level rights. Create cashier accounts to sell.",
