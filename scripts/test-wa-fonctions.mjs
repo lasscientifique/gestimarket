@@ -55,6 +55,41 @@ answers = { gm_wa_notices_claim: [{ id: "a", phone: "22370000001", body: "Bonjou
 await flush();
 assert.equal(meta[0].type, "text");
 
+// Carte utilisée : confirmation au client (« appareil serveur » : ce n'est pas toujours un PC).
+clear();
+answers = { gm_card_confirm_claim: [{ phone: "22370000003", store_code: "GM-1", store_name: "Essai", plan_label: "PRO", ends_at: "2027-01-31T00:00:00Z" }] };
+assert.equal((await flush()).confirmed, 1);
+assert.match(meta[0].text.body, /PRO est actif jusqu'au 31\/01\/2027 \(boutique GM-1\)\.\nL'appareil serveur de la boutique reçoit sa licence/);
+
+// Santé du compte chez Meta (moyen de paiement) : lue sans rien envoyer ; le résultat va au journal, jamais dans la réponse.
+{
+  const logs = [], log = console.log;
+  console.log = (...a) => logs.push(a.join(" "));
+  const ask = (compte) => cartes(new Request("http://f.test", { method: "POST", body: JSON.stringify({ action: "sante", compte }) }));
+  const cases = [
+    [200, { id: "25822", health_status: { can_send_message: "BLOCKED", entities: [
+      { entity_type: "WABA", id: "25822", can_send_message: "BLOCKED", errors: [{ error_code: 141006, error_description: "Payment error" }] },
+      { entity_type: "BUSINESS", id: "7", can_send_message: "LIMITED", additional_info: ["Not verified"] },
+      { entity_type: "APP", id: "8", can_send_message: "AVAILABLE" }] } },
+      "WABA BLOCKED [141006 Payment error], BUSINESS LIMITED [Not verified], APP AVAILABLE"],
+    [200, { id: "25822" }, "inconnu (0 HTTP 200)"],
+    [400, { error: { code: 100, message: "Missing permissions" } }, "inconnu (100 Missing permissions)"],
+  ];
+  for (const [status, body, expected] of cases) {
+    clear();
+    metaReply = () => ({ status, body });
+    const r = await ask("25822");
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { ok: true });
+    assert.equal(logs.pop(), `Santé du compte WhatsApp chez Meta : ${expected}`);
+    assert.deepEqual([rpcs, others, meta], [[], [], [null]]);
+  }
+  clear();
+  assert.equal((await ask("")).status, 400);
+  assert.equal(meta.length, 0);
+  console.log = log;
+}
+
 // ── gm-whatsapp-webhook ──
 await import("../supabase/functions/gm-whatsapp-webhook/index.ts");
 const webhook = handler;

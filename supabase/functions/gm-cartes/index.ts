@@ -13,6 +13,10 @@
 //   3. Cartes vendues par WhatsApp et utilisées : « Abonnement PRO actif jusqu'au … » (appel de la base, pg_net).
 // Appelée par la console après une vente, par gm-whatsapp-webhook quand un client écrit, et par la base.
 //
+// POST { "action": "sante", "compte": "<id du compte WhatsApp>" } — demande à Meta si le compte peut envoyer des
+//   messages (champ health_status, avec la raison d'un blocage : moyen de paiement, compte suspendu…). N'envoie rien.
+//   Le résultat va au journal de la fonction, lu par Eden Dev ; la réponse n'en dit rien (fonction ouverte à tous).
+//
 // Secrets (déjà là pour gm-whatsapp) : WHATSAPP_TOKEN, WHATSAPP_PHONE_ID.
 import { messageOf, type Notice, textMessage } from "./message.ts";
 
@@ -75,6 +79,31 @@ async function send(to: string, message: Record<string, unknown>): Promise<Sent>
   return { ok: false, code, error, retry: RETRY.has(code) || r.status >= 500 };
 }
 
+type Health = {
+  entity_type?: string; can_send_message?: string; additional_info?: unknown[];
+  errors?: { error_code?: number; error_description?: string }[];
+};
+
+/** État d'envoi du compte WhatsApp selon Meta, sans identifiant : « WABA BLOCKED [141006 …], APP AVAILABLE ». */
+async function health(account: string): Promise<string> {
+  const r = await fetch(`${GRAPH}/${account}?fields=health_status`, {
+    headers: { Authorization: `Bearer ${env("WHATSAPP_TOKEN")}` },
+  }).catch(() => null);
+  if (!r) return "inconnu (Meta injoignable)";
+  const data = await r.json().catch(() => ({}));
+  const entities: Health[] | undefined = data?.health_status?.entities;
+  if (!r.ok || !Array.isArray(entities)) {
+    return `inconnu (${Number(data?.error?.code ?? 0)} ${String(data?.error?.message ?? `HTTP ${r.status}`).slice(0, 200)})`;
+  }
+  return entities.map((e) => {
+    const why = [
+      ...(e.errors ?? []).map((x) => `${Number(x.error_code ?? 0)} ${x.error_description ?? ""}`),
+      ...(e.additional_info ?? []).map(String),
+    ].map((x) => x.slice(0, 200));
+    return `${e.entity_type} ${e.can_send_message}${why.length ? ` [${why.join(" ; ")}]` : ""}`;
+  }).join(", ");
+}
+
 const months = (n: number) => (n === 12 ? "12 mois (2 offerts)" : `${n} mois`);
 const day = (iso: string | null) =>
   iso ? new Date(iso).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }) : "";
@@ -104,18 +133,24 @@ function confirmText(c: Confirm) {
     c.plan_label && c.ends_at
       ? `Merci ! Votre abonnement ${c.plan_label} est actif jusqu'au ${day(c.ends_at)} (boutique ${c.store_code}).`
       : `Merci ! Votre carte a bien été activée (boutique ${c.store_code}).`,
-    "Le PC de la boutique reçoit sa licence tout seul. Une question ? Répondez à ce message.",
+    "L'appareil serveur de la boutique reçoit sa licence tout seul. Une question ? Répondez à ce message.",
   ].join("\n");
 }
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ ok: false, error: "Méthode POST attendue." }, 405);
-  let body: { action?: unknown; phone?: unknown } = {};
+  let body: { action?: unknown; phone?: unknown; compte?: unknown } = {};
   try {
     body = await req.json();
   } catch {
     // corps vide : simple envoi de ce qui est dû
+  }
+  if (body.action === "sante") {
+    const account = String(body.compte ?? "").replace(/\D/g, "").slice(0, 25);
+    if (account.length < 5 || !env("WHATSAPP_TOKEN")) return json({ ok: false, error: "Compte WhatsApp attendu." }, 400);
+    console.log("Santé du compte WhatsApp chez Meta :", await health(account));
+    return json({ ok: true });
   }
   if ((body.action ?? "flush") !== "flush") return json({ ok: false, error: "Action inconnue." }, 400);
   if (!env("WHATSAPP_TOKEN") || !env("WHATSAPP_PHONE_ID")) {
