@@ -1,8 +1,10 @@
-// Tests des messages WhatsApp automatiques (supabase/gestimarket_whatsapp_modeles.sql) dans une vraie base PostgreSQL
+// Tests des messages WhatsApp automatiques (supabase/gestimarket_whatsapp_modeles.sql) et du questionnaire d'essai envoyé
+// par la Console (supabase/gestimarket_questionnaire_console.sql) dans une vraie base PostgreSQL
 // locale et vide (PGlite), sans rien envoyer et sans toucher à la base en ligne.
 //   npm i --no-save @electric-sql/pglite        (ou PGLITE=<dossier du paquet @electric-sql/pglite>)
 //   node scripts/test-wa-modeles.mjs
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { templateMessage } from "../supabase/functions/gm-cartes/message.ts";
@@ -50,7 +52,8 @@ const FILES = `gestimarket_mobile gestimarket_licences gestimarket_paiements ges
   gestimarket_abonnement_mobile gestimarket_statut_serveur gestimarket_durcissement_016 gestimarket_erreurs gestimarket_compte
   gestimarket_whatsapp gestimarket_internet_auto gestimarket_pays_0_29 gestimarket_0_33 console_eden_dev_1_0 gestimarket_0_34 console_eden_dev_1_1
   gestimarket_0_34_1 console_eden_dev_1_1_1 gestimarket_0_34_2 console_eden_dev_1_1_2 gestimarket_0_35 console_eden_dev_1_2
-  whatsapp_sugu_eden console_eden_dev_1_4 gestimarket_demandes_essai gestimarket_essai_whatsapp gestimarket_whatsapp_modeles gestimarket_whatsapp_modeles`.split(/\s+/);
+  whatsapp_sugu_eden console_eden_dev_1_4 gestimarket_demandes_essai gestimarket_essai_whatsapp gestimarket_whatsapp_modeles gestimarket_whatsapp_modeles
+  gestimarket_questionnaire_console gestimarket_questionnaire_console`.split(/\s+/);
 for (const f of FILES) {
   const sql = readFileSync(new URL(`../supabase/${f}.sql`, import.meta.url), "utf8")
     .replace(/create extension if not exists (pg_net|pg_cron|"?pgcrypto"?)[^;]*;/gi, "");
@@ -72,8 +75,8 @@ const notice = async (id) => (await q("select * from public.gm_wa_notices where 
 const spent = async () => Number(await one("select public.gm_wa_auto_spent()"));
 const calls = async () => Number(await one("select count(*) from net.calls"));
 const reset = () => db.exec(`delete from public.gm_wa_notices; delete from public.gm_card_sales; delete from public.gm_demandes_essai;
-  delete from public.gm_whatsapp_contacts; delete from public.gm_alertes; delete from net.calls;
-  update public.gm_wa_modeles set active = true, active_since = now() - interval '1 hour', category = 'utility', stop_reason = '';
+  delete from public.gm_whatsapp_contacts; delete from public.gm_essai_wa; delete from public.gm_essai_refus; delete from public.gm_alertes; delete from net.calls;
+  update public.gm_wa_modeles set active = true, active_since = now() - interval '1 hour', category = case kind when 'questionnaire' then 'marketing' else 'utility' end, stop_reason = '';
   update public.gm_config set value = '5' where key = 'wa_auto_budget_usd';`);
 let n = 0;
 const essai = (o = {}) => one(`insert into public.gm_demandes_essai (numero, langue, nom, whatsapp, boutique, pays, ville, accords, source, created_at)
@@ -98,13 +101,15 @@ const MODELES = await q("select * from public.gm_wa_modeles order by sort");
 const META = {
   gm_demande_essai_recue: ["Bonjour, votre demande d'essai de GestiMarket est bien enregistrée sous le numéro {{1}}. Eden Dev vous contacte pour préparer l'installation avec vous. Une question ? Répondez à ce message. Si cette demande ne vient pas de vous, ne tenez pas compte de ce message.", ""],
   gm_carte_prete: ["Bonjour, votre commande du {{1}} est prête : carte GestiMarket {{2}}. Pour la recevoir ici, touchez le bouton ci-dessous ou répondez OK à ce message. Eden Dev ne vous demandera jamais le code de votre carte.", "Recevoir ma commande"],
+  // Pas encore chez Meta (2026-12-27) : texte à garder tel quel une fois approuvé.
+  gm_questionnaire_essai: ["Bonjour, ici Eden Dev. Vous avez accepté de recevoir le questionnaire d'essai de GestiMarket, le logiciel de caisse et de stock. Touchez « Commencer » pour répondre ici, une question à la fois.", "Commencer · Non merci"],
 };
 await test("textes des modèles", async () => {
   assert.deepEqual(Object.fromEntries(MODELES.map((m) => [m.name, [m.body_fr, m.button_fr]])), META);
-  assert.deepEqual(MODELES.map((m) => m.body_en), ["", ""], "aucun texte anglais approuvé");
+  assert.deepEqual(MODELES.map((m) => m.body_en), ["", "", ""], "aucun texte anglais approuvé");
   for (const m of MODELES) {
     assert.match(m.name, /^[a-z0-9_]{1,60}$/);
-    assert.ok(m.button_fr.length <= 20, "bouton : 20 caractères au plus");
+    for (const b of m.button_fr.split(" · ")) assert.ok(b.length <= 20, "bouton : 20 caractères au plus");
     for (const b of [m.body_fr, m.body_en].filter(Boolean)) {
       assert.ok(b.length <= 700, `${m.name} trop long`);
       assert.ok(!/^\s*\{\{|\}\}\W*$/.test(b), `${m.name} : une valeur au début ou à la fin est refusée`);
@@ -242,11 +247,11 @@ await test("modèle pas encore approuvé, ou paiement refusé par Meta", async (
   assert.deepEqual((await q("select active, stop_reason <> '' as why from public.gm_wa_modeles where kind = 'essai_recu'"))[0], { active: false, why: true });
   assert.equal((await notice(e.id)).status, "waiting");
   assert.equal(Number((await notice(e.id)).cost_usd), 0);
-  assert.equal(Number(await one("select count(*) from public.gm_wa_modeles where active")), 1, "l'autre continue");
+  assert.equal(Number(await one("select count(*) from public.gm_wa_modeles where active")), 2, "les autres continuent");
   assert.deepEqual(await claim(), []);
   await failed(c.id, 131042, false);
   assert.equal(Number(await one("select count(*) from public.gm_wa_modeles where active")), 0, "paiement refusé : tout s'arrête");
-  assert.equal(Number(await one("select count(*) from public.gm_alertes where rule = 'whatsapp_modele'")), 2);
+  assert.equal(Number(await one("select count(*) from public.gm_alertes where rule = 'whatsapp_modele'")), 3);
 });
 
 await test("Meta ne répond pas : 3 essais, tous comptés", async () => {
@@ -285,7 +290,7 @@ await test("anciens messages : comme avant", async () => {
   const id = await add();
   assert.deepEqual(await claim(), []);
   await inbound("22370000031");
-  assert.deepEqual(await claim(), [{ id, phone: "22370000031", body: "Carte annulée", template: "" }]);
+  assert.deepEqual(await claim(), [{ id, kind: "annulation", phone: "22370000031", body: "Carte annulée", template: "" }]);
   await sent(id, "a1");
   await status("a1", "failed", 131047);
   assert.equal((await notice(id)).status, "waiting");
@@ -315,7 +320,7 @@ await test("Console : rôles, plafond, journal", async () => {
   await db.exec("update public.gm_wa_modeles set active = false, active_since = null");
   let d = await as("assistance");
   await assert.rejects(set(d, "budget", "10"), /rôle/);
-  assert.equal((await one("select public.gm_console_wa_auto($1)", [d])).models.length, 2);
+  assert.equal((await one("select public.gm_console_wa_auto($1)", [d])).models.length, 3);
   d = await as("direction");
   for (const bad of ["51", "-1", "abc", ""]) await assert.rejects(set(d, "budget", bad), /Plafond/);
   await set(d, "budget", "7,5");
@@ -328,16 +333,245 @@ await test("Console : rôles, plafond, journal", async () => {
   const v = await one("select public.gm_console_wa_auto($1)", [d]);
   assert.equal(Number(v.budget), 7.5);
   assert.equal(Number(v.spent), 0.004);
-  assert.deepEqual(v.models.map((m) => m.active), [false, true]);
+  assert.deepEqual(v.models.map((m) => m.active), [false, true, false]);
   assert.equal(Number(await one("select count(*) from public.gm_admin_journal where action = 'Réglage modifié'")), 2);
+});
+
+// ── Questionnaire d'essai envoyé depuis la Console ──
+let uid = 0;
+const admin = async (role = "assistance") => {
+  const mail = `${role}${++uid}@example.test`, token = "e".repeat(40) + uid;
+  const id = await one("insert into auth.users (email) values ($1) returning id", [mail]);
+  await q("insert into public.gm_admins (user_id, email, role) values ($1, $2, $3)", [id, mail, role]);
+  await q("insert into public.gm_admin_devices (user_id, token_hash, status) values ($1, public.gm_admin_token_hash($2), 'approved')", [id, token]);
+  await q("select set_config('test.uid', $1, false), set_config('test.jwt', $2, false)", [id, JSON.stringify({ aal: "aal2", email: mail })]);
+  return token;
+};
+const inviter = (d, phone, accord = true, nom = "Awa") => one("select public.gm_console_essai_inviter($1, $2, $3, $4)", [d, phone, nom, accord]);
+const envois = async (d) => one("select public.gm_console_essai_invitations($1)", [d]);
+const P = "22370000009";
+
+await test("questionnaire : refus clairs avant tout envoi", async () => {
+  const d = await admin();
+  await assert.rejects(inviter(d, "70 00 00 09", false), /accepté/);
+  await assert.rejects(inviter(d, "70 00 00 09", null), /accepté/);
+  for (const bad of ["", "7000", "0700000009", "abc"]) await assert.rejects(inviter(d, bad), /incomplet/, bad);
+  await q("insert into public.gm_config (key, value) values ('whatsapp_number', '+22397126202') on conflict (key) do update set value = excluded.value");
+  await assert.rejects(inviter(d, "97 12 62 02"), /numéro d'Eden Dev/);
+  await assert.rejects(inviter(d, "+33 6 12 34 56 78"), /pays/);
+  await db.exec("update public.gm_wa_modeles set active = false where kind = 'questionnaire'");
+  await assert.rejects(inviter(d, P), /éteint/);
+  await db.exec("update public.gm_wa_modeles set active = true where kind = 'questionnaire'; update public.gm_config set value = '0.02' where key = 'wa_auto_budget_usd'");
+  await assert.rejects(inviter(d, P), /plafond/i);
+  assert.equal(Number(await one("select count(*) from public.gm_wa_notices")), 0);
+  const v = await admin("ventes").catch(() => null);
+  if (v) await assert.rejects(inviter(v, P), /rôle/);
+});
+
+await test("questionnaire : modèle payant, une fois par semaine", async () => {
+  const d = await admin();
+  assert.deepEqual({ ...(await inviter(d, "70 00 00 09")), id: 0 }, { id: 0, phone: P, mode: "modele" });
+  await assert.rejects(inviter(d, P), /en cours d'envoi/);
+  const [m, ...rest] = await claim(P);
+  assert.equal(rest.length, 0);
+  assert.deepEqual({ ...m, id: 0 }, { id: 0, kind: "questionnaire", phone: P, body: "", template: "gm_questionnaire_essai", lang: "fr", params: [], buttons: ["essai:go", "essai:non"] });
+  assert.deepEqual(templateMessage(m).template, { name: "gm_questionnaire_essai", language: { code: "fr" }, components: [
+    { type: "button", sub_type: "quick_reply", index: "0", parameters: [{ type: "payload", payload: "essai:go" }] },
+    { type: "button", sub_type: "quick_reply", index: "1", parameters: [{ type: "payload", payload: "essai:non" }] }] });
+  assert.equal(await spent(), 0.0225, "compté au prix le plus cher");
+  await sent(m.id, "w-q1");
+  await assert.rejects(inviter(d, P), /attendez 7 jours/);
+  // Meta le facture finalement en « utility » : prix corrigé, le message reste allumé.
+  await status("w-q1", "delivered");
+  await q("select public.gm_wa_notice_price('w-q1', 'utility', 'regular')");
+  assert.equal(await spent(), 0.004);
+  assert.deepEqual((await q("select active, category from public.gm_wa_modeles where kind = 'questionnaire'"))[0], { active: true, category: "utility" });
+  await q("update public.gm_wa_notices set created_at = now() - interval '8 days', sending_at = now() - interval '8 days'");
+  await inviter(d, P);
+  assert.equal((await claim(P)).length, 1);
+  const j = await q("select action, target, detail from public.gm_admin_journal where action like 'Questionnaire%'");
+  assert.equal(j.length, 2);
+  assert.equal(j[0].target, "+22370…09");
+  assert.equal(j[0].detail.accord, true);
+});
+
+await test("questionnaire : non remis, la raison garde le code de Meta", async () => {
+  const d = await admin();
+  await inviter(d, P);
+  const [m] = await claim(P);
+  await sent(m.id, "w-q2");
+  await status("w-q2", "failed", 131026);
+  const v = await envois(d);
+  assert.deepEqual([v.rows[0].status, v.rows[0].erreur, v.rows[0].nom, Number(v.prix), v.actif], ["failed", "refus de Meta (131026)", "Awa", 0.0225, true]);
+  assert.equal(await spent(), 0);
+  await inviter(d, P); // un envoi raté ne bloque pas le suivant
+});
+
+await test("questionnaire : 30 modèles par jour", async () => {
+  const d = await admin();
+  await db.exec(`insert into public.gm_wa_notices (kind, phone, body, template, via, status, sending_at, cost_usd)
+    select 'questionnaire', '2236' || lpad(i::text, 7, '0'), 'x', 'gm_questionnaire_essai', 'modele', 'sent', now(), 0 from generate_series(1, 29) i`);
+  await inviter(d, P);
+  await inviter(d, "22370000010"); // préparé en même temps : la base n'en laisse partir que 30
+  assert.equal((await claim()).length, 1);
+  await assert.rejects(inviter(d, "22370000011"), /Limite du jour/);
+});
+
+await test("questionnaire : conversation en cours respectée", async () => {
+  const d = await admin();
+  const conv = (state) => q("insert into public.gm_essai_wa (phone, state, v) values ($1, $2, 3) on conflict (phone) do update set state = excluded.state", [P, state]);
+  await conv({ lang: "fr", step: "boutique", pos: 2, total: 16, answers: { nom: "Awa" } });
+  await assert.rejects(inviter(d, P), /déjà commencé le questionnaire \(question 2 sur 16\)/);
+  await conv({ lang: "fr", step: "nom", pos: 1, total: 16, answers: {} });
+  await inviter(d, P);
+  assert.equal(Number(await one("select count(*) from public.gm_essai_wa")), 0);
+  await conv({ lang: "fr", step: "nom", pos: 1, total: 16, answers: {} }); // il écrit ESSAI avant l'envoi
+  assert.deepEqual(await claim(P), []);
+  assert.equal(await one("select status from public.gm_wa_notices"), "cancelled");
+});
+
+await test("questionnaire : parcours complet avec les vraies fonctions et un faux Meta", async () => {
+  const ENV = { SUPABASE_URL: "http://base.test", SUPABASE_SERVICE_ROLE_KEY: "service", WHATSAPP_TOKEN: "jeton", WHATSAPP_PHONE_ID: "111", WHATSAPP_APP_SECRET: "secret" };
+  const fns = {}, meta = [], errors = [];
+  let wamid = 0, refuse = null, last;
+  globalThis.Deno = { env: { get: (k) => ENV[k] }, serve: (h) => { last = h; } };
+  const realFetch = globalThis.fetch, realError = console.error;
+  console.error = (...a) => errors.push(a.join(" "));
+  globalThis.fetch = async (url, init = {}) => {
+    const body = init.body ? JSON.parse(init.body) : {};
+    if (url.startsWith("https://graph.facebook.com/")) {
+      const err = refuse?.(body);
+      if (err) return Response.json({ error: { code: err, message: "refus" } }, { status: 400 });
+      meta.push(body);
+      return Response.json({ messages: [{ id: `wamid.${++wamid}` }] });
+    }
+    const f = /\/functions\/v1\/([\w-]+)/.exec(url)?.[1];
+    if (f) return fns[f](new Request(url, init));
+    const name = /\/rpc\/(\w+)$/.exec(url)[1];
+    if (name === "sugu_worker_kick") return Response.json(null);
+    const keys = Object.keys(body);
+    try {
+      return Response.json(await one(`select public.${name}(${keys.map((k, i) => `${k} => $${i + 1}`).join(", ")})`, keys.map((k) => body[k])) ?? null);
+    } catch (e) {
+      return new Response(`${name} : ${e.message}`, { status: 400 });
+    }
+  };
+  try {
+    await import("../supabase/functions/gm-cartes/index.ts");
+    fns["gm-cartes"] = last;
+    await import("../supabase/functions/gm-whatsapp-webhook/index.ts");
+    fns["gm-whatsapp-webhook"] = last;
+    const flush = async () => (await fns["gm-cartes"](new Request("http://f.test", { method: "POST", body: JSON.stringify({ action: "flush", phone: P }) }))).json();
+    const notify = async (value) => {
+      const raw = JSON.stringify({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { metadata: { phone_number_id: "111" }, ...value } }] }] });
+      const sig = `sha256=${createHmac("sha256", "secret").update(raw).digest("hex")}`;
+      assert.equal((await fns["gm-whatsapp-webhook"](new Request("http://f.test", { method: "POST", body: raw, headers: { "x-hub-signature-256": sig } }))).status, 200);
+    };
+    let k = 0;
+    const says = (m, id = `in.${++k}`) => notify({ messages: [{ id, from: P, timestamp: String(Math.floor(Date.now() / 1000)), ...m }] });
+    const tap = (payload, text, id) => says({ type: "button", button: { payload, text } }, id);
+    const write = (body) => says({ type: "text", text: { body } });
+    const texts = () => meta.splice(0).map((m) => m.text?.body ?? m.interactive?.body.text ?? m.template.name);
+    const d = await admin();
+
+    // 1. Il n'a pas écrit : modèle, puis « Commencer » lance la question 1 (une seule fois, même si Meta répète la notification).
+    assert.equal((await inviter(d, P)).mode, "modele");
+    assert.equal((await flush()).templates, 1);
+    assert.deepEqual(texts(), ["gm_questionnaire_essai"]);
+    await tap("essai:go", "Commencer", "in.go");
+    await tap("essai:go", "Commencer", "in.go");
+    let t = texts();
+    assert.equal(t.length, 2);
+    assert.match(t[0], /^Bonjour 👋/);
+    assert.match(t[1], /^\(1\/16\)/);
+    let v = (await envois(d)).rows[0];
+    assert.deepEqual([v.reponse, v.pos, v.total, v.demande], ["commence", 1, 16, null]);
+    await write("Awa Traoré");
+    assert.match(texts()[0], /^\(2\/16\)/);
+    assert.equal((await envois(d)).rows[0].pos, 2);
+    await assert.rejects(inviter(d, P), /question 2 sur 16/);
+
+    // 2. Jusqu'à « J'accepte » : la demande est liée au questionnaire envoyé.
+    for (const x of ["Chez Awa", "Bamako, Badalabougou"]) await write(x);
+    for (let i = 0; i < 20; i++) {
+      const m = meta.at(-1);
+      const id = m.interactive?.action.buttons?.[0].reply.id ?? m.interactive?.action.sections?.[0].rows[0].id;
+      await (id ? says({ type: "interactive", interactive: { type: "button_reply", button_reply: { id, title: "x" } } }) : write("non"));
+      if (id === "recap:ok") break;
+    }
+    assert.match(texts().at(-1), /✅ Demande \*ESS-\d{4}-\d+\* reçue/);
+    v = (await envois(d)).rows[0];
+    assert.match(v.demande, /^ESS-/);
+    assert.equal(v.pos, null);
+
+    // 3. Il a écrit dans les 24 heures : question 1 tout de suite, gratuite, sans passer par Meta « modèle ».
+    const avant = await spent();
+    assert.equal((await inviter(d, P)).mode, "direct");
+    assert.equal((await flush()).templates, 0);
+    t = texts();
+    assert.equal(t.length, 2);
+    assert.match(t[1], /^\(1\/16\)/);
+    assert.equal(await spent(), avant);
+    v = (await envois(d)).rows[0];
+    assert.deepEqual([v.status, v.via, v.pos], ["sent", "texte", 1]);
+
+    // 4. Meta refuse la question 1 : aucune conversation fantôme, l'envoi est marqué raté.
+    await db.exec("delete from public.gm_essai_wa; delete from public.gm_wa_notices");
+    await inviter(d, P);
+    refuse = () => 131026;
+    await flush();
+    refuse = null;
+    assert.equal(Number(await one("select count(*) from public.gm_essai_wa")), 0);
+    v = (await envois(d)).rows[0];
+    assert.deepEqual([v.status, v.erreur], ["failed", "refus (131026)"]);
+
+    // 5. « Non merci » : une réponse, et plus jamais d'envoi à ce numéro.
+    const invite = async () => {
+      await db.exec("delete from public.gm_essai_wa; delete from public.gm_essai_refus; delete from public.gm_wa_notices; delete from public.gm_whatsapp_contacts");
+      await inviter(d, P);
+      await flush();
+      texts();
+    };
+    await invite();
+    await tap("essai:non", "Non merci", "in.no");
+    await tap("essai:non", "Non merci", "in.no");
+    assert.deepEqual(texts(), ["D'accord, merci de votre réponse. Nous ne vous enverrons plus ce questionnaire. Si vous changez d'avis, écrivez ESSAI."]);
+    await assert.rejects(inviter(d, P), /Non merci/);
+    await db.exec("delete from public.gm_wa_notices"); // messages effacés après 90 jours : le refus reste
+    await assert.rejects(inviter(d, P), /Non merci/);
+    await write("ESSAI"); // il change d'avis lui-même
+    assert.match(texts().at(-1), /^\(1\/16\)/);
+
+    // 6. Mots tapés au lieu des boutons ; sans invitation, ils ne font rien.
+    await invite();
+    await write("Stop");
+    assert.match(texts()[0], /ne vous enverrons plus/);
+    await invite();
+    await write("commencer");
+    assert.match(texts().at(-1), /^\(1\/16\)/);
+    await db.exec("delete from public.gm_essai_wa; delete from public.gm_wa_notices");
+    for (const x of ["Stop", "commencer", "non merci", "Bonjour"]) await write(x);
+    assert.deepEqual(texts(), []);
+
+    // 7. Lancer le robot est réservé aux fonctions d'Eden Dev.
+    for (const auth of [undefined, "Bearer autre", "Bearer "]) {
+      const r = await fns["gm-whatsapp-webhook"](new Request("http://f.test?gm=essai", { method: "POST", body: JSON.stringify({ phone: P }), headers: auth ? { Authorization: auth } : {} }));
+      assert.equal(r.status, 403);
+    }
+    assert.deepEqual(texts(), []);
+    assert.deepEqual(errors.filter((e) => !/131026/.test(e)), []);
+  } finally {
+    globalThis.fetch = realFetch;
+    console.error = realError;
+  }
 });
 
 await test("droits : rien d'ouvert au public", async () => {
   for (const role of ["anon", "authenticated"]) {
     const open = await q(`select p.proname from pg_proc p join pg_namespace s on s.oid = p.pronamespace where s.nspname = 'public'
-      and (p.proname like 'gm_wa_%' or p.proname = 'gm_card_sale_wa_status') and has_function_privilege($1, p.oid, 'execute')`, [role]);
+      and (p.proname like 'gm_wa_%' or p.proname in ('gm_card_sale_wa_status', 'gm_essai_wa_reponse')) and has_function_privilege($1, p.oid, 'execute')`, [role]);
     assert.deepEqual(open, [], role);
-    for (const t of ["gm_wa_modeles", "gm_wa_notices"]) assert.equal(await one("select has_table_privilege($1, $2, 'select')", [role, `public.${t}`]), false, t);
+    for (const t of ["gm_wa_modeles", "gm_wa_notices", "gm_essai_refus"]) assert.equal(await one("select has_table_privilege($1, $2, 'select')", [role, `public.${t}`]), false, t);
   }
   assert.equal(await one("select has_function_privilege('anon', 'public.gm_console_wa_auto(text)', 'execute')"), false);
   assert.equal(await one("select has_function_privilege('service_role', 'public.gm_wa_notices_claim(text)', 'execute')"), true);

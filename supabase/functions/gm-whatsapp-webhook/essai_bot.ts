@@ -9,8 +9,9 @@
 // seul (node scripts/test-essai-bot.mjs).
 //
 // Règles :
-//   - le robot ne démarre que sur le mot ESSAI ou TRIAL (et quelques variantes) : les autres conversations d'Eden
-//     Dev ne changent pas ;
+//   - le robot ne démarre que sur le mot ESSAI ou TRIAL (et quelques variantes), ou quand Eden Dev envoie le
+//     questionnaire depuis la Console à un commerçant qui l'a accepté (bouton « Commencer » du modèle) : les autres
+//     conversations d'Eden Dev ne changent pas ;
 //   - la question suivante est toujours la première question du plan sans réponse : RETOUR enlève la dernière
 //     réponse, « Corriger » enlève la réponse choisie ; le plan dépend du type de commerce et du pays ;
 //   - limites de WhatsApp : 3 boutons de 20 caractères, liste de 10 lignes de 24 caractères (72 pour la description).
@@ -294,6 +295,8 @@ const TX = {
     "✅ Request *{n}* received, thank you!\n\nEden Dev will write to you here within 1 working day to prepare the trial with you. Keep this number.\n\n" +
       "You can already download GestiMarket: https://gestimarket.shop/en/download/",
   ),
+  refus: t("D'accord, merci de votre réponse. Nous ne vous enverrons plus ce questionnaire. Si vous changez d'avis, écrivez ESSAI.",
+    "All right, thank you for your answer. We will not send you this questionnaire again. If you change your mind, write TRIAL."),
   limite: t("Vous avez déjà envoyé plusieurs demandes aujourd'hui. Eden Dev vous répond ici très vite.",
     "You have already sent several requests today. Eden Dev will answer you here very soon."),
   erreur: t("La demande n'a pas pu être enregistrée. Touchez de nouveau J'accepte, ou écrivez-nous ici : Eden Dev vous répond.",
@@ -336,6 +339,33 @@ export function trigger(text: string | undefined): Lang | null {
 const IGNORED = ["reaction", "system", "unsupported", "request_welcome", "ephemeral", "errors"];
 const isStop = (w: string) => ["stop", "arret", "arreter", "annuler", "quitter", "cancel", "quit"].includes(w);
 const isBack = (w: string) => ["retour", "back", "precedent", "previous"].includes(w);
+
+// ───────────────────────────── Questionnaire envoyé par la Console ─────────────────────────────
+
+/** Valeurs rendues par les boutons du modèle « gm_questionnaire_essai » (données par la base à gm-cartes). */
+export const INVITE = { go: "essai:go", no: "essai:non" };
+
+/**
+ * Réponse à l'invitation. sure = bouton du modèle ; sinon, mot tapé : il ne compte que si la base trouve une
+ * invitation qui attend encore sa réponse (« stop » ou « commencer » dans une autre conversation ne fait rien).
+ */
+export function inviteAnswer(button: { payload?: string; text?: string } | undefined, text?: string): { answer: "commence" | "refus"; sure: boolean } | null {
+  if (button) {
+    const w = words(button.text ?? "");
+    if (button.payload === INVITE.go || w === "commencer") return { answer: "commence", sure: true };
+    if (button.payload === INVITE.no || w === "non merci") return { answer: "refus", sure: true };
+    return null; // autre modèle (« Recevoir ma commande »)
+  }
+  const w = words(text ?? "");
+  if (w === "commencer") return { answer: "commence", sure: false };
+  if (w === "non merci" || isStop(w)) return { answer: "refus", sure: false };
+  return null;
+}
+
+/** Début du questionnaire, comme si le commerçant avait écrit ESSAI. */
+export const startMessage = (id: string): Incoming => ({ id, type: "text", text: "ESSAI" });
+
+export const refused = (): Out => ({ kind: "text", body: TX.refus.fr });
 
 // ───────────────────────────── Messages ─────────────────────────────
 

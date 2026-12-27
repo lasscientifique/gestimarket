@@ -16,7 +16,9 @@
 //     (gm_wa_notice_price) ; le bouton « Recevoir ma commande » fait partir la carte (fonction gm-cartes).
 // Aucun texte de message n'est gardé : seulement le numéro, l'heure et, si le message le dit, l'application d'où
 // vient la personne (« Sugu Eden » ou « GestiMarket ») pour que gm-whatsapp écrive le code au nom de la bonne application.
-// Seule exception : les réponses au robot de demande d'essai, pendant la conversation que le client a lui-même lancée.
+// Seule exception : les réponses au robot de demande d'essai, pendant la conversation que le client a lui-même lancée
+// (mot ESSAI, ou bouton « Commencer » du questionnaire envoyé par Eden Dev) ou qu'Eden Dev lance pour lui depuis la
+// Console (POST ?gm=essai, réservé à gm-cartes : clé service_role).
 //
 // Réglages :
 //   - App Meta → WhatsApp → Configuration → Webhook : URL de rappel …/functions/v1/gm-whatsapp-webhook,
@@ -28,7 +30,7 @@
 //       WHATSAPP_PHONE_ID      (déjà là pour gm-whatsapp) : seules les notifications de ce numéro comptent
 //       WHATSAPP_TOKEN         (déjà là pour gm-whatsapp) : envoi des questions du robot de demande d'essai
 // Secrets lus à chaque appel : un secret ajouté ou changé compte tout de suite.
-import { finished, handle, type Incoming, type Out, type Session, trigger } from "./essai_bot.ts";
+import { finished, handle, type Incoming, inviteAnswer, type Out, refused, type Session, startMessage, trigger } from "./essai_bot.ts";
 
 const env = (k: string) => (Deno.env.get(k) ?? "").trim();
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -81,6 +83,7 @@ type Message = {
   timestamp?: string;
   type?: string;
   text?: { body?: string };
+  button?: { payload?: string; text?: string };
   interactive?: { type?: string; button_reply?: { id?: string; title?: string }; list_reply?: { id?: string; title?: string } };
 };
 type Value = {
@@ -102,8 +105,20 @@ function appOf(body: string | undefined): string {
 
 // ───────────────────────────── Robot de demande d'essai ─────────────────────────────
 
-/** Un message du robot (texte, boutons ou liste) au client. */
-async function sendOut(to: string, o: Out) {
+class MetaError extends Error {
+  code: number;
+  detail: string;
+  retry: boolean;
+  constructor(code: number, detail: string, retry: boolean) {
+    super(`Meta ${code} ${detail}`);
+    this.code = code;
+    this.detail = detail;
+    this.retry = retry;
+  }
+}
+
+/** Un message du robot (texte, boutons ou liste) au client. Rend l'identifiant du message. */
+async function sendOut(to: string, o: Out): Promise<string> {
   const message = o.kind === "text"
     ? { type: "text", text: { preview_url: false, body: o.body } }
     : o.kind === "buttons"
@@ -117,33 +132,79 @@ async function sendOut(to: string, o: Out) {
     body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to, ...message }),
     signal: AbortSignal.timeout(10000),
   });
-  if (!r.ok) throw new Error(`Meta ${r.status} ${(await r.text()).slice(0, 300)}`);
-  await r.body?.cancel();
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const e = data?.error ?? {};
+    throw new MetaError(Number(e.code ?? 0), String(e.error_data?.details ?? e.message ?? `HTTP ${r.status}`).slice(0, 250), r.status === 429 || r.status >= 500);
+  }
+  return String(data?.messages?.[0]?.id ?? "");
 }
 
-async function sendAll(to: string, outs: Out[]) {
-  for (const o of outs) await sendOut(to, o); // l'un après l'autre : l'ordre des messages compte
+/** L'un après l'autre : l'ordre des messages compte. Rend l'identifiant du dernier (la question posée). */
+async function sendAll(to: string, outs: Out[]): Promise<string> {
+  let id = "";
+  for (const o of outs) id = await sendOut(to, o);
+  return id;
 }
 
 type Begin = { state?: Session | null; v?: number; paused?: boolean; skip?: string };
 
+/**
+ * Questionnaire envoyé depuis la Console à un commerçant qui a écrit dans les 24 heures : question 1 tout de suite.
+ * Conversation déjà commencée : rien n'est envoyé ni perdu. Meta refuse : la conversation créée est retirée.
+ */
+async function startFor(phone: string): Promise<{ ok: true; id: string } | { ok: false; code: number; error: string; retry: boolean }> {
+  const res = handle(null, startMessage(""), phone);
+  const saved = await rpc<{ stale?: boolean }>("gm_essai_wa_save", { p_phone: phone, p_v: 0, p_state: res.session, p_msg_id: null });
+  if (saved.stale) return { ok: false, code: 0, error: "Le commerçant a déjà commencé le questionnaire.", retry: false };
+  try {
+    return { ok: true, id: await sendAll(phone, res.send) };
+  } catch (e) {
+    await rpc("gm_essai_wa_save", { p_phone: phone, p_v: 1, p_state: null, p_msg_id: null }).catch(() => undefined);
+    return e instanceof MetaError
+      ? { ok: false, code: e.code, error: e.detail, retry: e.retry }
+      : { ok: false, code: 0, error: "Meta injoignable", retry: true };
+  }
+}
+
 /** Le robot répond à un message du client (s'il a une conversation en cours, ou si le message est ESSAI/TRIAL). */
 async function essai(phone: string, m: Message) {
   if (!m.id) return;
-  if (m.type === "button") return; // bouton d'un modèle (« Recevoir ma commande ») : la carte part plus bas, le robot se tait
-  const msg: Incoming = {
+  // Bouton d'un modèle : « Commencer » ou « Non merci » (questionnaire). « Recevoir ma commande » : la carte part plus
+  // bas, le robot se tait.
+  const answer = m.type === "button" ? inviteAnswer(m.button ?? {}) : null;
+  if (m.type === "button" && !answer) return;
+  if (answer?.answer === "refus") {
+    if (await rpc<boolean>("gm_essai_wa_reponse", { p_phone: phone, p_reponse: "refus" })) await sendOut(phone, refused());
+    return;
+  }
+  if (answer) {
+    // Le suivi de la Console ne doit jamais empêcher le questionnaire de commencer.
+    await rpc("gm_essai_wa_reponse", { p_phone: phone, p_reponse: "commence" }).catch((e) => console.error("Robot essai : suivi", String(e).slice(0, 200)));
+  }
+  let msg: Incoming = answer ? startMessage(m.id) : {
     id: m.id,
     type: m.type ?? "",
     text: m.text?.body,
     replyId: m.interactive?.button_reply?.id ?? m.interactive?.list_reply?.id,
     replyTitle: m.interactive?.button_reply?.title ?? m.interactive?.list_reply?.title,
   };
-  const start = msg.type === "text" ? trigger(msg.text) : null;
+  let start = msg.type === "text" ? trigger(msg.text) : null;
   // Demande de code de connexion (« … GestiMarket », « … Sugu Eden ») : c'est gm-whatsapp qui répond, pas le robot.
   if (!start && appOf(msg.text)) return;
   const b = await rpc<Begin>("gm_essai_wa_begin", { p_phone: phone, p_msg_id: m.id });
   if (b.skip) return;
-  if (!b.state && !start) return; // conversation ordinaire : le robot ne dit rien
+  if (!b.state && !start) {
+    // « Commencer », « Non merci » ou « Stop » tapé au lieu du bouton : seulement si une invitation attend une réponse.
+    const typed = msg.type === "text" ? inviteAnswer(undefined, msg.text) : null;
+    if (!typed || !(await rpc<boolean>("gm_essai_wa_reponse", { p_phone: phone, p_reponse: typed.answer }))) return; // conversation ordinaire
+    if (typed.answer === "refus") {
+      await sendOut(phone, refused());
+      return;
+    }
+    msg = startMessage(m.id);
+    start = "fr";
+  }
   if (b.paused && !start) return; // Eden Dev a repris la main
   const res = handle(b.state ?? null, msg, phone);
   if (!b.state && !res.session) return;
@@ -194,6 +255,14 @@ Deno.serve(async (req) => {
     return ok ? text(url.searchParams.get("hub.challenge") ?? "") : text("Jeton de vérification refusé.", 403);
   }
   if (req.method !== "POST") return text("Méthode non permise.", 405);
+
+  // Lancer le questionnaire (gm-cartes, pour la Console) : seulement avec la clé service_role du projet, d'une fonction à l'autre.
+  if (url.searchParams.get("gm") === "essai") {
+    if (!SERVICE_KEY || !same(req.headers.get("authorization") ?? "", `Bearer ${SERVICE_KEY}`)) return text("Refusé.", 403);
+    const phone = digits(((await req.json().catch(() => null)) as { phone?: unknown } | null)?.phone);
+    if (phone.length < 8 || phone.length > 15) return text("Numéro attendu.", 400);
+    return Response.json(await startFor(phone));
+  }
 
   const body = await req.text();
   if (!APP_SECRET) {

@@ -1,5 +1,6 @@
 // Demandes d'essai gratuit (Console 1.6) : envoyées depuis gestimarket.shop/essai/ (et /en/trial/), ou par WhatsApp
-// (Console 1.7 : le commerçant écrit ESSAI, un robot pose les questions).
+// (Console 1.7 : le commerçant écrit ESSAI, un robot pose les questions ; Console 1.11 : Eden Dev lui envoie le questionnaire,
+// voir Questionnaire.tsx).
 // Liste par statut et par source, fiche complète (réponses au questionnaire, accord aux conditions), suivi Eden Dev
 // (cadre « Réservé à Eden Dev » du formulaire papier), liaison avec la boutique, effacement sur demande (Direction).
 // Conversations WhatsApp en cours (pas encore finies) : écrire au commerçant, arrêter ou rendre le robot, effacer.
@@ -13,6 +14,7 @@ import type { Me, Nav } from "../App";
 import { openUrl, rpc, waLink } from "../lib/sb";
 import { ago, dateOnly, dateTime, type Tone } from "../lib/fmt";
 import { ActionModal, Badge, Empty, ErrorBox, Field, Spinner, useLoad, useToast } from "../ui";
+import { Questionnaire } from "./Questionnaire";
 
 export const ESSAI_STATUT: Record<string, [string, Tone]> = {
   nouvelle: ["Nouvelle", "warning"],
@@ -84,6 +86,7 @@ function EssaiList({ nav }: { nav: Nav }) {
   const [source, setSource] = useState("");
   const [q, setQ] = useState("");
   const [search, setSearch] = useState("");
+  const [envois, setEnvois] = useState(0); // questionnaire envoyé : conversations relues
   const { data, error, busy, reload } = useLoad(
     () => rpc<Liste>("gm_console_essais", { p_filtre: filtre, p_search: search, p_source: source }),
     [filtre, search, source],
@@ -95,7 +98,8 @@ function EssaiList({ nav }: { nav: Nav }) {
         +223 97 12 62 02 et un robot pose les questions). Prenez une demande en main dès qu'elle arrive : le commerçant attend un message sur
         WhatsApp sous 1 jour ouvré.
       </p>
-      <Conversations />
+      <Questionnaire nav={nav} onSent={() => setEnvois((n) => n + 1)} />
+      <Conversations key={envois} />
       <div className="chips">
         {SOURCES.map(([k, l]) => (
           <button key={k || "toutes"} className={`chip-btn${source === k ? " active" : ""}`} onClick={() => setSource(k)}>

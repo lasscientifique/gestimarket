@@ -10,6 +10,8 @@
 //      Messages automatiques (demande d'essai reçue, carte prête) : hors des 24 heures, ils partent
 //      avec un modèle approuvé par Meta et payant ; la base choisit et tient le plafond du mois
 //      (gestimarket_whatsapp_modeles.sql).
+//      Questionnaire d'essai envoyé depuis la Console 1.11 : modèle avec « Commencer » et « Non merci », ou question 1 tout
+//      de suite si le commerçant a écrit dans les 24 heures (le robot est dans gm-whatsapp-webhook).
 //   3. Cartes vendues par WhatsApp et utilisées : « Abonnement PRO actif jusqu'au … » (appel de la base, pg_net).
 // Appelée par la console après une vente, par gm-whatsapp-webhook quand un client écrit, et par la base.
 //
@@ -77,6 +79,17 @@ async function send(to: string, message: Record<string, unknown>): Promise<Sent>
   const code = Number(data?.error?.code ?? 0);
   const error = String(data?.error?.error_data?.details ?? data?.error?.message ?? `HTTP ${r.status}`).slice(0, 250);
   return { ok: false, code, error, retry: RETRY.has(code) || r.status >= 500 };
+}
+
+/** Question 1 du questionnaire d'essai, posée par le robot de gm-whatsapp-webhook (même texte, même conversation). */
+async function startQuestions(phone: string): Promise<Sent> {
+  const r = await fetch(`${SUPABASE_URL}/functions/v1/gm-whatsapp-webhook?gm=essai`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${SERVICE_KEY}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ phone }),
+  }).catch(() => null);
+  const v = r?.ok ? await r.json().catch(() => null) : null;
+  return typeof v?.ok === "boolean" ? v : { ok: false, code: 0, error: "Robot injoignable", retry: true };
 }
 
 type Health = {
@@ -179,7 +192,7 @@ Deno.serve(async (req) => {
     let templates = 0; // modèles payants acceptés par Meta
     const notices = (await rpc<Notice[]>("gm_wa_notices_claim", { p_phone: phone.length >= 8 ? phone : null })) ?? [];
     for (const n of notices) {
-      const r = await send(n.phone, messageOf(n));
+      const r = n.kind === "questionnaire" && !n.template ? await startQuestions(n.phone) : await send(n.phone, messageOf(n));
       if (r.ok) {
         if (n.template) templates++;
         await rpc("gm_wa_notice_sent", { p_id: n.id, p_message_id: r.id });

@@ -1,5 +1,6 @@
-// Réglages → Messages WhatsApp automatiques : deux messages qui partent même si le client n'a pas écrit depuis 24 heures.
-// Base : supabase/gestimarket_whatsapp_modeles.sql (gm_console_wa_auto, gm_console_wa_auto_set).
+// Réglages → Messages WhatsApp automatiques : messages qui partent même si le client n'a pas écrit depuis 24 heures.
+// Base : supabase/gestimarket_whatsapp_modeles.sql (gm_console_wa_auto, gm_console_wa_auto_set) et
+// gestimarket_questionnaire_console.sql (questionnaire d'essai, envoyé depuis Demandes d'essai).
 import { useState } from "react";
 import { Pencil } from "lucide-react";
 import { rpc } from "../lib/sb";
@@ -18,6 +19,7 @@ const usd = (n: number, digits = 2) => `${Number(n).toLocaleString("fr-FR", { mi
 const WHEN: Record<string, string> = {
   essai_recu: "Demande d'essai faite sur le site : dans les 5 minutes.",
   carte_prete: "Carte vendue à un client qui n'a pas écrit : tout de suite. Le code de la carte part seulement après sa réponse.",
+  questionnaire: "Envoyé par vous, depuis Demandes d'essai → Envoyer le questionnaire. Les questions commencent quand il touche « Commencer ».",
 };
 
 export function WaAuto({ isDir }: { isDir: boolean }) {
@@ -34,7 +36,8 @@ export function WaAuto({ isDir }: { isDir: boolean }) {
     <section className="card stack">
       <h3 className="card-title">Messages WhatsApp automatiques</h3>
       <p className="muted small">
-        Ces messages partent même si le client n'a pas écrit depuis 24 heures. Meta les fait payer {usd(data.rate_utility, 3)} chacun, pris sur le moyen de
+        Ces messages partent même si le client n'a pas écrit depuis 24 heures. Meta les fait payer {usd(data.rate_utility, 3)} chacun
+        ({usd(data.rate_marketing, 3)} s'il les classe en « marketing »), pris sur le moyen de
         paiement d'Eden Dev chez Meta. Si le client vient d'écrire, une réponse simple part à la place. Allumez un message seulement quand Meta a
         approuvé son modèle.
       </p>
@@ -79,7 +82,7 @@ export function WaAuto({ isDir }: { isDir: boolean }) {
           <details className="small">
             <summary>Voir le texte ({m.name})</summary>
             <p>{m.body_fr}</p>
-            {m.button && <p>Bouton : {m.button}</p>}
+            {m.button && <p>{m.button.includes(" · ") ? "Boutons" : "Bouton"} : {m.button}</p>}
             {m.body_en && <p>{m.body_en}</p>}
           </details>
         </div>
